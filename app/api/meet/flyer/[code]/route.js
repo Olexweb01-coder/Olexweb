@@ -1,5 +1,5 @@
-// A meeting's flyer (1200 × 630): the picture WhatsApp and other apps show when a Pro meeting's link is shared, and a
-// download hosts can post anywhere. Olexweb Meet's colours; the meeting's own title, time and host.
+// A meeting's flyer (1200 × 630): the picture WhatsApp and other apps show when any meeting's link is shared (free, with
+// the Olexweb Meet logo, so every share shows Meet), and a download hosts can post anywhere. Title, time, host, a button.
 import { ImageResponse } from 'next/og'
 import fs from 'node:fs'
 import path from 'node:path'

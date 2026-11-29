@@ -12,8 +12,8 @@ export async function generateMetadata({ params }) {
   const m = CODE_RE.test(code) ? await meetingState(code).catch(() => null) : null
   const title = m ? m.title : 'Meeting', kind = m && m.mode === 'audio' ? 'audio call' : 'video meeting'
   const description = `Join this ${kind} on Olexweb Meet. Free, no account needed: just open the link.`
-  const f = m ? await (await import('@/lib/meet/pro')).flyer(code).catch(() => null) : null   // Pro meetings: their own flyer
-  const image = { url: (meetBase() || mainOrigin()) + (f && f.pro ? `/api/meet/flyer/${code}?s=${f.cta}` : '/meet/og.png?v=2'), width: 1200, height: 630, alt: title }
+  const f = m ? await (await import('@/lib/meet/pro')).flyer(code).catch(() => null) : null   // every meeting: its own flyer with the Olexweb Meet logo and a call to action
+  const image = { url: (meetBase() || mainOrigin()) + (f ? `/api/meet/flyer/${code}?s=${f.cta}` : '/meet/og.png?v=2'), width: 1200, height: 630, alt: title }
   return { title: { absolute: `${title} | Olexweb Meet` }, description, robots: { index: false, follow: false },
     openGraph: { type: 'website', siteName: 'Olexweb Meet', title, description, images: [image] }, twitter: { card: 'summary_large_image', title, description, images: [image.url] } }
 }
