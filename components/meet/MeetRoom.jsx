@@ -234,9 +234,14 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     const holdVideo = (pub) => { if (saverRef.current && pub && pub.source === cam && pub.kind === 'video') pub.setSubscribed(false) }
     room
       .on(E.ParticipantConnected, (p) => { setTimeout(() => liveRef.current.onJoin(p), 1500); bump() }).on(E.ParticipantDisconnected, bump).on(E.TrackSubscribed, (t, pub) => { holdVideo(pub); bump() }).on(E.TrackUnsubscribed, bump)
-      .on(E.TrackPublished, (pub) => { holdVideo(pub); bump() }).on(E.TrackUnpublished, bump).on(E.TrackUnmuted, bump)
+      .on(E.TrackPublished, (pub, p) => {
+        holdVideo(pub)
+        if (pub.source === lk.Track.Source.ScreenShare) toast(isHostId(p.identity) ? 'The host is now sharing their screen.' : `${p.name || 'Someone'}${isCoId(p) ? ' (co-host)' : ''} is now sharing their screen.`)   // Install 67
+        bump()
+      }).on(E.TrackUnpublished, bump).on(E.TrackUnmuted, bump)
       .on(E.TrackMuted, (pub, p) => {                                     // muted by the host (not by their own tap): the mic button turns off and they're told
         if (p === room.localParticipant && pub && pub.source === lk.Track.Source.Microphone && Date.now() - selfMic.current > 2000) { setMicOn(false); toast('The host muted your microphone. Tap the mic to speak again.') }
+        if (p === room.localParticipant && pub && pub.source === lk.Track.Source.ScreenShare) { room.localParticipant.setScreenShareEnabled(false).catch(() => {}); toast('The host took over screen sharing, so yours stopped.') }   // Install 67: one screen at a time
         bump()
       })
       .on(E.LocalTrackPublished, bump).on(E.LocalTrackUnpublished, bump).on(E.ParticipantNameChanged, bump)
@@ -419,6 +424,15 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function toggleShare() {
     if (!room) return
     const on = !me.isScreenShareEnabled
+    if (on) {                                                                   // Install 67: one screen at a time; the host (or a co-host) can take over
+      const Src = lkRef.current.Track.Source.ScreenShare
+      const other = [...room.remoteParticipants.values()].find((p) => { const s = p.getTrackPublication(Src); return s && !s.isMuted })
+      if (other) {
+        if (!boss || isHostId(other.identity) || (!host && isCoId(other))) { toast(`${isHostId(other.identity) ? 'The host is' : (other.name || 'Someone') + ' is'} sharing their screen. You can share yours when they stop.`); return }
+        if (!window.confirm(`${other.name || 'Someone'} is sharing their screen. Stop theirs and share yours?`)) return
+        try { await post('/api/meet/host', { action: 'stop-share', code, identity: other.identity, ...seat() }) } catch (e) { toast(e.message); return }
+      }
+    }
     try { await me.setScreenShareEnabled(on, { audio: false, contentHint: 'detail', resolution: { width: 1920, height: 1080, frameRate: 5 } }, { screenShareEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }) } /* sharp text, few updates: readable on weak data */ catch (e) { if (e && e.name !== 'NotAllowedError') toast('Screen sharing couldn’t start. Try again.') } bump()
   }
   async function toggleHand() {
