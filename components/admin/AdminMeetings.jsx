@@ -70,7 +70,7 @@ const link = (code) => (BASE ? `${BASE}/${code}` : `${typeof window === 'undefin
 export default function AdminMeetings({ data }) {
   const [con, conErr] = useConsole()                                        // Install E: the console's live numbers
   BASE = data.base || null
-  const router = useRouter(), [title, setTitle] = useState(''), [speakers, setSpeakers] = useState('everyone'), [mode, setMode] = useState('video'), [secret, setSecret] = useState(false), [busy, setBusy] = useState(''), [fresh, setFresh] = useState(null)
+  const router = useRouter(), [title, setTitle] = useState(''), [speakers, setSpeakers] = useState('everyone'), [mode, setMode] = useState('audio'), [secret, setSecret] = useState(false), [busy, setBusy] = useState(''), [fresh, setFresh] = useState(null)
   const [local, setLocal] = useState({}), [job, setJob] = useState(null), [view, setView] = useState(null), [focus, setFocus] = useState('')
   const [first] = useState(() => lagosParts(nextSlot())), [sched, setSched] = useState('now'), [date, setDate] = useState(first[0]), [time, setTime] = useState(first[1]), [minutes, setMinutes] = useState(60), [rem, setRem] = useState(null)
   const [edit, setEdit] = useState(null), [tab, setTab] = useState('overview'), [askForm, setAskForm] = useState({ ...DEFAULT_FORM }), [att, setAtt] = useState(null)
@@ -167,8 +167,8 @@ export default function AdminMeetings({ data }) {
       <input id="mg-title" className="input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Meeting with Olaitan" />
       <p className="mg-lab" id="mg-type">Type</p>
       <div className="seg" role="group" aria-labelledby="mg-type">
-        <button type="button" aria-pressed={mode === 'video'} onClick={() => setMode('video')}>Video meeting</button>
         <button type="button" aria-pressed={mode === 'audio'} onClick={() => setMode('audio')}>Audio call</button>
+        <button type="button" aria-pressed={mode === 'video'} onClick={() => setMode('video')}>Video meeting</button>
       </div>
       <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '8px 0' }}><input type="checkbox" checked={secret} onChange={(e) => setSecret(e.target.checked)} /><span>End-to-end encrypted (only people in the meeting can see and hear it; needs an up-to-date browser)</span></label>
       <p className="mg-lab" id="mg-who">Who can speak</p>

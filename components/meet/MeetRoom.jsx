@@ -60,6 +60,8 @@ const PIC_OK = /^(\/api\/meet\/pic\/\d{1,12}(\?v=[a-z0-9]{1,16})?|https:\/\/([a-
 const picOf = (p) => { const u = p && p.attributes && p.attributes.pic; return u && PIC_OK.test(u) ? u : null }
 const isCoId = (p) => !!(p && p.attributes && p.attributes.cohost === '1' && p.permissions && p.permissions.canSubscribeMetrics)   // a co-host: only the server sets this mark
 const isBoss = (p) => !!p && (isHostId(p.identity) || isCoId(p))
+// Install 67, audio first: may this person use a camera? Only the server sets the list (empty = everything; 1 = camera)
+const camAllowed = (perms) => { const s = (perms && perms.canPublishSources) || []; return !s.length || s.includes(1) }
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0') }
 
 async function post(path, body) {
@@ -243,6 +245,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       .on(E.ParticipantAttributesChanged, (changed, p) => {
         if ((info.host || cohostRef.current || isBoss(p)) && p !== room.localParticipant && 'hand' in changed && changed.hand) toast(isHostId(p.identity) ? 'The host raised a hand.' : `${p.name || 'Someone'}${isCoId(p) ? ' (co-host)' : ''} raised a hand.`)   // the host's and co-hosts' hands: everyone is told
         if (p === room.localParticipant) checkCo(p)
+        if ((info.host || cohostRef.current) && p !== room.localParticipant && 'cam' in changed && changed.cam) toast(`${p.name || 'Someone'} asks to use their camera. Open People to allow it.`)   // Install 67
+        if (p === room.localParticipant && 'cam' in changed && !changed.cam) setTimeout(() => { const lp = room.localParticipant; if (lp.permissions && lp.permissions.canPublish && !camAllowed(lp.permissions)) toast('The host didn’t allow your camera this time.') }, 1500)
         if (p !== room.localParticipant && isBoss(p) && 'rec' in changed) { const w = isHostId(p.identity) ? 'The host' : `${p.name || 'A co-host'} (co-host)`; toast(changed.rec === 'paused' ? `${w} paused the recording.` : changed.rec ? (prevRec.current === 'paused' ? `${w} resumed recording.` : `${w} started recording this meeting.`) : `${w} stopped recording.`) }
         if (isBoss(p) && 'rec' in changed) prevRec.current = changed.rec
         bump()
@@ -253,6 +257,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           const now = !!(p.permissions && p.permissions.canPublish), was = !!(prev && prev.canPublish)
           if (now && !was) toast('You can speak now. Turn on your mic when you’re ready.')
           if (!now && was) toast('The host ended your turn to speak.')
+          if (now && was && !isCoId(p) && camAllowed(p.permissions) !== camAllowed(prev)) toast(camAllowed(p.permissions) ? 'The host allowed your camera. Tap Start video when you’re ready.' : 'Your camera is off now. This meeting is audio first.')   // Install 67
         }
         bump()
       })
@@ -393,6 +398,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   useEffect(() => { const q = window.matchMedia('(max-width:760px)'), f = () => setNarrow(q.matches); f(); q.addEventListener('change', f); return () => q.removeEventListener('change', f) }, [])
   const room = roomRef.current, me = room && room.localParticipant
   const canSpeak = !!(me && me.permissions && me.permissions.canPublish)
+  const camOk = canSpeak && camAllowed(me.permissions), camAsked = !!(me && me.attributes && me.attributes.cam)   // Install 67
   async function toggleMic() {
     if (!room) return
     const on = !me.isMicrophoneEnabled
@@ -402,9 +408,13 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function toggleCam() {
     if (!room) return
     const on = !me.isCameraEnabled
-    if (on && !videoOk) { toast('This is an audio call.'); return }
+    if (on && !camOk) { askCam(); return }                                     // Install 67: audio first, the host decides
     if (on && saverRef.current) { toast('Turn off Data saver to use your camera.'); return }
     try { await me.setCameraEnabled(on); setCamOn(on) } catch (e) { toast(deviceError(e, 'camera')) } bump()
+  }
+  async function askCam() {
+    if (camAsked) { toast('You’ve asked the host to let you use your camera. Waiting for them.'); return }
+    try { await me.setAttributes({ cam: String(Date.now()) }); toast('This meeting is audio first. You asked the host to let you use your camera.') } catch { toast('That didn’t work. Try again.') } bump()
   }
   async function toggleShare() {
     if (!room) return
@@ -505,7 +515,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   }
   async function hostDo(action, p) {
     if (action === 'remove' && !window.confirm(`Remove ${p.name || 'this person'} from the meeting?`)) return
-    try { await post('/api/meet/host', { action, code, identity: p.identity, ...seat() }); toast(action === 'allow-speak' ? `${p.name} can speak now.` : action === 'stop-speak' ? `${p.name} is listening again.` : action === 'mute' ? `${p.name || 'They'} is muted.` : action === 'make-cohost' ? `${p.name || 'They'} is a co-host now.` : action === 'unmake-cohost' ? `${p.name || 'They'} is no longer a co-host.` : `${p.name} was removed.`) }
+    try { await post('/api/meet/host', { action, code, identity: p.identity, ...seat() }); toast(action === 'allow-cam' ? `${p.name || 'They'} can use their camera now.` : action === 'deny-cam' ? `You said no to ${p.name || 'their'} camera.` : action === 'stop-cam' ? `${p.name || 'Their'} camera is off.` : action === 'allow-speak' ? `${p.name} can speak now.` : action === 'stop-speak' ? `${p.name} is listening again.` : action === 'mute' ? `${p.name || 'They'} is muted.` : action === 'make-cohost' ? `${p.name || 'They'} is a co-host now.` : action === 'unmake-cohost' ? `${p.name || 'They'} is no longer a co-host.` : `${p.name} was removed.`) }
     catch (e) { toast(e.message) }
   }
   async function muteAll() {                                                    // Install 59: quiet the whole room in one tap
@@ -591,7 +601,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           </div>
           {host || speakers === 'everyone' ? <div className="mt-toggles" role="group" aria-label="Before you join">
             <button type="button" className="mt-chip" aria-pressed={micOn} onClick={() => setMicOn((m) => !m)}>{micOn ? I.mic : I.micOff}{micOn ? 'Mic on' : 'Mic off'}</button>
-            {videoOk ? <button type="button" className="mt-chip" aria-pressed={camOn} disabled={saver} onClick={() => previewOn(!camOn)}>{camOn ? I.cam : I.camOff}{camOn ? 'Camera on' : 'Camera off'}</button> : <span className="mt-chip mt-audiochip">{I.mic}Audio call</span>}
+            {videoOk || host ? <button type="button" className="mt-chip" aria-pressed={camOn} disabled={saver} onClick={() => previewOn(!camOn)}>{camOn ? I.cam : I.camOff}{camOn ? 'Camera on' : 'Camera off'}</button> : <span className="mt-chip mt-audiochip">{I.mic}Audio call</span>}
             <button type="button" className="mt-chip" aria-pressed={saver} onClick={() => { const on = !saver; setSaver(on); if (on && camOn) previewOn(false) }}>{I.leaf}Data saver</button>
             {noiseOk ? <button type="button" className="mt-chip" aria-pressed={fx.noise} onClick={() => { const v = { ...fx, noise: !fx.noise }; setFx(v); fxRef.current = v; rememberFx({ noise: v.noise }) }}>{I.wave}Noise cancellation</button> : null}
             {blurOk ? <button type="button" className="mt-chip" aria-pressed={fx.blur} onClick={() => { const v = { ...fx, blur: !fx.blur }; setFx(v); fxRef.current = v; rememberFx({ blur: v.blur }) }}>{I.blur}Blur background</button> : null}
@@ -655,8 +665,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   if (me && !tiles.includes(me) && onStage.includes(me)) tiles[tiles.length - 1] = me        // you always see yourself
   const hidden = onStage.length - tiles.length
   const hands = all.filter((p) => p.attributes && p.attributes.hand).sort((a, b) => Number(a.attributes.hand) - Number(b.attributes.hand))
+  const camAsks = boss ? all.filter((p) => p !== me && p.attributes && p.attributes.cam && !(p.attributes && p.attributes.hand)) : []   // Install 67: asking to use a camera
   const audioPubs = [...room.remoteParticipants.values()].flatMap((p) => [...p.audioTrackPublications.values()].filter((x) => x.track))
-  const canShare = canSpeak && (videoOk || boss) && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices
+  const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices
   const recording = !!rec || all.some((p) => isBoss(p) && p.attributes && p.attributes.rec)
   const notesOn = noting || all.some((p) => isBoss(p) && p.attributes && p.attributes.notes)
   const recPaused = rec ? !!rec.pausedAt : all.some((p) => isBoss(p) && p.attributes && p.attributes.rec === 'paused')
@@ -698,14 +709,15 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : 'People'}>
         <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
         {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.identity} /> : panel === 'chat' ? <Chat messages={messages} send={sendChat} myId={me.identity} />
-          : <><People all={all} me={me} host={host} boss={boss} hands={hands} speaksNow={speaksNow} hostDo={hostDo} muteAll={muteAll} lk={lk} />{!host ? <button className="mt-report-link" onClick={() => setReporting(true)}>Report this meeting</button> : null}</>}
+          : <><People all={all} me={me} host={host} boss={boss} hands={[...hands, ...camAsks]} speaksNow={speaksNow} hostDo={hostDo} muteAll={muteAll} lk={lk} audioFirst={!videoOk} />{!host ? <button className="mt-report-link" onClick={() => setReporting(true)}>Report this meeting</button> : null}</>}
       </aside> : null}
     </div>
 
     <nav className="mt-bar" aria-label="Meeting controls">
       {canSpeak ? <>
         <button className={'mt-c' + (me.isMicrophoneEnabled ? '' : ' mt-off')} aria-pressed={me.isMicrophoneEnabled} onClick={toggleMic}>{me.isMicrophoneEnabled ? I.mic : I.micOff}<span>{me.isMicrophoneEnabled ? 'Mute' : 'Unmute'}</span></button>
-        {videoOk ? <button className={'mt-c' + (me.isCameraEnabled ? '' : ' mt-off')} aria-pressed={me.isCameraEnabled} onClick={toggleCam}>{me.isCameraEnabled ? I.cam : I.camOff}<span>{me.isCameraEnabled ? 'Stop video' : 'Start video'}</span></button> : null}
+        {camOk ? <button className={'mt-c' + (me.isCameraEnabled ? '' : ' mt-off')} aria-pressed={me.isCameraEnabled} onClick={toggleCam}>{me.isCameraEnabled ? I.cam : I.camOff}<span>{me.isCameraEnabled ? 'Stop video' : 'Start video'}</span></button>
+          : <button className={'mt-c mt-off mt-locked' + (camAsked ? ' mt-on' : '')} aria-pressed={camAsked} onClick={askCam} title="Audio first: ask the host to use your camera">{I.camOff}<span>{camAsked ? 'Asked' : 'Ask for video'}</span></button>}
         {canShare ? <button className={'mt-c mt-wide' + (me.isScreenShareEnabled ? ' mt-on' : '')} aria-pressed={me.isScreenShareEnabled} onClick={toggleShare}>{I.share}<span>{me.isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}</span></button> : null}
       </> : null}
       <button className={'mt-c' + (boss ? ' mt-wide' : '') + (hand ? ' mt-on' : '')} aria-pressed={hand} onClick={toggleHand}>{I.hand}<span>{hand ? 'Lower hand' : 'Raise hand'}</span></button>
@@ -717,7 +729,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       {boss && canRecord() ? <button className={'mt-c mt-wide' + (noting ? ' mt-on' : '')} aria-pressed={noting} onClick={toggleNotes}>{I.notes}<span>{noting ? 'Stop notes' : 'AI notes'}</span></button> : null}
       {boss && rec ? <button className={'mt-c' + (rec.pausedAt ? ' mt-on' : '')} aria-pressed={!!rec.pausedAt} onClick={pauseRec}>{rec.pausedAt ? I.rec : I.pause}<span>{rec.pausedAt ? 'Resume' : 'Pause'}</span></button> : null}
       <button className={'mt-c' + (panel === 'chat' ? ' mt-on' : '')} aria-pressed={panel === 'chat'} onClick={() => setPanel((x) => (x === 'chat' ? null : 'chat'))}>{I.chat}<span>Chat</span>{unread ? <i className="mt-badge" aria-label={unread + ' new'}>{unread > 9 ? '9+' : unread}</i> : null}</button>
-      <button className={'mt-c' + (panel === 'people' ? ' mt-on' : '')} aria-pressed={panel === 'people'} onClick={() => setPanel((x) => (x === 'people' ? null : 'people'))}>{I.people}<span>People</span>{boss && hands.length ? <i className="mt-badge">{hands.length}</i> : null}</button>
+      <button className={'mt-c' + (panel === 'people' ? ' mt-on' : '')} aria-pressed={panel === 'people'} onClick={() => setPanel((x) => (x === 'people' ? null : 'people'))}>{I.people}<span>People</span>{boss && hands.length + camAsks.length ? <i className="mt-badge">{hands.length + camAsks.length}</i> : null}</button>
       <button className={'mt-c mt-wide' + (saver ? ' mt-on' : '')} aria-pressed={saver} onClick={toggleSaver}>{I.leaf}<span>Data saver</span></button>
       <span className="mt-popwrap">
         <button className={'mt-c' + (pop === 'more' ? ' mt-on' : '')} aria-expanded={pop === 'more'} onClick={() => setPop((x) => (x === 'more' ? null : 'more'))}>{I.dots}<span>More</span></button>
@@ -879,7 +891,7 @@ function Chat({ messages, send, myId }) {
     </form>
   </div>)
 }
-function People({ all, me, host, boss, hands, speaksNow, hostDo, muteAll, lk }) {
+function People({ all, me, host, boss, hands, speaksNow, hostDo, muteAll, lk, audioFirst = false }) {
   const S = lk.Track.Source
   const order = [...hands, ...all.filter((p) => !hands.includes(p))]
   const micOn = (p) => { const m = p.getTrackPublication(S.Microphone); return !!(m && !m.isMuted) }
@@ -890,11 +902,13 @@ function People({ all, me, host, boss, hands, speaksNow, hostDo, muteAll, lk }) 
     {order.map((p) => { const mic = p.getTrackPublication(S.Microphone), on = mic && !mic.isMuted, isHost = isHostId(p.identity), co = isCoId(p), speaks = isHost || co || speaksNow(p)
       return <li key={p.identity}>
         {picOf(p) ? <img className="mt-av mt-av-sm mt-pic" src={picOf(p)} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} /> : <span className="mt-av mt-av-sm" style={{ background: tone(p.identity) }}>{initials(p.name)}</span>}
-        <span className="mt-who"><b>{p.name || 'Guest'}{p === me ? ' (you)' : ''}</b><small>{isHost ? 'Host' : co ? 'Co-host' : speaks ? 'Can speak' : 'Listening'}{p.attributes && p.attributes.hand ? ', hand raised' : ''}</small></span>
+        <span className="mt-who"><b>{p.name || 'Guest'}{p === me ? ' (you)' : ''}</b><small>{isHost ? 'Host' : co ? 'Co-host' : speaks ? 'Can speak' : 'Listening'}{p.attributes && p.attributes.hand ? ', hand raised' : ''}{p.attributes && p.attributes.cam ? ', asks to use their camera' : audioFirst && !isHost && !co && speaks && camAllowed(p.permissions) ? ', camera allowed' : ''}</small></span>
         {p.attributes && p.attributes.hand ? <span className="mt-hand-sm" aria-hidden="true">{I.hand}</span> : null}
         {speaks ? <span className={'mt-mic-sm' + (on ? '' : ' mt-off')} aria-label={on ? 'Mic on' : 'Muted'}>{on ? I.mic : I.micOff}</span> : null}
         {boss && !isHost && p !== me && (host || !co) ? <span className="mt-acts">
           {on ? <button className="mt-btn mt-xs mt-mutebtn" onClick={() => hostDo('mute', p)} aria-label={`Mute ${p.name || 'Guest'}`}>{I.micOff}Mute</button> : null}
+          {audioFirst && !co && speaks && p.attributes && p.attributes.cam ? <><button className="mt-btn mt-xs mt-go" onClick={() => hostDo('allow-cam', p)}>Allow camera</button><button className="mt-btn mt-xs" onClick={() => hostDo('deny-cam', p)}>Not now</button></>
+            : audioFirst && !co && speaks && camAllowed(p.permissions) ? <button className="mt-btn mt-xs" onClick={() => hostDo('stop-cam', p)}>Stop camera</button> : null}
           {speaks ? <button className="mt-btn mt-xs" onClick={() => hostDo('stop-speak', p)}>Stop speaking</button> : <button className="mt-btn mt-xs mt-go" onClick={() => hostDo('allow-speak', p)}>Let speak</button>}
           {host ? <button className="mt-btn mt-xs" onClick={() => hostDo(co ? 'unmake-cohost' : 'make-cohost', p)}>{co ? 'Remove co-host' : 'Make co-host'}</button> : null}
           <button className="mt-btn mt-xs mt-ghost" onClick={() => hostDo('remove', p)}>Remove</button>

@@ -129,6 +129,7 @@
 .mt-c:hover{background:rgba(242,239,233,.06);color:var(--paper)}
 .mt-c.mt-on{background:rgba(143,227,106,.14);color:var(--paper)}.mt-c.mt-on svg{color:var(--green)}
 .mt-c.mt-off svg{color:var(--bad)}
+.mt-c.mt-locked svg{filter:blur(1.2px);opacity:.6}.mt-c.mt-locked span{opacity:.8}   /* Install 67: audio first, the camera waits for the host */
 .mt-leave{background:rgba(239,122,106,.14);color:var(--paper)}.mt-leave svg{color:var(--bad)}.mt-leave:hover{background:rgba(239,122,106,.24)}
 .mt-badge{position:absolute;top:4px;right:14px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--green);color:var(--ink);font-style:normal;font-size:11px;font-weight:800;display:grid;place-items:center;font-variant-numeric:tabular-nums}
 

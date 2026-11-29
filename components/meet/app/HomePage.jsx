@@ -24,7 +24,7 @@ export default function HomePage({ ctx }) {
   const first = (me.name || '').split(' ')[0] || 'there'
   const line = comm.streak >= 2 ? `${comm.streak} weeks in a row. ` : ''
   const quests = [
-    { done: s.meetings > 0, t: 'Host your first meeting', d: 'Any length. Start one now.', xp: 50, go: () => startNow('video') },
+    { done: s.meetings > 0, t: 'Host your first meeting', d: 'Any length. Start one now.', xp: 50, go: () => startNow('audio') },
     { done: comm.public && !!comm.handle, t: 'Show your profile', d: 'Join the leaderboard and let people follow you.', xp: 100, go: () => nav('profile') },
     { done: comm.badges.filter((b) => b.earned && b.id !== 'public').length >= 10, t: 'Earn 10 badges', d: `${Math.min(10, comm.badges.filter((b) => b.earned && b.id !== 'public').length)} of 10. 10 badges earn you a free Pro meeting.`, xp: 0, pct: Math.min(100, comm.badges.filter((b) => b.earned && b.id !== 'public').length * 10), go: () => nav('profile') },
     { done: false, t: 'Invite a friend', d: 'Earn 15% of their Pro payments for 6 months.', xp: 0, go: async () => { await copyText(comm.invite); setToast('Invite link copied.') } },
@@ -42,7 +42,7 @@ export default function HomePage({ ctx }) {
       <div className="bigring" style={{ '--p': lvl.pct }}><div><small>LEVEL</small><b>{lvl.level}</b><small>{lvl.title} · {lvl.pct}%</small></div></div></section>
 
     <div className="tiles4">
-      <button className="tile t1" onClick={() => startNow('video')}><span className="ti"><I n="video" /></span><span><b>New meeting</b><small>Start now, get a link</small></span></button>
+      <button className="tile t1" onClick={() => startNow('audio')}><span className="ti"><I n="video" /></span><span><b>New meeting</b><small>Start now, get a link</small></span></button>
       <button className="tile t2" onClick={() => { location.hash = 'meetings'; setTimeout(() => window.dispatchEvent(new Event('meet:schedule')), 50) }}><span className="ti"><I n="cal" /></span><span><b>Schedule</b><small>Pick a time, share the invite</small></span></button>
       <button className="tile t3" onClick={openRoom}><span className="ti"><I n="door" /></span><span><b>My room</b><small>Your link that never changes</small></span></button>
       <button className="tile t4" onClick={() => nav('earn')}><span className="ti"><I n="wallet" /></span><span><b>Earn</b><small>Paid meetings, members, mentoring</small></span></button>
