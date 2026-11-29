@@ -26,7 +26,7 @@ export async function POST(request) {
       await canCreate(owner)                                              // paused near the monthly limit (not for Olaitan)
       const wantsPro = b.kind === 'webinar' || !!(b.slug && String(b.slug).trim())   // Install 58l: checked before anything is made
       if (wantsPro && !owner && !(await (await import('@/lib/meet/plans')).proById(mu.id))) throw new Refused(b.kind === 'webinar' ? 'Webinars are for Pro hosts. Go Pro to run one.' : 'Branded links are for Pro hosts. Go Pro to choose your own link.', 402)
-      const r = await M.createMeeting({ title: b.title, speakers: b.speakers, mode: b.mode, private: !!b.private, certs: !!b.certs, followup: !!b.followup, startsAt: b.startsAt, minutes: b.minutes, form: b.form || null, ...(owner && Array.isArray(b.reminders) ? { reminders: b.reminders } : {}) }, null, { hostUser: mu.id, pushes: owner })
+      const r = await M.createMeeting({ title: b.title, speakers: b.speakers, mode: b.mode, private: !!b.private, certs: !!b.certs, followup: !!b.followup, startsAt: b.startsAt, minutes: b.minutes, form: b.form || null, ...(owner && Array.isArray(b.reminders) ? { reminders: b.reminders } : {}) }, null, { hostUser: mu.id, pushes: owner, video: owner })
       if (b.kind || b.regRequired || b.slug) { const o = await M.meetingOptions(r.code, { kind: b.kind, regRequired: b.regRequired, slug: b.slug || undefined }, mu).catch(async (e) => { await M.deleteMeeting(r.code).catch(() => {}); throw e }); return { ...r, ...o } }   // Install 58l
       return { ...r, link: M.meetLink(r.code) }
     }

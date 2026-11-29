@@ -524,6 +524,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function breakoutEnd() { try { await post('/api/meet/host', { action: 'breakout-end', code, ...seat() }); setBr(null); if (inRoomRef.current) moveTo(0) } catch (e) { toast(e.message) } }
   async function switchToVideo() {
     setPop(null)
+    if (!(joinInfo.current && joinInfo.current.videoSwitch)) { toast('Video for everyone is a paid option that’s coming soon. For now, up to 5 people can use their camera: allow them from People.'); return }   // Install 67
     if (!window.confirm('Switch this call to video? Everyone can then turn on their camera. It started as an audio call, so only its sound can be recorded.')) return
     try { await post('/api/meet/host', { action: 'video-on', code, ...seat() }) } catch (e) { toast(e.message) }
   }
@@ -679,6 +680,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   if (me && !tiles.includes(me) && onStage.includes(me)) tiles[tiles.length - 1] = me        // you always see yourself
   const hidden = onStage.length - tiles.length
   const hands = all.filter((p) => p.attributes && p.attributes.hand).sort((a, b) => Number(a.attributes.hand) - Number(b.attributes.hand))
+  const camsUsed = boss && !videoOk ? all.filter((p) => isBoss(p) || (speaksNow(p) && camAllowed(p.permissions))).length : 0   // Install 67: at most 5
   const camAsks = boss ? all.filter((p) => p !== me && p.attributes && p.attributes.cam && !(p.attributes && p.attributes.hand)) : []   // Install 67: asking to use a camera
   const audioPubs = [...room.remoteParticipants.values()].flatMap((p) => [...p.audioTrackPublications.values()].filter((x) => x.track))
   const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices
@@ -705,6 +707,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       <span>{inRoom ? <b>Room {inRoom}</b> : <b>Breakout rooms are open</b>}{br ? ` · ${Math.max(0, Math.floor((br.until - Date.now()) / 60000))}:${String(Math.max(0, Math.floor((br.until - Date.now()) / 1000) % 60)).padStart(2, '0')} left` : ''}</span>
       {boss && br ? <span className="mt-brrooms">{inRoom ? <button className="mt-link" onClick={() => moveTo(0)}>Main room</button> : null}{Array.from({ length: br.n }, (_, i) => i + 1).filter((k) => k !== inRoom).map((k) => <button key={k} className="mt-link" onClick={() => moveTo(k)}>Room {k}</button>)}
         {host ? <button className="mt-link" onClick={breakoutEnd}>Bring everyone back</button> : null}</span> : null}</div> : null}
+    {camsUsed >= 5 ? <p className="mt-banner mt-warn" role="status">{I.cam}{camsUsed} people can use their camera, the most a meeting allows for now. To allow someone else, stop a camera in People.</p> : null}
     {boss && notesReady ? <p className="mt-banner" role="status">Your recording is ready for AI notes. <button className="mt-link" onClick={() => setShowNotes(true)}>Make AI notes</button><button className="mt-x mt-x-sm" onClick={() => setNotesReady(false)} aria-label="Hide">{I.close}</button></p> : null}
     {idleLeft != null ? <p className="mt-banner mt-warn mt-idle" role="alert">{I.clock}{idleLeft > 0 ? `Nobody has spoken for a while. This meeting ends in ${Math.max(1, Math.ceil(idleLeft / 60_000))} minute${Math.ceil(idleLeft / 60_000) > 1 ? 's' : ''} unless someone talks or shares their screen.` : 'Ending this meeting: nobody has spoken for 30 minutes.'}</p> : null}
     {conn.audioBlocked ? <p className="mt-banner" role="status">Sound is off in this browser. <button className="mt-link" onClick={() => room.startAudio().then(() => setConn((c) => ({ ...c, audioBlocked: false }))).catch(() => {})}>Turn on sound</button></p> : null}
