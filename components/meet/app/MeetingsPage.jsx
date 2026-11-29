@@ -7,6 +7,7 @@ import { notesAudio } from '../recorder'
 import { I } from './icons'
 import { api, pathFor, linkFor, copyText, Sheet, Field, Empty, naira, split, kobo } from './ui'
 import { lockedFor, LockLine } from './ProLock'
+import { waText, waOpen } from '../waInvite'
 
 const tzName = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') } catch { return 'your time' } }
 const fmt = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -59,6 +60,10 @@ export default function MeetingsPage({ ctx, notes = false }) {
     const text = m.startsAt ? `You’re invited: ${m.title}\n${fmtLong(m.startsAt)} (${tzName()} time)\nJoin: ${L}` : `Join my meeting: ${L}`
     await copyText(text); setToast(m.startsAt ? 'Invite copied.' : 'Link copied.')
   }
+  function whatsapp(m) {                                                     // WhatsApp invite with the right call to action
+    waOpen(waText({ title: m.title, link: m.link || linkFor(m.code), live: !!m.startedAt, future: !m.startedAt && !!m.startsAt && new Date(m.startsAt) > new Date(),
+      reg: !!m.regRequired, when: m.startsAt ? `${fmtLong(m.startsAt)} (${tzName()} time)` : '' }))
+  }
   const tick = sheet && pricing && pricing.on && Number(sheet.price) >= 100 ? split(sheet.price, 'ticket') : null
   return (<div className="wrap">
     <div className="pghead"><div><h1>{notes ? 'Recordings and notes' : 'Meetings'}</h1><p className="dim">{notes ? 'AI notes from your meetings, and recordings saved on this device.' : 'Start, schedule and share. Guests never need an account.'}</p></div>
@@ -67,7 +72,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
       {upcoming.length ? upcoming.map((m) => <div key={m.code} className="mrow wrap-sm">
         <div className={'when' + (m.startedAt ? ' live' : '')}>{m.startedAt ? <><b>●</b><small>Live</small></> : m.startsAt ? <><b>{new Date(m.startsAt).getDate()}</b><small>{new Date(m.startsAt).toLocaleDateString(undefined, { month: 'short' })}</small></> : <><b>–</b><small>Any</small></>}</div>
         <div className="t"><b>{m.title}</b><span>{ready ? (m.startedAt ? 'Happening now' : m.startsAt ? fmt(m.startsAt) : 'Ready when you are') : ' '}{m.price ? ` · ${naira(m.price)} ticket` : ''}{m.membersOnly ? ' · members only' : ''}{m.form ? ' · asks for details' : ''}</span></div>
-        <div className="acts"><a className="btn go sm" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm" onClick={() => copy(m)}>{m.startsAt ? 'Copy invite' : 'Copy link'}</button>
+        <div className="acts"><a className="btn go sm" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm" onClick={() => copy(m)}>{m.startsAt ? 'Copy invite' : 'Copy link'}</button><button className="btn sm" onClick={() => whatsapp(m)}>WhatsApp</button>
           {m.startsAt ? <a className="btn sm" href={`/api/meet/flyer/${m.code}?download`} download>Flyer</a> : null}
           {!m.startedAt ? <button className="btn sm" onClick={() => openSchedule(m)}>{m.startsAt ? 'Change' : 'Schedule'}</button> : null}
           <button className="btn sm quiet" disabled={!!busy} onClick={() => act(m, 'end')}>End</button></div></div>)

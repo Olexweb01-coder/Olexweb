@@ -25,7 +25,10 @@ export async function GET(request, { params }) {
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>{f.picture ? <img src={f.picture} width={64} height={64} style={{ borderRadius: 32 }} /> : <div style={{ display: 'flex', width: 64, height: 64, borderRadius: 32, background: '#1d261c', alignItems: 'center', justifyContent: 'center', fontSize: 30, fontWeight: 800, color: '#8fe36a' }}>{(f.host || 'O').slice(0, 1)}</div>}
         <div style={{ display: 'flex', flexDirection: 'column' }}><div style={{ display: 'flex', fontSize: 22, color: 'rgba(242,239,233,.6)' }}>Hosted by</div><div style={{ display: 'flex', fontSize: 30, fontWeight: 800 }}>{String(f.host).slice(0, 40)}</div></div></div>
-      <div style={{ display: 'flex', fontSize: 24, color: 'rgba(242,239,233,.7)' }}>Free · no account needed to join</div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 34px', borderRadius: 999, background: f.cta === 'ended' ? '#3a3f39' : f.cta === 'live' ? '#e5484d' : '#8fe36a', color: f.cta === 'ended' || f.cta === 'live' ? '#fff' : '#0a0b0a', fontSize: 32, fontWeight: 800 }}>{f.cta === 'live' ? '● ENTER NOW' : f.cta === 'register' ? 'REGISTER NOW' : f.cta === 'soon' ? 'SAVE THE LINK' : f.cta === 'ended' ? 'THIS MEETING HAS ENDED' : 'JOIN NOW'}</div>
+        <div style={{ display: 'flex', fontSize: 22, color: 'rgba(242,239,233,.7)' }}>{f.cta === 'live' ? 'The meeting has started · ' : ''}No account needed to join</div>
+      </div>
     </div>
   </div>), { width: 1200, height: 630, fonts: fonts() })
   const dl = new URL(request.url).searchParams.has('download')

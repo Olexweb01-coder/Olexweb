@@ -7,6 +7,7 @@
 import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
+import { waText, waOpen } from './waInvite'                                  // WhatsApp invites
 import Captions from './Captions'                                           // live captions (Pro)
 import { MeetRecorder, canMp3, canRecord, pendingRecordings, saveRecording, discardRecording, fileName } from './recorder'
 import { keepWords, NotesPanel } from './Guests'
@@ -763,6 +764,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         {pop === 'more' ? <span className="mt-pop mt-menu" role="menu">
           {canShare ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); toggleShare() }}>{I.share}{me.isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}</button> : null}
           <button className="mt-narrow" role="menuitemcheckbox" aria-checked={saver} onClick={() => { setPop(null); toggleSaver() }}>{I.leaf}Data saver{saver ? ': on' : ''}</button>
+          <button role="menuitem" onClick={() => { setPop(null); waOpen(waText({ title, link: hereLink(code), live: true })) }}>{I.link}Invite on WhatsApp</button>
           {miniOk ? <button role="menuitem" onClick={openMini}>{I.mini}Mini window</button> : null}
           {noiseOk ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
