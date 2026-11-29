@@ -8,6 +8,7 @@ import { I } from './icons'
 import { api, pathFor, linkFor, copyText, Sheet, Field, Empty, naira, split, kobo } from './ui'
 import { lockedFor, LockLine } from './ProLock'
 import { waText, waOpen } from '../waInvite'
+import { MarkSheet } from '../Mark'
 
 const tzName = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') } catch { return 'your time' } }
 const fmt = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -21,6 +22,7 @@ function calLinks(m) {
 export default function MeetingsPage({ ctx, notes = false }) {
   const { list, refresh, setToast, h, pricing, morePast } = ctx
   const [sheet, setSheet] = useState(null), [busy, setBusy] = useState(''), [att, setAtt] = useState(null), [notesFor, setNotesFor] = useState(null), [local, setLocal] = useState({}), [ready, setReady] = useState(false)
+  const [markFor, setMarkFor] = useState(null)                                  // Install 68: the watermark editor
   const membersOn = !!(h && h.me && h.me.membersOn), locked = lockedFor(h)
   const host = typeof location !== 'undefined' ? (location.hostname.startsWith('meet.') ? location.host : location.host + '/meet/r') : 'meet.olexweb.com'
   useEffect(() => {
@@ -72,7 +74,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
       {upcoming.length ? upcoming.map((m) => <div key={m.code} className="mrow wrap-sm">
         <div className={'when' + (m.startedAt ? ' live' : '')}>{m.startedAt ? <><b>●</b><small>Live</small></> : m.startsAt ? <><b>{new Date(m.startsAt).getDate()}</b><small>{new Date(m.startsAt).toLocaleDateString(undefined, { month: 'short' })}</small></> : <><b>–</b><small>Any</small></>}</div>
         <div className="t"><b>{m.title}</b><span>{ready ? (m.startedAt ? 'Happening now' : m.startsAt ? fmt(m.startsAt) : 'Ready when you are') : ' '}{m.price ? ` · ${naira(m.price)} ticket` : ''}{m.membersOnly ? ' · members only' : ''}{m.form ? ' · asks for details' : ''}</span></div>
-        <div className="acts"><a className="btn go sm" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm" onClick={() => copy(m)}>{m.startsAt ? 'Copy invite' : 'Copy link'}</button><button className="btn sm" onClick={() => whatsapp(m)}>WhatsApp</button>
+        <div className="acts"><a className="btn go sm" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm" onClick={() => copy(m)}>{m.startsAt ? 'Copy invite' : 'Copy link'}</button><button className="btn sm" onClick={() => whatsapp(m)}>WhatsApp</button><button className="btn sm" onClick={() => setMarkFor(m)}>Watermark{locked ? ' · Pro' : ''}</button>
           {m.startsAt ? <a className="btn sm" href={`/api/meet/flyer/${m.code}?download`} download>Flyer</a> : null}
           {!m.startedAt ? <button className="btn sm" onClick={() => openSchedule(m)}>{m.startsAt ? 'Change' : 'Schedule'}</button> : null}
           <button className="btn sm quiet" disabled={!!busy} onClick={() => act(m, 'end')}>End</button></div></div>)
@@ -85,6 +87,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
         : <Empty icon="spark" title="Nothing here yet">Ended meetings, their AI notes and attendance lists show here.</Empty>}
       {morePast ? <p className="dim">{morePast} older meeting{morePast === 1 ? '' : 's'} and {morePast === 1 ? 'its transcript' : 'their transcripts'} are kept for you. Pro shows them all.</p> : null}</section>
 
+    {markFor ? <MarkSheet meeting={markFor} locked={locked} onClose={() => setMarkFor(null)} toast={setToast} /> : null}
     {sheet ? <Sheet title={sheet.done ? (sheet.edit ? 'Meeting updated' : 'Meeting scheduled') : sheet.edit ? 'Change the meeting' : 'Schedule a meeting'} onClose={() => setSheet(null)} wide>
       {sheet.done ? <div className="stack">
         <p><b>{sheet.done.title}</b><br />{fmtLong(sheet.done.startsAt)} ({tzName()} time)</p>

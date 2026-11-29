@@ -8,7 +8,8 @@ import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
 import { waText, waOpen } from './waInvite'                                  // WhatsApp invites
-import Captions from './Captions'                                           // live captions (Pro)
+import Captions from './Captions'
+import { MarkLayer } from './Mark'                                         // the meeting's watermark (Pro)                                           // live captions (Pro)
 import { MeetRecorder, canMp3, canRecord, pendingRecordings, saveRecording, discardRecording, fileName } from './recorder'
 import { keepWords, NotesPanel } from './Guests'
 import { MiniWindow, canMini, callControls, callState } from './pip'
@@ -727,6 +728,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         <div className="mt-floats" aria-hidden="true">{floats.map((f) => <span key={f.id} className="mt-float" style={{ left: f.x + '%' }}><b>{f.e}</b><small>{f.who}</small></span>)}</div>
         {share ? <Shared pub={share.pub} who={share.p} local={share.p === me} /> : null}
         <PollCard live={live} boss={boss} />
+        <MarkLayer mark={joinInfo.current && joinInfo.current.mark} />
         <Captions room={room} lk={lk} on={ccOn} talk={canSpeak && me.isMicrophoneEnabled} hidden={ccHide} />
         <div ref={gridRef} className="mt-grid" data-n={Math.min(tiles.length + (hidden > 0 || listeners.length ? 1 : 0), limit)}>
           {tiles.map((p) => <Tile key={p.identity} p={p} me={p === me} lk={lk} saver={saver} levelEls={levelEls} />)}

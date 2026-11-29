@@ -232,3 +232,6 @@ create unique index if not exists meet_passes_entry on meet_passes (entry) where
 alter table meet_users add column if not exists solo_count int not null default 0;
 alter table meet_users add column if not exists restricted_at timestamptz;
 alter table meet_users add column if not exists appeal text;
+-- Install 68: a meeting's watermark (Pro): a logo, photo or text behind everyone or small in the top corner
+alter table meetings add column if not exists mark jsonb;
+alter table meetings add column if not exists mark_data text;

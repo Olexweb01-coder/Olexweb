@@ -313,9 +313,25 @@ export class MeetRecorder {
         this.tile(el, gx + off + (i % cols) * (tw + GAP), gy + row * (th + GAP), tw, th)
       })
     }
+    this.mark(st.querySelector('.mt-mark'), area)
     c.font = `600 15px ${this.font}`; c.fillStyle = 'rgba(242,239,233,.55)'; c.textBaseline = 'middle'
     c.textAlign = 'left'; c.fillText(this.title || 'Meeting', PAD + 4, H - FOOT / 2 - 2)
     c.textAlign = 'right'; c.fillText('olexweb.com', W - PAD - 4, H - FOOT / 2 - 2); c.textAlign = 'left'
+  }
+  // Install 68: the meeting's watermark, as everyone sees it (faint over everyone, or small in the top corner)
+  mark(el, area) {
+    if (!el) return
+    const c = this.ctx, bg = el.dataset.style !== 'corner', img = el.querySelector('img'), text = (el.querySelector('span') || {}).textContent
+    c.save(); c.globalAlpha = Math.min(1, Math.max(0.05, Number(el.dataset.fade) || 0.15))
+    if (img && img.complete && img.naturalWidth) {
+      const bw = bg ? area.w * 0.55 : 160, bh = bg ? area.h * 0.55 : 72, s = Math.min(bw / img.naturalWidth, bh / img.naturalHeight), w = img.naturalWidth * s, h = img.naturalHeight * s
+      try { c.drawImage(img, bg ? area.x + (area.w - w) / 2 : area.x + area.w - w - 8, bg ? area.y + (area.h - h) / 2 : area.y + 8, w, h) } catch {}
+    } else if (text) {
+      c.fillStyle = '#fff'; c.textBaseline = 'middle'
+      if (bg) { c.font = `800 96px ${this.font}`; c.textAlign = 'center'; c.fillText(text, area.x + area.w / 2, area.y + area.h / 2, area.w * 0.9) }
+      else { c.font = `700 22px ${this.font}`; c.textAlign = 'right'; c.fillText(text, area.x + area.w - 12, area.y + 24, area.w * 0.4) }
+    }
+    c.restore()
   }
   round(x, y, w, h, r) { const c = this.ctx; c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h) }
   video(v, x, y, w, h, cover) {
