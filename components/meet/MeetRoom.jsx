@@ -7,6 +7,7 @@
 import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
+import Captions from './Captions'                                           // live captions (Pro)
 import { MeetRecorder, canMp3, canRecord, pendingRecordings, saveRecording, discardRecording, fileName } from './recorder'
 import { keepWords, NotesPanel } from './Guests'
 import { MiniWindow, canMini, callControls, callState } from './pip'
@@ -123,6 +124,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const layout = useRef({ up: new Map(), start: new Map(), order: [] }), gridRef = useRef(null), rects = useRef(new Map())
   const poorAt = useRef(0), autoSaver = useRef(0), saverByHand = useRef(false)
   const [proNow, setProNow] = useState(true), [extraOk, setExtraOk] = useState(false), [paying, setPaying] = useState('')   // Install B (pricing on only)
+  const [ccHide, setCcHide] = useState(false)                               // live captions hidden on this device only
   useEffect(() => setIosTip(onApple()), [])
   const [noiseOk, setNoiseOk] = useState(false)                             // decided in the browser (the server can't know), so the page matches
   useEffect(() => { const v = savedFx(); setFx(v); fxRef.current = v; setNoiseOk(canCleanNoise()); canBlur().then(setBlurOk) }, [])
@@ -564,6 +566,12 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     try { const r = new MeetRecorder({ room, title, code, notesOnly: true }); await r.start(); notesRef.current = r; setNoting(true); await me.setAttributes({ notes: '1' }).catch(() => {}); toast('AI notes are on. Everyone can see it.') }
     catch (e) { toast(e.message || 'AI notes couldn’t start. Try again.') }
   }
+  function toggleCaptions() {                                               // the host (or a co-host) turns live captions on for everyone
+    const on = !!(me.attributes && me.attributes.cc === '1')
+    if (!on && !proNow) { toast('Live captions are part of Pro for this meeting.'); return }
+    if (!on && joinInfo.current && joinInfo.current.e2eeKey) { toast('Captions are off in encrypted meetings, so nothing anyone says leaves the meeting.'); return }
+    me.setAttributes({ cc: on ? '' : '1' }).then(() => toast(on ? 'Live captions are off.' : 'Live captions are on for everyone.'), () => toast('Captions couldn’t change. Try again.'))
+  }
   async function pauseRec() {
     const r = recRef.current; if (!r) return
     if (rec.pausedAt) { r.resume(); setRec({ ...rec, pausedAt: 0, pausedTotal: (rec.pausedTotal || 0) + (Date.now() - rec.pausedAt) }); me.setAttributes({ rec: '1' }).catch(() => {}); toast('Recording again.') }
@@ -688,6 +696,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const notesOn = noting || all.some((p) => isBoss(p) && p.attributes && p.attributes.notes)
   const recPaused = rec ? !!rec.pausedAt : all.some((p) => isBoss(p) && p.attributes && p.attributes.rec === 'paused')
   const hand = !!(me.attributes && me.attributes.hand)
+  const ccOn = proNow && !(joinInfo.current && joinInfo.current.e2eeKey) && all.some((p) => isBoss(p) && p.attributes && p.attributes.cc === '1')
 
   return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} data-noise={fxLive.noise ? 'on' : 'off'} data-blur={fxLive.blur ? 'on' : 'off'} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
     <header className="mt-top">
@@ -717,6 +726,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         <div className="mt-floats" aria-hidden="true">{floats.map((f) => <span key={f.id} className="mt-float" style={{ left: f.x + '%' }}><b>{f.e}</b><small>{f.who}</small></span>)}</div>
         {share ? <Shared pub={share.pub} who={share.p} local={share.p === me} /> : null}
         <PollCard live={live} boss={boss} />
+        <Captions room={room} lk={lk} on={ccOn} talk={canSpeak && me.isMicrophoneEnabled} hidden={ccHide} />
         <div ref={gridRef} className="mt-grid" data-n={Math.min(tiles.length + (hidden > 0 || listeners.length ? 1 : 0), limit)}>
           {tiles.map((p) => <Tile key={p.identity} p={p} me={p === me} lk={lk} saver={saver} levelEls={levelEls} />)}
           {hidden > 0 || listeners.length ? <button className="mt-tile mt-more" onClick={() => setPanel('people')}>
@@ -758,6 +768,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {blurOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
           {boss ? <button className="mt-narrow" role="menuitemcheckbox" aria-checked={hand} onClick={() => { setPop(null); toggleHand() }}>{I.hand}{hand ? 'Lower hand' : 'Raise hand'}</button> : null}
           {boss && canRecord() ? <button className="mt-narrow" role="menuitemcheckbox" aria-checked={noting} onClick={() => { setPop(null); toggleNotes() }}>{I.notes}{noting ? 'Stop AI notes' : 'AI notes'}</button> : null}
+          {boss ? <button role="menuitemcheckbox" aria-checked={!!(me.attributes && me.attributes.cc === '1')} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{me.attributes && me.attributes.cc === '1' ? ': on' : proNow ? '' : ' · Pro'}</button> : null}
+          {ccOn ? <button role="menuitemcheckbox" aria-checked={!ccHide} onClick={() => { setPop(null); setCcHide((x) => !x) }}>{I.chat}{ccHide ? 'Show captions' : 'Hide captions'}</button> : null}
           {boss ? <button role="menuitem" onClick={() => { setPop(null); setPollMake(true) }}>{I.people}Poll or quiz</button> : null}
           {host && !br ? <button role="menuitem" onClick={() => { setPop(null); setBrMake(true) }}>{I.people}Breakout rooms</button> : null}
           {speakers === 'invited' ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
