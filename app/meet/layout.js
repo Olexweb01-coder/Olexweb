@@ -6,7 +6,7 @@ import './app.css'
 import './site.css'
 export async function generateMetadata() {
   const onMeet = String(headers().get('x-forwarded-host') || headers().get('host') || '').startsWith('meet.')
-  return { title: { default: 'Olexweb Meet', template: '%s | Olexweb Meet' }, description: 'Free audio and video meetings with no time limit. Join with a link, no account needed.',
+  return { title: { default: 'Olexweb Meet', template: '%s | Olexweb Meet' }, description: 'Free audio-first meetings with no time limit. Up to 5 cameras and screen sharing. Join with a link, no account needed.',
     applicationName: 'Olexweb Meet', ...(onMeet ? { manifest: '/manifest.webmanifest' } : {}),
     appleWebApp: { capable: true, title: 'Meet', statusBarStyle: 'black-translucent' }, other: { 'mobile-web-app-capable': 'yes' } }
 }

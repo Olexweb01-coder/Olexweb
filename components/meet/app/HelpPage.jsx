@@ -53,7 +53,7 @@ export function BillingPage({ ctx }) {
   return (<div className="wrap">
     <div className="pghead"><div><h1>Billing</h1><p className="dim">Your plan and payments</p></div></div>
     <section className="card"><div className="ch"><h3>Your plan</h3></div>
-      <div className="plan"><b className="big">{d.plan.pro ? 'Pro' : 'Free'}</b><p className="dim">{d.plan.owner ? 'Everything, always.' : d.plan.pro ? `Pro until ${day(d.plan.proUntil)}.` : 'Unlimited hours, audio and video up to 100 people, MP3 recording, AI notes, screen sharing.'}</p></div>
+      <div className="plan"><b className="big">{d.plan.pro ? 'Pro' : 'Free'}</b><p className="dim">{d.plan.owner ? 'Everything, always.' : d.plan.pro ? `Pro until ${day(d.plan.proUntil)}.` : 'Unlimited hours, audio meetings up to 100 people with up to 5 cameras, MP3 recording, AI notes, screen sharing.'}</p></div>
       {p.on && !d.plan.pro && d.payReady ? <div className="row-btns"><button className="btn go" disabled={!!busy} onClick={() => pay({ kind: 'month' })}>{busy === 'month' ? 'Opening…' : `Pro ${naira(p.prices.month)}/month`}</button><button className="btn" disabled={!!busy} onClick={() => pay({ kind: 'year' })}>{busy === 'year' ? 'Opening…' : `${naira(p.prices.year)}/year`}</button>
         <button className="btn" disabled={!!busy} onClick={() => setOne(true)}>{busy === 'meeting' ? 'Opening…' : `Pro for one meeting ${naira(p.prices.meeting)}`}</button></div> : null}
       {p.on && !d.plan.pro && free ? <div className="row-btns"><button className="btn go" disabled={!!busy} onClick={() => setOne('free')}>{busy === 'free' ? 'Turning on…' : `Use my free Pro meeting${free > 1 ? ` (${free} left)` : ''}`}</button></div> : null}

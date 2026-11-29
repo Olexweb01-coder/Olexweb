@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
 export async function generateMetadata() {
   const url = homeUrl(), image = (meetBase() ? meetBase() : mainOrigin()) + '/meet/og.png?v=2'
   return { title: { absolute: TITLE }, description: DESCRIPTION, alternates: { canonical: url }, robots: { index: true, follow: true },
-    openGraph: { type: 'website', url, siteName: 'Olexweb Meet', title: TITLE, description: DESCRIPTION, images: [{ url: image, width: 1200, height: 630, alt: 'Olexweb Meet: free audio and video meetings, no time limit' }] },
+    openGraph: { type: 'website', url, siteName: 'Olexweb Meet', title: TITLE, description: DESCRIPTION, images: [{ url: image, width: 1200, height: 630, alt: 'Olexweb Meet: free online meetings, no time limit' }] },
     twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [image] } }
 }
 export default async function MeetHomePage({ searchParams }) {

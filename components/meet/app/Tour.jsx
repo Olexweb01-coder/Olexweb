@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const KEY = 'meet-tour-v1'
 const ALL = [
-  { at: '.sb .newbtn', menu: true, t: 'Start or schedule a meeting', d: 'Start a video meeting or an audio call right now, open your own room, or schedule one for later and share the invite.' },
+  { at: '.sb .newbtn', menu: true, t: 'Start or schedule a meeting', d: 'Start a meeting right now (audio first, up to 5 cameras), open your own room, or schedule one for later and share the invite.' },
   { at: '.sb a[href="#home"]', menu: true, t: 'Home', d: 'Your meetings coming up, your progress and quick things to do next.' },
   { at: '.sb a[href="#meetings"]', menu: true, t: 'Meetings', d: 'Every meeting you made: copy the link, edit it, see who signed up and who came.' },
   { at: '.sb a[href="#room"]', menu: true, t: 'My room', d: 'Your own meeting link that never changes. Tap it to go in, and the link is copied for you.' },

@@ -4,7 +4,7 @@ import { Notes, Poll, Signal, Rooms, Lock, Check } from '@/components/meet/site/
 import { I } from '@/components/meet/app/icons'
 import { siteBase, pageMeta } from '@/lib/meet/site'
 export const dynamic = 'force-dynamic'
-export const generateMetadata = () => pageMeta('/features', 'Features', 'Audio and video meetings that stay light on data: AI notes, free MP3 recordings, polls, Q&A, breakout rooms, encryption, scheduling, attendance and certificates.')
+export const generateMetadata = () => pageMeta('/features', 'Features', 'Audio-first meetings with up to 5 cameras that stay light on data: AI notes, free MP3 recordings, polls, Q&A, breakout rooms, encryption, scheduling, attendance and certificates.')
 
 const Row = ({ tag, title, text, list, flip, children }) => (<div className={'frow' + (flip ? ' flip' : '')}>
   <div className="rv"><span className="tag">{tag}</span><h3 style={{ marginTop: 14 }}>{title}</h3><p>{text}</p><ul className="checks">{list.map((x) => <Check key={x}>{x}</Check>)}</ul></div>
@@ -17,7 +17,7 @@ export default function Features() {
     <PageHero pill="Features" title="Made for real meetings," accent="on real networks." text="Everything you need to teach, gather and work together, on any phone or computer. Guests never need an account or an app." >
       <div className="cta"><a className="btn go" href={startHref(base)}>Start a free meeting</a><a className="btn" href={at(base, '/pricing')}>See pricing</a></div></PageHero>
     <Section tight>
-      <Row tag="Any network" title="Light on data. Strong on voice." text="Meet protects voice first and lowers video on its own when the signal drops, so people keep hearing each other." list={['Audio meetings or video, switch any time', 'Data saver turns other people’s cameras off', 'Noise cancellation keeps voices clear', 'Background blur on video']}><Signal /><p style={{ margin: 0, color: 'var(--dim)' }}>Video adjusts to each person’s connection.</p></Row>
+      <Row tag="Any network" title="Light on data. Strong on voice." text="Meet protects voice first and lowers video on its own when the signal drops, so people keep hearing each other." list={['Audio first: up to 5 cameras, the host decides', 'Data saver turns other people’s cameras off', 'Noise cancellation keeps voices clear', 'Background blur on video']}><Signal /><p style={{ margin: 0, color: 'var(--dim)' }}>Video adjusts to each person’s connection.</p></Row>
       <Row flip tag="Olex AI" title="Notes that write themselves." text="Switch on AI notes and get a summary, the decisions made and the next steps, ready after the meeting." list={['Summary, decisions and next steps', 'Email the notes to everyone who came', 'The first 60 minutes of each meeting free', 'Transcripts of past meetings with Pro']}><Notes /></Row>
       <Row tag="Recording" title="Keep every word." text="Record audio as an MP3 for free, or video with Pro. Recordings are saved on your own device, not on our servers." list={['Free MP3 recordings', 'Video recording with Pro', 'Everyone can see when recording is on', 'Saved to your device']}><Ico n="mic" /><p style={{ margin: 0, color: 'var(--dim)' }}>Audio only · 48 min · 21 MB</p></Row>
       <Row flip tag="Classes" title="Run the room." text="Tools that make a class or workshop feel live: ask questions, split into groups, see who came." list={['Polls and Q&A, answered live', 'Breakout rooms, back with one tap', 'Hands up, reactions and chat', 'Screen sharing']}><Poll /><Rooms /></Row>
@@ -30,6 +30,7 @@ export default function Features() {
     <Section alt>
       <Head eyebrow="How it works" title="Live in under a minute" center />
       <div className="steps"><div className="step rv"><h3>Start or schedule</h3><p>Tap New meeting, or pick a time. You get a link straight away.</p></div><div className="step rv d1"><h3>Share the link</h3><p>WhatsApp, email, anywhere. Guests tap and join from any phone or computer.</p></div><div className="step rv d2"><h3>Meet, then follow up</h3><p>Talk, share, poll. Afterwards, AI notes and certificates go out by themselves.</p></div></div>
+      <p className="dim" style={{ maxWidth: 680, margin: '22px auto 0', textAlign: 'center' }}>Every meeting starts audio first. The host and co-hosts can turn on their camera, and anyone else can ask. Up to 5 people can use a camera at once, and one person shares their screen at a time. Audio is free at any size. Video for everyone (up to 25 people on camera) will be a paid option, shown with its price before anyone pays.</p>
     </Section>
     <Final base={base} second={<a className="btn" href={at(base, '/pricing')}>See pricing</a>} />
     <div style={{ height: 60 }} />

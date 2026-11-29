@@ -960,7 +960,7 @@ function AfterMeeting({ code, info, boss = false }) {
       {err ? <p className="mt-err" role="alert">{err}</p> : null}
     </form>) : null}
     {info && info.certs && info.rateKey ? <a className="mt-btn mt-go" href={`/api/meet/cert?code=${encodeURIComponent(code)}&id=${encodeURIComponent(info.identity)}&k=${encodeURIComponent(info.rateKey)}`}>Get your certificate</a> : null}
-    {!boss ? <div className="mt-next"><b>Host your own meeting</b><span>Free on Olexweb Meet: video, chat, screen sharing and recording.</span>
+    {!boss ? <div className="mt-next"><b>Host your own meeting</b><span>Free on Olexweb Meet: audio meetings with up to 5 cameras, chat, screen sharing and recording.</span>
       <a className="mt-btn mt-go" href={onMeetApp() ? '/' : '/meet'}>Start a meeting</a></div> : null}
     {tip ? <div className="mt-install">
       <b>Keep Olexweb Meet on your home screen</b>

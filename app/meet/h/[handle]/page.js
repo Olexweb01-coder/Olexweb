@@ -52,6 +52,6 @@ export default async function HostProfile({ params }) {
       {p.reviews.length ? <section className="pb-card pb-stack"><h2 className="pb-h2" style={{ margin: 0 }}>What people say</h2>{p.reviews.map((r, i) => <div key={i}><b style={{ color: '#e9c46a' }}>{'★'.repeat(r.stars)}{'☆'.repeat(5 - r.stars)}</b><p style={{ margin: '4px 0 0' }}>“{r.review}”</p><small className="pb-faint">{day(r.at)}</small></div>)}
         <p className="pb-faint" style={{ margin: 0 }}>Reviews come only from people who were in the meeting. Numbers are counted by Olexweb Meet, not typed by the host.</p></section> : null}
     </main>
-    <footer className="pb-foot"><a href={home()}>Olexweb Meet</a>: free audio and video meetings, no time limit. <a href="/meet/mentors">Find a mentor</a></footer>
+    <footer className="pb-foot"><a href={home()}>Olexweb Meet</a>: free online meetings, no time limit. <a href="/meet/mentors">Find a mentor</a></footer>
   </div>)
 }

@@ -8,7 +8,7 @@ const signinTo = (base, next) => `${base || ''}/?next=${encodeURIComponent(next)
 export const dynamic = 'force-dynamic'
 export const generateMetadata = () => pageMeta('/pricing', 'Pricing', 'Olexweb Meet is free with no time limit for up to 100 people. Pro adds video recording, all your past meetings and transcripts, memberships and paid certificates.')
 
-const ROWS = [['No time limit', 1, 1], [`Up to ${FREE_PEOPLE} people`, 1, 1], ['Audio and video, screen sharing, chat', 1, 1], ['Free MP3 recordings', 1, 1], ['AI meeting notes', 1, 1], ['Polls, Q&A and breakout rooms', 1, 1],
+const ROWS = [['No time limit', 1, 1], [`Up to ${FREE_PEOPLE} people`, 1, 1], ['Audio meetings, up to 5 cameras, screen sharing, chat', 1, 1], ['Free MP3 recordings', 1, 1], ['AI meeting notes', 1, 1], ['Polls, Q&A and breakout rooms', 1, 1],
   ['End-to-end encryption', 1, 1], ['Sell tickets to paid meetings', 1, 1], ['Invite and earn', 1, 1], ['Free one-on-one sessions', 1, 1], ['Video recording', 0, 1], ['All your past meetings and transcripts', 'Last 3', 1], ['Course bundles', 0, 1], ['Paid one-on-one sessions', 0, 1], ['Listed in Find a mentor', 0, 1], ['Memberships', 0, 1], ['Paid certificates', 0, 1]]
 const QS = [['Is the free plan really free?', `Yes. Meetings of up to ${FREE_PEOPLE} people with no time limit, for as long as you like. No card needed.`],
   ['Do my guests pay anything?', 'No. Guests join free from their browser. Only the host chooses a plan.'],
