@@ -24,7 +24,7 @@ export async function POST(request) {
     if (b.action === 'get-notes') return M.getNotes(b.code)
     // the Meet app: accounts and reports (lib/meet/guests.js)
     if (b.action === 'meet-admin') return G.adminMeetData(b.search)
-    if (b.action === 'usage') return { usage: await U.usageNow(), databases: await U.databases(), presets: U.PRESETS }
+    if (b.action === 'usage') return { usage: await U.usageNow(), databases: await U.databases(), presets: U.PRESETS, aws: await U.awsCredit().catch(() => null) }
     if (b.action === 'limits') return U.saveLimits({ minutes: b.minutes, people: b.people })
     // Install B: Business (pricing, support, invoices, announcements, gifts)
     if (b.action === 'console') return D.consoleData()

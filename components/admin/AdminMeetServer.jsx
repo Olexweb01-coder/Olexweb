@@ -39,7 +39,7 @@ export default function AdminMeetServer() {
           At the end it prints three lines. Never paste them in a chat.</li>
         <li><b>Update Vercel.</b> Settings → Environment Variables: replace <code>LIVEKIT_SELF_API_KEY</code> and <code>LIVEKIT_SELF_API_SECRET</code> with the new ones
           (<code>LIVEKIT_SELF_URL</code> stays the same), then Redeploy.</li>
-        <li><b>Check.</b> Here, under Usage this month, “Free server” should say <b>Working</b>. Start a test meeting.</li>
+        <li><b>Check.</b> Here, under Usage this month, “Your server” should say <b>Working</b>. Start a test meeting.</li>
         <li><b>Close AWS so it can’t charge.</b> In AWS: EC2 → Instances → select the server → Instance state → <b>Terminate</b>. Then EC2 → Elastic IPs →
           select it → Actions → <b>Release</b>. Then change the date at the top of components/admin/AdminMeetServer.jsx, or ask Claude to remove this reminder.</li>
       </ol>
