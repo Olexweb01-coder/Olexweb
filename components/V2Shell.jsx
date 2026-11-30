@@ -30,5 +30,5 @@ const CSS = `
 @media (max-width:480px){.art-author{grid-template-columns:52px 1fr;gap:14px;padding:18px}.art-author img{width:52px;height:52px}.art-author p{font-size:14.5px;line-height:1.55}}`
 export default function V2Shell({ kind = 'legal', children }) {
   const [top, bottom] = SHELLS[kind]
-  return (<><style dangerouslySetInnerHTML={{ __html: CSS }} /><V2Html html={top} /><main id="top">{children}</main><V2Html html={bottom} /></>)
+  return (<><style dangerouslySetInnerHTML={{ __html: CSS }} /><V2Html html={top} /><main id="top">{children}</main><V2Html html={bottom} preferred={kind === 'blog'} /></>)
 }

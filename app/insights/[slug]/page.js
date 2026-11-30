@@ -7,6 +7,7 @@ import { fmtDate } from '@/lib/site/render'
 import { pageMetadata, pageJsonLd, SITE, OG_IMAGE } from '@/lib/seo'
 import JsonLd from '@/components/JsonLd'
 import V2Shell from '@/components/V2Shell'
+import { PREFERRED_BADGE } from '@/lib/site/badge'
 
 export const revalidate = 3600
 export const dynamicParams = true
@@ -56,6 +57,7 @@ export default async function Article({ params }) {
         {(a.body || []).map((b, k) => (b.type === 'h' ? <h2 key={k}>{b.text.replace(LINK, '$1')}</h2> : <p key={k}>{rich(b.text, okUrls)}</p>))}
         {sources.length ? <div className="art-sources"><h2>Sources</h2><ol>{sources.map((s, k) => <li key={k}><a href={s.url} target="_blank" rel="noopener nofollow">{s.title || s.url}</a></li>)}</ol></div> : null}
         <ArticleSocial part="end" {...{ slug: a.slug, title: a.title, url, summary: a.summary, minutes: a.minutes }} />
+        <div style={{ margin: '28px 0 0' }} dangerouslySetInnerHTML={{ __html: PREFERRED_BADGE }} />
         <aside className="art-author" aria-label="About the author">
           <img src="/v2/photos/p2.webp" alt="Olaitan Adebayo" width="72" height="72" />
           <div><b>Olaitan Adebayo</b><p>Founder of Olexweb. A web developer who builds websites, products and the systems behind them, and writes about what makes them work.</p>
