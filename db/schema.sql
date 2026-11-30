@@ -779,3 +779,12 @@ create index if not exists biz_income_v on biz_income (venture_id, month);
 insert into biz_ventures (name, line, url, admin_url, kind, sort) select 'Olexweb Meet', 'Free audio and video meetings, with Pro and big-meeting billing', 'https://meet.olexweb.com', '/admin/meetings', 'meet', 1
   where not exists (select 1 from biz_ventures where kind = 'meet');
 insert into biz_ventures (name, line, kind, status, sort) select 'Belloft', 'Payments by Paystack', 'manual', 'live', 2 where not exists (select 1 from biz_ventures where lower(name) = 'belloft');
+-- Apps and products (olexweb.com/apps): Olexweb's own apps and products, each with its own page and a link out.
+-- Added in the admin from a link (Projects → Apps and products). Olexweb Meet is listed once, when the table is new.
+create table if not exists apps (id serial primary key, slug text not null unique, name text not null, line text not null default '', kind text not null default '',
+  summary text not null default '', text jsonb not null default '[]', url text not null default '', image text not null default '', sort int not null default 0,
+  status text not null default 'draft' check (status in ('live', 'hidden', 'draft', 'waiting', 'bin')), binned_at timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+insert into apps (slug, name, line, kind, summary, text, url, image, sort, status) select 'olexweb-meet', 'Olexweb Meet', 'Free online meetings, built for weak networks.', 'Web app',
+  'Audio-first meetings you join with a link, no account needed. Screen sharing, up to 5 cameras, recordings saved to your own device and AI notes. Free to use, with optional Pro.',
+  '["Olexweb Meet is a meeting platform made by Olexweb for calls that hold up on mobile data. Every meeting starts audio first, and up to 5 people can use their camera at once.", "Guests open the meeting link in their browser, type a name and join. Hosts create a free account to start or schedule meetings, send invites on WhatsApp, and let guests add the meeting to their calendar.", "Joining and hosting meetings is free. Pro adds extras such as live captions and your logo on your meetings, and the price is always shown before anyone pays."]'::jsonb,
+  'https://meet.olexweb.com', '/v2/sites/olexweb-meet.webp', 1, 'live' where not exists (select 1 from apps);

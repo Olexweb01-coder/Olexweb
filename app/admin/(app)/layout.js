@@ -42,6 +42,7 @@ export default async function AppLayout({ children }) {
     G('site', 'Website & work', 'work', [
       owner && ['/admin/pages', 'link', 'Pages & links'],
       ['/admin/projects', 'work', 'Projects'],
+      owner && ['/admin/projects#apps', 'grid', 'Apps and products'],              // olexweb.com/apps: add one from its link
       owner && ['/admin/downloads', 'download', 'Downloads', c.downloads],
     ]),
     owner && process.env.US_APP_URL && ['/admin/love', 'heart', 'Our Space'],

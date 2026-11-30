@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Icon } from './icons'
 import { act, toast } from './ui'
-const NAME = { project: 'Project', post: 'Article', venture: 'Venture' }
+const NAME = { project: 'Project', post: 'Article', venture: 'Venture', app: 'App' }
 const daysLeft = (d) => Math.max(0, 30 - Math.floor((Date.now() - new Date(d)) / 864e5))
 export default function BinList({ items }) {
   const router = useRouter(), [busy, setBusy] = useState(null)
