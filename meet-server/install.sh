@@ -77,7 +77,7 @@ done
 DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent >/dev/null 2>&1 || true
 netfilter-persistent save >/dev/null 2>&1 || true
 # the turn certificate renews every ~60 days; a weekly restart (Sunday 4am, a few seconds) picks up the new one
-( crontab -l 2>/dev/null | grep -v 'livekit restart' ; echo "0 4 * * 0 cd $D && docker compose restart livekit >/dev/null 2>&1 # livekit restart" ) | crontab -
+( crontab -l 2>/dev/null | grep -v 'livekit restart' || true ; echo "0 4 * * 0 cd $D && docker compose restart livekit >/dev/null 2>&1 # livekit restart" ) | crontab -
 
 echo "5/5 Starting…"
 docker compose pull -q && docker compose up -d
