@@ -29,7 +29,7 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
     try { const t = localStorage.getItem('meet-theme'); if (t === 'light' || t === 'dark') setTheme(t) } catch {}
     const go = () => { const k = location.hash.slice(1); if (k === 'whatsnew') { history.replaceState(null, '', location.pathname + location.search); setAnn('all') } const p = ALIAS[k] ?? k; setPage(PAGES.some((x) => x[0] === p) ? p : 'home'); setDrawer(false); setBell(false) }
     go(); window.addEventListener('hashchange', go)
-    const wn = () => { setDrawer(false); setAnn('all') }; window.addEventListener('meet:whatsnew', wn)   // Install 69: What's new, any time
+    const wn = () => { setDrawer(false); setAnn('all') }; window.addEventListener('meet:whatsnew', wn)   // Install 71: What's new, any time
     load()
     const sp = new URLSearchParams(location.search)
     if (sp.get('paid')) { setToast(sp.get('paid') === '1' ? (sp.get('member') ? 'Payment received. Welcome to the community!' : 'Payment received. Thank you!') : 'The payment didn’t go through. Nothing was charged.'); history.replaceState(null, '', location.pathname + location.hash) }
@@ -165,7 +165,7 @@ function Paused({ p, reload, setToast }) {
   }
   return (<section className="card paused" role="alert"><div className="ch"><h3>Your account is paused</h3></div>
     <p className="dim" style={{ marginTop: 0 }}>Nobody else joined {p.limit} of your meetings, so you can’t make or start meetings for now. Everything else still works.</p>
-    {p.appealed ? <p><b>Your request was sent.</b> Olexweb will check it and tell you here and by email.</p>
+    {p.appealed ? <p><b>Your request was sent.</b> Olexweb will check it and tell you here.</p>
       : <form onSubmit={send} className="appeal"><label className="dim" htmlFor="appeal-t">Tell us why, and ask to be let back in</label>
         <textarea id="appeal-t" className="in" rows={3} maxLength={1000} value={t} onChange={(e) => setT(e.target.value)} placeholder="For example: I was testing my camera before my first class." />
         <div className="row-btns"><button className="btn go" disabled={busy || t.trim().length < 10}>{busy ? 'Sending…' : 'Ask to be let back in'}</button></div></form>}

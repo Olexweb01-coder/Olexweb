@@ -80,7 +80,7 @@ export default function MeetDash({ user }) {
 
     <div className="md-help">
       {!help ? <button className="mh-btn mh-sm" onClick={() => setHelp({ q: '', phone: d.phone })}>Need help? Ask Olex AI</button>
-        : help.sent ? <p className="md-ok">Sent to the Olexweb team. You’ll get the reply here and by email{help.phone ? ' or WhatsApp' : ''}.</p>
+        : help.sent ? <p className="md-ok">Sent to the Olexweb team. You’ll get the reply here{help.phone ? ' or on WhatsApp' : ''}.</p>
         : <form onSubmit={ask} className="md-ask">
           <label className="md-lab" htmlFor="md-q">What do you need help with?</label>
           <textarea id="md-q" className="md-in" rows={3} maxLength={1000} value={help.q} onChange={(e) => setHelp({ ...help, q: e.target.value, a: null })} placeholder="For example: how do I record only the sound?" />

@@ -24,11 +24,12 @@ export default function BookCall({ token = '' }) {
   }
   return (<div className="mh"><main className="bk"><div className="bk-card">
     <p className="bk-brand">Olexweb <span>Meet</span></p>
-    {done ? <><h1>You’re booked</h1><p className="bk-lead"><b>{done.when}</b>. A confirmation with the join link and a calendar invite is on its way to your email.</p>
-      <a className="mh-btn mh-go" href={done.link}>Open the meeting link</a></> : <>
+    {done ? <><h1>You’re booked</h1><p className="bk-lead"><b>{done.when}</b>. Save the meeting link below and add the call to your calendar so you don’t miss it.</p>
+      <a className="mh-btn mh-go" href={done.link}>Open the meeting link</a>
+      {done.startsAt ? <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}><a className="mh-btn" href={'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Call with Olaitan (Olexweb)', dates: [0, done.minutes || 30].map((k) => new Date(new Date(done.startsAt).getTime() + k * 60e3).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')).join('/'), details: 'Join: ' + done.link, location: done.link })} target="_blank" rel="noopener">Add to Google Calendar</a>{done.cal ? <a className="mh-btn" href={done.cal} download="call.ics">Apple or Outlook calendar</a> : null}</p> : null}</> : <>
       <h1>Book a call with Olaitan</h1>
       <p className="bk-lead">A 30-minute video call about your website or booking system, on Olexweb Meet in your browser. {tz ? `Times are shown in your time zone (${tz.replace(/_/g, ' ')}).` : ''}</p>
-      {!slots || !tz ? <p className="bk-dim">Loading times…</p> : !slots.length ? <p className="bk-dim">No times are open right now. Please check back soon, or reply to the email you received.</p> : <>
+      {!slots || !tz ? <p className="bk-dim">Loading times…</p> : !slots.length ? <p className="bk-dim">No times are open right now. Please check back soon, or write to us from the Help page.</p> : <>
         <div className="bk-days" role="tablist">{days.map(([k]) => <button key={k} type="button" aria-pressed={day === k} onClick={() => { setDay(k); setSlot(null) }}>{k}</button>)}</div>
         <div className="bk-times">{(days.find(([k]) => k === day) || [null, []])[1].map((s) => <button key={s} type="button" aria-pressed={slot === s} onClick={() => setSlot(s)}>{time(s)}</button>)}</div>
         {slot ? <form className="bk-form" onSubmit={submit}>

@@ -2,7 +2,7 @@
 // Free, Pro for one meeting, and Pro. No hooks, so a server page and a client page can both use it.
 const naira = (n) => '₦' + Math.round(Number(n) || 0).toLocaleString('en-NG')
 
-export const ONE_MEETING = ['Everything in Free', 'Video recording of that meeting', 'Certificates for your guests', 'Email reminders to everyone registered', 'AI notes emailed to guests after']
+export const ONE_MEETING = ['Everything in Free', 'Video recording of that meeting', 'Certificates for your guests']
 export function PlanCards({ p = {}, free = 100, freeHref, oneHref, proHref }) {
   const save = p.month && p.year ? p.month * 12 - p.year : 0
   return (<div className="plans three">

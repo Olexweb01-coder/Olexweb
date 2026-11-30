@@ -67,7 +67,7 @@ export default function Landing({ providers, emailOn, spotlight = null, notice =
     <Section tight>
       <Head eyebrow="Features" title="Everything a real meeting needs. Nothing it doesn’t." text="Built for phones and everyday networks, so it keeps going when the signal doesn’t." />
       <div className="bento">
-        <div className="bx s4 rv"><div><h3>AI notes, written for you</h3><p>Olex AI turns your meeting into a summary, decisions and next steps, and can email them to everyone who came.</p></div><Notes /></div>
+        <div className="bx s4 rv"><div><h3>AI notes, written for you</h3><p>Olex AI turns your meeting into a summary, decisions and next steps.</p></div><Notes /></div>
         <div className="bx s2 lime rv d1"><div><h3>Data saver</h3><p>Hear everyone and see shared screens without the cost of cameras. Voice always comes first.</p></div><Signal /></div>
         <div className="bx s2 rv"><div><h3>Polls and Q&amp;A</h3><p>Ask the room. See answers live.</p></div><Poll /></div>
         <div className="bx s2 rv d1"><div><h3>Breakout rooms</h3><p>Split into groups, bring everyone back with one tap.</p></div><Rooms /></div>

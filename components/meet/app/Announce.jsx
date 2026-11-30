@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { I } from './icons'
 
 // Install 67: the big "what's new" announcement for people who had an account before this release (ANNOUNCE below still
-// decides who gets the guided tour by itself). Install 69: every release is kept in RELEASES, newest first. The newest
+// decides who gets the guided tour by itself). Install 71: every release is kept in RELEASES, newest first. The newest
 // shows once a day for 3 days on each device to EVERYONE, new accounts included (counted from the first time it
 // showed), unless they tick "Don't show this again". Anyone can open every release any time from What's new (side menu
 // and Help). Remembered in the browser only (no database change).

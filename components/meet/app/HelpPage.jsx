@@ -21,9 +21,9 @@ export default function HelpPage({ ctx }) {
   }
   const tickets = h ? h.dash.tickets : []
   return (<div className="wrap">
-    <div className="pghead"><div><h1>Help</h1><p className="dim">Olex AI answers straight away. If it can’t solve it, the Olexweb team replies here and by email.</p></div></div>
+    <div className="pghead"><div><h1>Help</h1><p className="dim">Olex AI answers straight away. If it can’t solve it, the Olexweb team replies here.</p></div></div>
     <section className="card"><div className="ch"><h3>New here?</h3></div><p className="dim" style={{ marginTop: 0 }}>A quick tour shows you each part of Meet, one at a time.</p><div className="row-btns"><button className="btn go tour-start" onClick={startTour}><I n="spark" />Take the tour</button><button className="btn" onClick={openWhatsNew}><I n="rocket" />What’s new</button></div></section>
-    <section className="card">{help.sent ? <p className="okmsg">Sent to the Olexweb team. You’ll get the reply here and by email{help.phone ? ' or WhatsApp' : ''}.</p>
+    <section className="card">{help.sent ? <p className="okmsg">Sent to the Olexweb team. You’ll get the reply here{help.phone ? ' or on WhatsApp' : ''}.</p>
       : <form className="stack" onSubmit={ask}>
         <Field label="What do you need help with?"><textarea className="in" rows={3} maxLength={1000} value={help.q} onChange={(e) => setHelp({ ...help, q: e.target.value, a: null })} placeholder="For example: how do I record only the sound?" /></Field>
         {help.a ? <div className="answer"><b>Olex AI</b><p>{help.a}</p></div> : null}
@@ -96,7 +96,7 @@ export function SettingsPage({ ctx }) {
 function OneMeeting({ list, price, free, onPick, onSchedule }) {
   const open = list.filter((m) => !m.endedAt && !m.pro)
   return (<div className="one-pick">
-    <p className="dim" style={{ marginTop: 0 }}>{free ? 'Free, you earned it.' : naira(price) + ', paid once.'} That meeting gets video recording, certificates, email reminders and AI notes emailed to guests. No subscription.</p>
+    <p className="dim" style={{ marginTop: 0 }}>{free ? 'Free, you earned it.' : naira(price) + ', paid once.'} That meeting gets video recording and certificates. No subscription.</p>
     {open.length ? <div className="one-list">{open.map((m) => <button key={m.code} className="opt" onClick={() => onPick(m.code)}><span><b>{m.title}</b><br /><small className="dim">{m.startedAt ? 'Happening now' : m.startsAt ? when(m.startsAt) : 'Not started yet'}</small></span><span className="btn sm go">Choose</span></button>)}</div>
       : <><p>You have no upcoming meetings yet. Schedule one, then come back here to give it Pro.</p><button className="btn go" onClick={onSchedule}>Schedule a meeting</button></>}
   </div>)
