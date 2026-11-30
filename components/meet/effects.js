@@ -1,5 +1,6 @@
 'use client'
 // Olexweb Meet's audio and video effects, run on each person's own device (free, private, any server).
+// VOICE: every mic goes through a leveller (quiet voices up, loud ones held, never distorted).
 // NOISE: RNNoise (an open-source AI noise suppressor, @sapphi-red/web-noise-suppressor, MIT) on the microphone, on top of
 //   the browser's own noise suppression. Works as a LiveKit track processor, so everyone hears the cleaned voice and
 //   recordings use it too. Light enough for phones. Files are served from this site (/meet/noise).
@@ -13,35 +14,56 @@ export const remember = (v) => { try { localStorage.setItem(KEY, JSON.stringify(
 export const canCleanNoise = () => typeof window !== 'undefined' && typeof AudioWorkletNode !== 'undefined' && typeof WebAssembly !== 'undefined'
 export async function canBlur() { try { const m = await import('@livekit/track-processors'); return m.supportsBackgroundProcessors() } catch { return false } }
 
-// a LiveKit audio track processor: microphone → RNNoise (48 kHz, its native rate) → the track everyone hears
-class NoiseProcessor {
-  constructor() { this.name = 'olexweb-noise' }
+// a LiveKit audio track processor: microphone → RNNoise (48 kHz, its native rate; only while Noise cancellation is on)
+// → voice leveller → the track everyone hears. The leveller (Install 73) evens out each voice and brings quiet or distant
+// voices up (a gentle compressor: the Web Audio compressor adds its own make-up gain, about +10 dB for soft speech), and
+// a limiter after it stops loud voices from distorting. It runs whether Noise cancellation is on or off.
+class VoiceProcessor {
+  constructor(clean) { this.name = 'olexweb-voice'; this.clean = !!clean }
   async init({ track }) {
-    const { loadRnnoise, RnnoiseWorkletNode } = await import('@sapphi-red/web-noise-suppressor')
     this.ctx = new AudioContext({ sampleRate: 48000 })
-    const [wasm] = await Promise.all([loadRnnoise({ url: '/meet/noise/rnnoise.wasm', simdUrl: '/meet/noise/rnnoise_simd.wasm' }), this.ctx.audioWorklet.addModule('/meet/noise/rnnoise-worklet.js')])
     this.src = this.ctx.createMediaStreamSource(new MediaStream([track]))
-    this.node = new RnnoiseWorkletNode(this.ctx, { maxChannels: 1, wasmBinary: wasm })
+    const c = this.ctx.createDynamicsCompressor()               // leveller: soft voices up, loud ones down
+    c.threshold.value = -24; c.knee.value = 12; c.ratio.value = 3; c.attack.value = 0.005; c.release.value = 0.25
+    const l = this.ctx.createDynamicsCompressor()               // limiter: nothing ever clips
+    l.threshold.value = -2; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0.001; l.release.value = 0.1
+    this.lev = c; this.lim = l
     this.dest = this.ctx.createMediaStreamDestination()
-    this.src.connect(this.node); this.node.connect(this.dest)
+    c.connect(l); l.connect(this.dest)
+    if (this.clean) await this.loadNoise()
+    this.wire()
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {})
     this.processedTrack = this.dest.stream.getAudioTracks()[0]
   }
+  async loadNoise() {
+    if (this.node) return
+    const { loadRnnoise, RnnoiseWorkletNode } = await import('@sapphi-red/web-noise-suppressor')
+    const [wasm] = await Promise.all([loadRnnoise({ url: '/meet/noise/rnnoise.wasm', simdUrl: '/meet/noise/rnnoise_simd.wasm' }), this.ctx.audioWorklet.addModule('/meet/noise/rnnoise-worklet.js')])
+    this.node = new RnnoiseWorkletNode(this.ctx, { maxChannels: 1, wasmBinary: wasm })
+  }
+  wire() {                                                       // mic → (RNNoise) → leveller
+    try { this.src.disconnect(); this.node && this.node.disconnect() } catch {}
+    if (this.clean && this.node) { this.src.connect(this.node); this.node.connect(this.lev) } else this.src.connect(this.lev)
+  }
+  async setClean(on) { if (on) await this.loadNoise(); this.clean = !!on; this.wire() }
   async restart(opts) { await this.destroy(); await this.init(opts) }
   async destroy() {
     try { this.src && this.src.disconnect(); this.node && (this.node.port.postMessage('destroy'), this.node.disconnect()) } catch {}
+    this.node = undefined
     if (this.ctx && this.ctx.state !== 'closed') await this.ctx.close().catch(() => {})
     this.processedTrack = undefined
   }
 }
 
-// switch noise cancellation on or off for the local microphone track (LocalAudioTrack)
+// set up the local microphone track (LocalAudioTrack): the voice leveller always, RNNoise only when `on`.
+// Browsers that can't run it (no AudioWorklet or WebAssembly) send the plain mic as before.
 export async function setNoise(audioTrack, on) {
   if (!audioTrack) return false
-  if (on) {
-    if (!canCleanNoise()) throw new Error('This browser can’t run noise cancellation.')
-    if (!audioTrack.getProcessor || !audioTrack.getProcessor()) await audioTrack.setProcessor(new NoiseProcessor())
-  } else if (audioTrack.getProcessor && audioTrack.getProcessor()) await audioTrack.stopProcessor()
+  if (!canCleanNoise()) { if (on) throw new Error('This browser can’t run noise cancellation.'); return false }
+  const p = audioTrack.getProcessor && audioTrack.getProcessor()
+  if (p && p.name === 'olexweb-voice') { await p.setClean(on); return on }
+  if (p) await audioTrack.stopProcessor()
+  await audioTrack.setProcessor(new VoiceProcessor(on))
   return on
 }
 

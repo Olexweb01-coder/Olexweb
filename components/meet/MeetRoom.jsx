@@ -219,14 +219,14 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       videoCaptureDefaults: { resolution: lk.VideoPresets.h360.resolution },
       audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       publishDefaults: { simulcast: true, videoSimulcastLayers: [lk.VideoPresets.h90, lk.VideoPresets.h180], videoEncoding: { maxBitrate: 400_000, maxFramerate: 24 },
-        audioPreset: lk.AudioPresets.speech, red: true, dtx: true },   // voice first: redundancy against lost packets, silence costs nothing
+        audioPreset: { maxBitrate: 32_000 }, red: true, dtx: true },   // voice first (32 kbps: fuller than the 24 kbps speech preset): redundancy against lost packets, silence costs nothing
     })
     roomRef.current = room
     if (e2ee) await room.setE2EEEnabled(true)
     const E = lk.RoomEvent, cam = lk.Track.Source.Camera
     // when this person's mic or camera starts, their chosen effects go on it (on their own device)
     room.on(E.LocalTrackPublished, (pub) => {
-      if (pub.source === lk.Track.Source.Microphone && fxRef.current.noise && canCleanNoise()) setNoise(pub.track, true).then(() => setFxLive((v) => ({ ...v, noise: true }))).catch(() => toast('Noise cancellation couldn’t start here. Your voice still works.'))
+      if (pub.source === lk.Track.Source.Microphone && canCleanNoise()) { const n = fxRef.current.noise; setNoise(pub.track, n).then(() => setFxLive((v) => ({ ...v, noise: n }))).catch(() => { if (n) toast('Noise cancellation couldn’t start here. Your voice still works.') }) }   // the voice leveller always, RNNoise when chosen
       if (pub.source === cam && fxRef.current.blur) setBlur(pub.track, true).then(() => setFxLive((v) => ({ ...v, blur: true }))).catch((e) => { toast(e.message || 'Blur couldn’t start.'); const v = { ...fxRef.current, blur: false }; fxRef.current = v; setFx(v); rememberFx({ blur: false }) })
     })
     const checkCo = (p) => {                                                      // am I a co-host? (the attribute and the server-only mark arrive together)
