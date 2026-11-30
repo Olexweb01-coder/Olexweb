@@ -3,7 +3,7 @@
 import { I } from '../app/icons'
 import SiteMotion from './SiteMotion'
 
-export const NAV = [['/features', 'Features'], ['/for', 'For you'], ['/earn', 'Earn'], ['/pricing', 'Pricing'], ['/mentors', 'Find a mentor']]
+export const NAV = [['/features', 'Features'], ['/for', 'For you'], ['/earn', 'Earn'], ['/pricing', 'Pricing'], ['/mentors', 'Find a mentor'], ['/community', 'Community']]
 // base: '' on meet.olexweb.com, '/meet' on the main address
 export const at = (base, p) => (p === '/' ? (base || '/') : base + p)
 export const startHref = (base) => `${base || ''}/?next=${encodeURIComponent('/?then=start')}#signin`.replace(/^\/\?/, '/?')
@@ -29,7 +29,7 @@ export function SiteFooter({ base = '' }) {
     <div><a className="brand" href={at(base, '/')}><img src="/meet/logo-96.png" alt="" width="34" height="34" /><span>Olexweb&nbsp;</span><b>Meet</b></a>
       <p style={{ color: 'var(--faint)', maxWidth: '24em', fontSize: 14 }}>Free audio and video meetings that work on real networks. Part of <a href="https://olexweb.com" style={{ textDecoration: 'underline' }}>Olexweb</a>.</p></div>
     <div><h4>Product</h4><a href={at(base, '/features')}>Features</a><a href={at(base, '/for')}>For you</a><a href={at(base, '/pricing')}>Pricing</a><a href={at(base, '/earn')}>Earn</a></div>
-    <div><h4>Community</h4><a href={at(base, '/mentors')}>Find a mentor</a><a href={at(base, '/leaders')}>Leaderboard</a><a href={at(base, '/help')}>Help</a><a href={at(base, '/about')}>About</a></div>
+    <div><h4>Community</h4><a href={at(base, '/community')}>Find a meeting</a><a href={at(base, '/mentors')}>Find a mentor</a><a href={at(base, '/leaders')}>Leaderboard</a><a href={at(base, '/help')}>Help</a><a href={at(base, '/about')}>About</a></div>
     <div><h4>Policies</h4><a href="/meet/legal/earnings">Earnings and payouts</a><a href="/meet/legal/refunds">Refunds</a><a href="/meet/legal/community">Community rules</a></div>
     <div><h4>Olexweb</h4><a href="https://olexweb.com">olexweb.com</a><a href="https://olexweb.com/terms">Terms</a><a href="https://olexweb.com/privacy">Privacy</a></div>
   </div><div className="wrap" style={{ color: 'var(--faint)', fontSize: 13, marginTop: 30 }}>© {new Date().getFullYear()} Olexweb</div></footer>)

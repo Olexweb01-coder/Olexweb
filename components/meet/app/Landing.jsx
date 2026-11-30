@@ -50,7 +50,8 @@ export default function Landing({ providers, emailOn, spotlight = null, notice =
           <h1>{['Meet,', 'teach', 'and'].map((w, i) => <span key={w}><span className="w1" style={{ animationDelay: `${0.05 + i * 0.1}s` }}>{w}</span> </span>)}<span className="w1 grad" style={{ animationDelay: '.38s' }}>grow.</span></h1>
           <p className="lede">Audio and video meetings for classes, churches, coaches and teams. Guests join with one tap, no app and no account. Free recordings, AI notes, and ways to get paid for what you teach.</p>
           <div className="cta"><a className="btn go" href={startHref(base)}>Start a free meeting<I n="arrow" className="ico" /></a>
-            <form className="join" onSubmit={join}><I n="link" className="ico" /><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Have a code? Join here" aria-label="Meeting code or link" autoComplete="off" spellCheck="false" /><button className="btn" style={{ minHeight: 38, padding: '6px 14px' }}>Join</button></form></div>
+            <form className="join" onSubmit={join}><I n="link" className="ico" /><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Have a code? Join here" aria-label="Meeting code or link" autoComplete="off" spellCheck="false" /><button className="btn" style={{ minHeight: 38, padding: '6px 14px' }}>Join</button></form>
+            <form className="join" action={at(base, '/community')} role="search"><I n="search" className="ico" /><input name="q" placeholder="Find a public meeting" aria-label="Find a public meeting or host" maxLength={60} /><button className="btn" style={{ minHeight: 38, padding: '6px 14px' }}>Search</button></form></div>
           <div className="trust"><span><I n="check" className="ico" />No account to join</span><span><I n="check" className="ico" />Encrypted</span><span><I n="check" className="ico" />Up to 100 people free</span></div>
         </div>
         <Stage />
