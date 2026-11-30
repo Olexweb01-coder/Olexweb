@@ -16,8 +16,8 @@ import Tour, { startTour } from './Tour'
 import Announce, { announceDue, ANNOUNCE, openWhatsNew } from './Announce'
 
 const PAGES = [['home', 'Home', 'home'], ['meetings', 'Meetings', 'cal'], ['room', 'My room', 'door'], ['notes', 'Recordings and notes', 'spark'],
-  ['-Grow'], ['profile', 'My profile', 'user'], ['leaders', 'Leaderboard', 'trophy'], ['earn', 'Earn', 'wallet'], ['-More'], ['billing', 'Billing', 'coin'], ['help', 'Help', 'help'], ['whatsnew', 'What’s new', 'rocket'], ['settings', 'Settings', 'gear']]
-const ALIAS = { dashboard: 'home', '': 'home', whatsnew: 'home' }
+  ['-Grow'], ['profile', 'My profile', 'user'], ['leaders', 'Leaderboard', 'trophy'], ['community', 'Community', 'users'], ['earn', 'Earn', 'wallet'], ['-More'], ['billing', 'Billing', 'coin'], ['help', 'Help', 'help'], ['whatsnew', 'What’s new', 'rocket'], ['settings', 'Settings', 'gear']]
+const ALIAS = { dashboard: 'home', '': 'home', whatsnew: 'home', community: 'home' }
 
 export default function MeetApp({ user, meetings: initial, pricing, morePast = 0, notice = '' }) {
   const [page, setPage] = useState('home'), [drawer, setDrawer] = useState(false), [theme, setTheme] = useState('dark')
@@ -84,7 +84,7 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
         <a className="brand" href={homePath()}><img src="/meet/logo-96.png" alt="" /><span>Olexweb <b>Meet</b></span></a>
         <button className="btn newbtn" onClick={() => { setDrawer(false); setNewMenu(true) }}><I n="plus" />New meeting</button>
         {PAGES.map((p) => p[0].startsWith('-') ? <div key={p[0]} className="sl">{p[0].slice(1)}</div>
-          : <a key={p[0]} className={'nl' + (page === p[0] ? ' on' : '')} href={'#' + p[0]} aria-current={page === p[0] ? 'page' : undefined} onClick={(e) => { if (p[0] === 'room') { e.preventDefault(); openRoom() } else if (p[0] === 'whatsnew') { e.preventDefault(); openWhatsNew() } else setDrawer(false) }}>
+          : <a key={p[0]} className={'nl' + (page === p[0] ? ' on' : '')} href={'#' + p[0]} aria-current={page === p[0] ? 'page' : undefined} onClick={(e) => { if (p[0] === 'room') { e.preventDefault(); openRoom() } else if (p[0] === 'whatsnew') { e.preventDefault(); openWhatsNew() } else if (p[0] === 'community') { e.preventDefault(); location.assign(location.hostname.startsWith('meet.') ? '/community' : '/meet/community') } else setDrawer(false) }}>
             <span className="ni"><I n={p[2]} /></span>{p[1]}{p[0] === 'leaders' && h && h.rank ? <span className="new">#{h.rank.rank}</span> : null}{p[0] === 'earn' && h && h.dash.pricing.on ? <span className="new">New</span> : null}</a>)}
         <a className="me" href="#profile" onClick={() => setDrawer(false)}><Ring pct={lvl ? lvl.pct : 0} level={lvl ? lvl.level : null} name={me.name} picture={me.picture} />
           <span><b>{me.name}</b><small>{lvl ? `${lvl.title} · ${lvl.xp.toLocaleString()} XP` : ' '}</small></span></a>
