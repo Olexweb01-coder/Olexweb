@@ -2,6 +2,7 @@
 // Public pages built in the admin. Three templates sharing one craft: brand colours only (Night, Paper, Green, Green-ink),
 // Hubot + Mona (numbers in Mona), a custom icon set, purposeful motion (transform/opacity only, visible by default).
 import { useEffect, useRef, useState } from 'react'
+import { VERIFIED_HTML } from '@/lib/site/badge'   // Install 73: the ScamAdviser badge
 
 // ---------- custom line icons (24 grid, 1.6 stroke, round) ----------
 const I = {
@@ -144,7 +145,7 @@ export default function PageView({ page, preview = false }) {
       {c.host && c.host.name ? <section className="pv-sec pv-rv"><span className="pv-eb">Your host</span><Person p={c.host} big /></section> : null}
       {(c.speakers || []).length ? <section className="pv-sec pv-rv"><span className="pv-eb">{c.speakers.length === 1 ? 'Speaker' : 'Speakers'}</span><h2 className="pv-h3">{c.speakers.length === 1 ? 'With a guest.' : 'With guests.'}</h2><div className="pv-spk">{c.speakers.map((s, i) => <Person key={i} p={s} />)}</div></section> : null}
       {(c.faq || []).length ? <section className="pv-sec pv-rv"><span className="pv-eb">Questions</span><div className="pv-faq">{c.faq.map((f, i) => <details key={i}><summary>{f.q}</summary><p>{f.a}</p></details>)}</div></section> : null}
-      <footer className="pv-foot"><span>© {new Date().getFullYear()} Olaitan Adebayo</span><a href="/">olexweb.com</a></footer>
+      <footer className="pv-foot" style={{ flexWrap: 'wrap' }}><span>© {new Date().getFullYear()} Olaitan Adebayo</span><a href="/">olexweb.com</a><span style={{ flexBasis: '100%' }} dangerouslySetInnerHTML={{ __html: VERIFIED_HTML }} /></footer>
     </div>
   </div>)
 }

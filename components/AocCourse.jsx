@@ -3,6 +3,7 @@
 // Rules: everything is visible by default (the fade-up only runs once JavaScript is confirmed, with a 2.5 s safety net);
 // the access card never fades; animations use transform/opacity only; the player draws only while playing.
 import { useEffect, useRef, useState } from 'react'
+import { VERIFIED_HTML } from '@/lib/site/badge'   // Install 73: the ScamAdviser badge
 
 const KEY = 'aoc-listener'
 const fmt = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
@@ -202,6 +203,7 @@ export default function AocCourse({ data }) {
       <div className="lk"><a href="#access">Get access</a><a href="#get">What you’ll get</a><a href="#about">About Olaitan</a></div>
       <div className="lk"><a href="/">Visit olexweb.com ↗</a><a href="/privacy">Privacy</a></div>
       <small>© {new Date().getFullYear()} Olaitan Adebayo</small>
+      <div dangerouslySetInnerHTML={{ __html: VERIFIED_HTML }} />
     </div></footer>
   </div>)
 }

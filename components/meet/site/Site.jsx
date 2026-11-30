@@ -1,6 +1,7 @@
 // The Olexweb Meet website's frame (Install 58g): top menu (a drawer on phones), footer, and the sign-up button that
 // follows you on phones. Plain markup (works in server and client pages); motion comes from SiteMotion.
 import { I } from '../app/icons'
+import { VERIFIED_HTML } from '@/lib/site/badge'   // Install 73: the ScamAdviser badge
 import SiteMotion from './SiteMotion'
 
 export const NAV = [['/features', 'Features'], ['/for', 'For you'], ['/earn', 'Earn'], ['/pricing', 'Pricing'], ['/mentors', 'Find a mentor'], ['/community', 'Community']]
@@ -32,7 +33,7 @@ export function SiteFooter({ base = '' }) {
     <div><h4>Community</h4><a href={at(base, '/community')}>Find a meeting</a><a href={at(base, '/mentors')}>Find a mentor</a><a href={at(base, '/leaders')}>Leaderboard</a><a href={at(base, '/help')}>Help</a><a href={at(base, '/about')}>About</a></div>
     <div><h4>Policies</h4><a href="/meet/legal/earnings">Earnings and payouts</a><a href="/meet/legal/refunds">Refunds</a><a href="/meet/legal/community">Community rules</a></div>
     <div><h4>Olexweb</h4><a href="https://olexweb.com">olexweb.com</a><a href="https://olexweb.com/terms">Terms</a><a href="https://olexweb.com/privacy">Privacy</a></div>
-  </div><div className="wrap" style={{ color: 'var(--faint)', fontSize: 13, marginTop: 30 }}>© {new Date().getFullYear()} Olexweb</div></footer>)
+  </div><div className="wrap" style={{ marginTop: 22 }} dangerouslySetInnerHTML={{ __html: VERIFIED_HTML }} /><div className="wrap" style={{ color: 'var(--faint)', fontSize: 13, marginTop: 14 }}>© {new Date().getFullYear()} Olexweb</div></footer>)
 }
 export default function Site({ base = '', active = '', children, cta = true }) {
   return (<div className="ms">
