@@ -9,7 +9,14 @@ import * as C from '@/lib/meet/community'
 export const dynamic = 'force-dynamic'
 export async function GET(request) {
   const mu = await currentMeetUser(); if (!mu) return refuse('Sign in first.', 401)
-  if (new URL(request.url).searchParams.get('board')) return respond(async () => ({ leaderboard: await C.leaderboard(undefined, 10) }))   // Install 58: the full board
+  const sp = new URL(request.url).searchParams
+  if (sp.get('find')) return respond(async () => {                       // Install 74: the in-app Community page (same data as the website page)
+    await limit('find:' + mu.id, 120, 3600)
+    const D = await import('@/lib/meet/discover'), o = { search: sp.get('q') || '', when: sp.get('when') || '', price: sp.get('price') || '', topic: sp.get('topic') || '' }
+    const [meetings, people, lb] = await Promise.all([D.publicMeetings(o), D.publicPeople({ search: o.search }), o.search ? null : C.leaderboard(undefined, 5).catch(() => null)])
+    return { meetings, people, top: lb ? lb.hours : [], topics: D.TOPICS }
+  })
+  if (sp.get('board')) return respond(async () => ({ leaderboard: await C.leaderboard(undefined, 10) }))   // Install 58: the full board
   return respond(() => C.myCommunity(mu, meetBase() || mainOrigin() + '/meet'))
 }
 export async function POST(request) {
