@@ -33,7 +33,7 @@ export async function POST(request) {
     if (!['update', 'end', 'delete', 'options', 'mark', 'listing'].includes(b.action)) throw new Refused('Unknown action.')
     await M.mustHost(b.code, null, mu)
     if (b.action === 'end') return M.endMeeting(b.code)
-    if (b.action === 'delete') return M.deleteMeeting(b.code)
+    if (b.action === 'delete') return M.deleteUnused(b.code)   // Install 73: also a meeting made by mistake, before it starts
     if (b.action === 'listing') return (await import('@/lib/meet/discover')).setListing(b.code, b)   // Install 72: list publicly on Community
     if (b.action === 'mark') return (await import('@/lib/meet/mark')).setMark(b.code, b, mu)   // Install 68: the meeting's watermark (Pro)
     if (b.action === 'options') return M.meetingOptions(b.code, { kind: b.kind, regRequired: b.regRequired, slug: b.slug }, mu)   // Install 58l

@@ -56,7 +56,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
   }
   async function act(m, action) {
     if (action === 'end' && !confirm(`End “${m.title}” for everyone? The link stops working.`)) return
-    if (action === 'delete' && !confirm(`Delete “${m.title}”? This can’t be undone.`)) return
+    if (action === 'delete' && !confirm(m.endedAt ? `Delete “${m.title}”? This can’t be undone.` : `Delete “${m.title}”? Use this for a meeting made by mistake: its link stops working. This can’t be undone.`)) return
     setBusy(action + m.code); try { await api('/api/meet/mine', { action, code: m.code }); await refresh(); setToast(action === 'end' ? 'Meeting ended.' : 'Deleted.') } catch (e) { setToast(e.message) } finally { setBusy('') }
   }
   async function copy(m) {
@@ -79,7 +79,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
         <div className="acts"><a className="btn go sm" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm" onClick={() => copy(m)}>{m.startsAt ? 'Copy invite' : 'Copy link'}</button><button className="btn sm" onClick={() => whatsapp(m)}>WhatsApp</button><button className="btn sm" onClick={() => setMarkFor(m)}>Watermark{locked ? ' · Pro' : ''}</button>
           {m.startsAt ? <a className="btn sm" href={`/api/meet/flyer/${m.code}?download`} download>Flyer</a> : null}
           {!m.startedAt ? <button className="btn sm" onClick={() => openSchedule(m)}>{m.startsAt ? 'Change' : 'Schedule'}</button> : null}
-          <button className="btn sm quiet" disabled={!!busy} onClick={() => act(m, 'end')}>End</button></div></div>)
+          <button className="btn sm quiet" disabled={!!busy} onClick={() => act(m, 'end')}>End</button>{!m.startedAt ? <button className="btn sm quiet" disabled={!!busy} onClick={() => act(m, 'delete')}>Delete</button> : null}</div></div>)
         : <Empty icon="cal" title="No meetings yet">Start one now, or schedule one and share the invite.</Empty>}</section> : null}
     <section className="card"><div className="ch"><h3>{notes ? 'Your meetings' : 'Ended'}</h3></div>
       {past.length ? past.slice(0, notes ? 40 : 12).map((m) => <div key={m.code} className="mrow wrap-sm"><div className="when"><b>{new Date(m.endedAt).getDate()}</b><small>{new Date(m.endedAt).toLocaleDateString(undefined, { month: 'short' })}</small></div>

@@ -3,7 +3,7 @@
 // steps that earn XP, the spotlight and What's new.
 import { useEffect, useState } from 'react'
 import { I } from './icons'
-import { pathFor, linkFor, copyText, Avatar, day, JoinBox } from './ui'
+import { pathFor, linkFor, copyText, Avatar, day, JoinBox, api } from './ui'
 import { ProLocked } from './ProLock'
 
 function Countdown({ at }) {
@@ -14,7 +14,11 @@ function Countdown({ at }) {
   return <span className="cd">{s > 86400 ? `${Math.floor(s / 86400)}d ${p(Math.floor((s % 86400) / 3600))}h` : `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`}</span>
 }
 export default function HomePage({ ctx }) {
-  const { h, list, me, startNow, openRoom, nav, setToast } = ctx
+  const { h, list, me, startNow, openRoom, nav, setToast, refresh } = ctx
+  async function remove(m) {                                                // Install 73: a meeting made by mistake
+    if (!confirm(`Delete “${m.title}”? Use this for a meeting made by mistake: its link stops working. This can’t be undone.`)) return
+    try { await api('/api/meet/mine', { action: 'delete', code: m.code }); await refresh(); setToast('Deleted.') } catch (e) { setToast(e.message) }
+  }
   const [hello, setHello] = useState('Hello')
   useEffect(() => { const hr = new Date().getHours(); setHello(hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') }, [])
   if (!h) return <div className="wrap"><div className="hello skel" style={{ height: 220 }} /><div className="tiles4">{[1, 2, 3, 4].map((i) => <div key={i} className="tile skel" />)}</div></div>
@@ -54,7 +58,7 @@ export default function HomePage({ ctx }) {
         {upcoming.length ? upcoming.slice(0, 5).map((m) => { const d = m.startsAt ? new Date(m.startsAt) : null
           return (<div key={m.code} className="mrow"><div className={'when' + (m.startedAt ? ' live' : '')}>{m.startedAt ? <><b>●</b><small>Live</small></> : d ? <><b>{d.getDate()}</b><small>{d.toLocaleDateString(undefined, { month: 'short' })}</small></> : <><b>–</b><small>Any</small></>}</div>
             <div className="t"><b>{m.title}</b><span>{m.startedAt ? 'Happening now' : d ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'Ready when you are'}</span></div>
-            <a className="btn sm go" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm hide-sm" onClick={async () => { await copyText(linkFor(m.code)); setToast('Link copied.') }}>Copy link</button></div>) })
+            <a className="btn sm go" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm hide-sm" onClick={async () => { await copyText(linkFor(m.code)); setToast('Link copied.') }}>Copy link</button>{!m.startedAt ? <button className="btn sm quiet" onClick={() => remove(m)} aria-label={'Delete ' + m.title}>Delete</button> : null}</div>) })
           : <p className="dim">Nothing scheduled. Start a meeting or schedule one, and it shows here.</p>}</section>
       <section className="card streak"><div className="flame"><I n="flame" /></div><b className="n">{comm.streak}</b><span className="dim">week{comm.streak === 1 ? '' : 's'} in a row</span>
         <div className="days" aria-label="The last 8 weeks">{h.heat.slice(-8).map((n, i) => <span key={i} title={`${n} meeting${n === 1 ? '' : 's'}`} className={(n ? 'on' : '') + (i === 7 ? ' today' : '')}>{n || ''}</span>)}</div>
