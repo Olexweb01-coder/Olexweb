@@ -9,6 +9,7 @@ import { api, pathFor, linkFor, copyText, Sheet, Field, Empty, naira, split, kob
 import { lockedFor, LockLine } from './ProLock'
 import { waText, waOpen } from '../waInvite'
 import { MarkSheet } from '../Mark'
+const TOPICS = ['Design', 'Tech and coding', 'Business', 'Marketing', 'Careers', 'Finance', 'Writing', 'Languages', 'Music and arts', 'Health and fitness', 'Faith', 'School and exams', 'Other']   // the same as Find a mentor (lib/meet/mentors.js NICHES)
 
 const tzName = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') } catch { return 'your time' } }
 const fmt = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -32,7 +33,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
   const upcoming = list.filter((m) => !m.endedAt), past = list.filter((m) => m.endedAt)
   function openSchedule(m = null) {
     const [d, t] = m && m.startsAt ? (() => { const x = new Date(m.startsAt); return [`${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`, `${pad(x.getHours())}:${pad(x.getMinutes())}`] })() : nextSlot()
-    setSheet({ edit: m, title: m ? m.title : '', date: d, time: t, minutes: m ? m.minutes || 60 : 60, speakers: m ? m.speakers : 'everyone', form: formFrom(m && m.form), done: null, price: m && m.price ? m.price : '', membersOnly: !!(m && m.membersOnly), kind: m && m.kind && m.kind !== 'instant' ? m.kind : 'meeting', regRequired: !!(m && m.regRequired), slug: (m && m.slug) || '' })
+    setSheet({ edit: m, title: m ? m.title : '', date: d, time: t, minutes: m ? m.minutes || 60 : 60, speakers: m ? m.speakers : 'everyone', form: formFrom(m && m.form), done: null, price: m && m.price ? m.price : '', membersOnly: !!(m && m.membersOnly), kind: m && m.kind && m.kind !== 'instant' ? m.kind : 'meeting', regRequired: !!(m && m.regRequired), slug: (m && m.slug) || '', listed: !!(m && m.listed), topic: (m && m.topic) || '' })
   }
   async function earn(body) { return api('/api/meet/earn', body) }
   async function save(e) {
@@ -48,6 +49,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
       const warn = []
       if (pricing && pricing.on && String(s.price) !== String((s.edit && s.edit.price) || '')) await earn({ action: 'price', code, price: Number(s.price) || 0 }).catch((x) => warn.push(x.message))
       if (s.membersOnly !== !!(s.edit && s.edit.membersOnly)) await earn({ action: 'members-only', code, on: s.membersOnly }).catch((x) => warn.push(x.message))
+      if (!!s.listed !== !!(s.edit && s.edit.listed) || (s.listed && s.topic !== ((s.edit && s.edit.topic) || ''))) await api('/api/meet/mine', { action: 'listing', code, listed: !!s.listed, topic: s.topic }).catch((x) => warn.push(x.message))   // Install 72
       if (warn.length) setToast(warn.join(' '))
       setSheet({ ...s, done: m }); refresh()
     } catch (err) { setToast(err.message) } finally { setBusy('') }
@@ -73,7 +75,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
     {!notes ? <section className="card"><div className="ch"><h3>Coming up</h3></div>
       {upcoming.length ? upcoming.map((m) => <div key={m.code} className="mrow wrap-sm">
         <div className={'when' + (m.startedAt ? ' live' : '')}>{m.startedAt ? <><b>●</b><small>Live</small></> : m.startsAt ? <><b>{new Date(m.startsAt).getDate()}</b><small>{new Date(m.startsAt).toLocaleDateString(undefined, { month: 'short' })}</small></> : <><b>–</b><small>Any</small></>}</div>
-        <div className="t"><b>{m.title}</b><span>{ready ? (m.startedAt ? 'Happening now' : m.startsAt ? fmt(m.startsAt) : 'Ready when you are') : ' '}{m.price ? ` · ${naira(m.price)} ticket` : ''}{m.membersOnly ? ' · members only' : ''}{m.form ? ' · asks for details' : ''}</span></div>
+        <div className="t"><b>{m.title}</b><span>{ready ? (m.startedAt ? 'Happening now' : m.startsAt ? fmt(m.startsAt) : 'Ready when you are') : ' '}{m.price ? ` · ${naira(m.price)} ticket` : ''}{m.membersOnly ? ' · members only' : ''}{m.listed ? ' · on Community' : ''}{m.form ? ' · asks for details' : ''}</span></div>
         <div className="acts"><a className="btn go sm" href={pathFor(m.code)}>{m.startedAt ? 'Join' : 'Start'}</a><button className="btn sm" onClick={() => copy(m)}>{m.startsAt ? 'Copy invite' : 'Copy link'}</button><button className="btn sm" onClick={() => whatsapp(m)}>WhatsApp</button><button className="btn sm" onClick={() => setMarkFor(m)}>Watermark{locked ? ' · Pro' : ''}</button>
           {m.startsAt ? <a className="btn sm" href={`/api/meet/flyer/${m.code}?download`} download>Flyer</a> : null}
           {!m.startedAt ? <button className="btn sm" onClick={() => openSchedule(m)}>{m.startsAt ? 'Change' : 'Schedule'}</button> : null}
@@ -110,6 +112,8 @@ export default function MeetingsPage({ ctx, notes = false }) {
         {!sheet.edit ? <><label className="check"><input type="checkbox" checked={!!sheet.certs} onChange={(e) => setSheet({ ...sheet, certs: e.target.checked })} /><span>Certificates: everyone who stays at least half the meeting gets one, with its own code anyone can check{pricing && pricing.on ? ' (Pro)' : ''}. Set a price and the design in Earn.</span></label>
           <label className="check"><input type="checkbox" checked={!!sheet.private} onChange={(e) => setSheet({ ...sheet, private: e.target.checked })} /><span>End-to-end encrypted: only people in the meeting can see and hear it, not even our servers.</span></label></> : null}
         {membersOn ? <label className="check"><input type="checkbox" checked={!!sheet.membersOnly} onChange={(e) => setSheet({ ...sheet, membersOnly: e.target.checked })} /><span>Members only: only members of your community can join. It counts towards your monthly promise.</span></label> : null}
+        {!(sheet.edit ? sheet.edit.locked : sheet.private) && !sheet.membersOnly ? <><label className="check"><input type="checkbox" checked={!!sheet.listed} onChange={(e) => setSheet({ ...sheet, listed: e.target.checked })} /><span>List publicly on Community: anyone can find this meeting by its title, your name or its topic, and register or join.</span></label>
+          {sheet.listed ? <Field label="Topic"><select className="in" value={sheet.topic || ''} onChange={(e) => setSheet({ ...sheet, topic: e.target.value })}><option value="">Choose a topic</option>{TOPICS.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field> : null}</> : null}
         <FormSettings value={sheet.form} onChange={(f) => setSheet({ ...sheet, form: f })} />
         {pricing && pricing.on && !sheet.membersOnly ? <Field label="Ticket price (₦, empty = free)" hint={tick ? null : 'People pay before they join. Add your bank in Earn first.'}><input className="in" type="number" min={0} inputMode="numeric" value={sheet.price} onChange={(e) => setSheet({ ...sheet, price: e.target.value })} placeholder="Free" /></Field> : null}
         {tick ? <div className="fees sm"><div><span>Ticket</span><b>{kobo(tick.price)}</b></div><div><span>Paystack’s fee (you pay it)</span><b>− {kobo(tick.paystack)}</b></div><div><span>Olexweb ({tick.pct}%)</span><b>− {kobo(tick.olexweb)}</b></div><div className="t"><span>You get, per ticket</span><b>{kobo(tick.host)}</b></div></div> : null}

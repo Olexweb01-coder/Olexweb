@@ -235,3 +235,7 @@ alter table meet_users add column if not exists appeal text;
 -- Install 68: a meeting's watermark (Pro): a logo, photo or text behind everyone or small in the top corner
 alter table meetings add column if not exists mark jsonb;
 alter table meetings add column if not exists mark_data text;
+-- Install 72: the community page. A host can list a meeting publicly (off by default) with a topic, so people find it.
+alter table meetings add column if not exists listed boolean not null default false;
+alter table meetings add column if not exists topic text;
+create index if not exists meetings_listed on meetings (starts_at) where listed and ended_at is null;
