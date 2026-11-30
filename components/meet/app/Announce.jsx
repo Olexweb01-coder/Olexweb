@@ -9,6 +9,12 @@ import { I } from './icons'
 // and Help). Remembered in the browser only (no database change).
 export const ANNOUNCE = { id: 'big-update-2026-11', newFrom: '2026-11-28T00:00:00+01:00', days: 3 }
 export const RELEASES = [
+  { id: 'update-2026-11-30', date: '30 November 2026', title: 'Find meetings on Community', groups: [
+    { icon: 'search', bg: 'bg-g', t: 'Community', d: 'A new page where anyone can find public meetings by title, host or topic, with filters for live now, today, this week, free or paid.' },
+    { icon: 'users', bg: 'bg-b', t: 'List your meeting publicly', d: 'When you schedule, tick List publicly and pick a topic. Nothing is public unless you tick it; encrypted and members-only meetings stay private.' },
+    { icon: 'trophy', bg: 'bg-y', t: 'Top hosts and people', d: 'See this month’s top hosts and everyone with a public profile. No messaging: register, join, or share the link.' },
+    { icon: 'cal', bg: 'bg-v', t: 'Add to calendar everywhere', d: 'Every public meeting and booked call has Add to Google Calendar and Apple or Outlook buttons.' },
+  ] },
   { id: 'update-2026-11-29', date: '29 November 2026', title: 'Audio first, live captions and your logo', groups: [
     { icon: 'mic', bg: 'bg-g', t: 'Audio first', d: 'Meetings now start as audio calls, clearer on weak networks and light on data. Audio is free at any size a meeting allows.' },
     { icon: 'cam', bg: 'bg-b', t: 'Up to 5 cameras', d: 'The host and co-hosts can turn on their camera, and anyone else can ask. Video for everyone is a paid option, coming soon.' },
