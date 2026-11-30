@@ -1,16 +1,16 @@
-// The homepage, exactly as approved, with "What clients say" just above the footer (approved reviews only).
+// The homepage, exactly as approved, with "What clients say" and then "Apps and products" just above the footer (only when there are some).
 import V2Html from '@/components/V2Html'
 import parts from '@/v2/live/home'
 import HomeReviews from '@/components/site/HomeReviews'
-import { getTestimonials, getWall } from '@/lib/site/data'
-import { renderHomeReviews } from '@/lib/site/render'
+import { getTestimonials, getWall, getApps } from '@/lib/site/data'
+import { renderHomeReviews, renderHomeApps } from '@/lib/site/render'
 import { pageMetadata } from '@/lib/seo'
 import { integratedHtml } from '@/lib/site/trust'
 export const revalidate = 3600
 export const metadata = pageMetadata('home')
 export default async function Home() {
-  const [quotes, wall] = await Promise.all([getTestimonials(), getWall()])
-  return (<><V2Html html={withWall(parts[0] + renderHomeReviews(quotes) + parts[1], wall).replace('<section class="sec intro-sec"', integratedHtml() + '<section class="sec intro-sec"')} />{quotes.length > 1 ? <HomeReviews /> : null}</>)
+  const [quotes, wall, apps] = await Promise.all([getTestimonials(), getWall(), getApps()])
+  return (<><V2Html html={withWall(parts[0] + renderHomeReviews(quotes) + renderHomeApps(apps) + parts[1], wall).replace('<section class="sec intro-sec"', integratedHtml() + '<section class="sec intro-sec"')} />{quotes.length > 1 ? <HomeReviews /> : null}</>)
 }
 
 // Install 28: live projects added from a link join the sliding wall. Each new one takes a place in a different column
