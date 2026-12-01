@@ -2,6 +2,8 @@
 // Meet app address rules (see redirects and rewrites below). A meeting code: letters only, no i, l or o.
 const MEET_HOST = { type: 'host', value: 'meet\\..+' }
 const MAIN_ORIGIN = (process.env.MAIN_ORIGIN || 'https://olexweb.com').replace(/\/$/, '')
+const MEET_ORIGIN = String(process.env.MEET_ORIGIN || '').trim().replace(/\/$/, '')   // as lib/site/meet.js meetBase()
+const MEET_ORIGIN_HOST = (() => { try { return MEET_ORIGIN ? new URL(MEET_ORIGIN).host : '' } catch { return '' } })()
 const CODE = '[a-hj-km-np-z]{3}-[a-hj-km-np-z]{4}-[a-hj-km-np-z]{3}'
 // Install D: personal rooms (meet.olexweb.com/<profile name>), never the main site's own top-level pages
 const ROOM = '(?!(?:about|aoc|cookies|doc|guides|insights|me|media|olex-ai|olex-runner|portfolio|preview|privacy|review|services|start|stories|terms|tools|updates|ventures|work-with-me|alerts|studio|blog|admin|api|meet|book|mentors|features|for|earn|pricing|help|leaders|community|feed\\.xml|robots\\.txt|sitemap\\.xml)$)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]'
@@ -24,6 +26,9 @@ const nextConfig = {
   // the old About address keeps working and passes its search ranking to /about
   // meet.olexweb.com (the Meet app): only Meet's pages live there; anything else goes to the main site
   async redirects() { return [{ source: '/olaitan', destination: '/about', permanent: true },
+    // Install 74: the Meet website's fixed pages are now built once and cached (no server work per visit), so the step that
+    // sends olexweb.com/meet/<page> on to meet.olexweb.com/<page> happens here instead of inside each page (lib/meet/site.js)
+    ...(MEET_ORIGIN_HOST ? [{ source: '/meet/:page(features|for|about|help|earn|leaders)', missing: [{ type: 'host', value: MEET_ORIGIN_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }], destination: `${MEET_ORIGIN}/:page`, permanent: false }] : []),
     { source: `/:path((?!${MEET_KEEP}).+)`, has: [MEET_HOST], destination: `${MAIN_ORIGIN}/:path`, permanent: false }]; },
   // on meet.olexweb.com: / is Meet's home, /abc-defg-hij is a meeting, and the app's own manifest, worker and icons
   async rewrites() { return { beforeFiles: [
