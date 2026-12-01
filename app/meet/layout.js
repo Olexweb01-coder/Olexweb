@@ -1,13 +1,16 @@
 // Olexweb Meet's pages (meet.olexweb.com). The install files (manifest, worker) are offered only on the Meet address.
-import { headers } from 'next/headers'
+import { meetBase } from '@/lib/site/meet'
 import './meet.css'
 import './pub.css'
 import './app.css'
 import './site.css'
-export async function generateMetadata() {
-  const onMeet = String(headers().get('x-forwarded-host') || headers().get('host') || '').startsWith('meet.')
+// Install 74: the manifest link is the Meet address's own full link instead of being decided by reading the visit's
+// address, so pages under /meet can be cached. Browsers only use a manifest from the page's own address, so it still
+// works only on meet.olexweb.com, as before.
+export function generateMetadata() {
+  const m = meetBase()
   return { title: { default: 'Olexweb Meet', template: '%s | Olexweb Meet' }, description: 'Free audio-first meetings with no time limit. Up to 5 cameras and screen sharing. Join with a link, no account needed.',
-    applicationName: 'Olexweb Meet', ...(onMeet ? { manifest: '/manifest.webmanifest' } : {}),
+    applicationName: 'Olexweb Meet', ...(m ? { manifest: m + '/manifest.webmanifest' } : {}),
     appleWebApp: { capable: true, title: 'Meet', statusBarStyle: 'black-translucent' }, other: { 'mobile-web-app-capable': 'yes' } }
 }
 export const viewport = { themeColor: '#0a0b0a', colorScheme: 'dark', viewportFit: 'cover' }
