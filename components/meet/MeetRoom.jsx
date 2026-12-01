@@ -122,8 +122,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   }
   // audio call or video meeting (chosen before it started). An audio call can switch to video, but records sound only.
   const [videoOk, setVideoOk] = useState(videoOn !== false), audioStart = mode === 'audio'
-  // the calm stage: the host first, then people who are talking (in the order they started), then everyone else
-  const layout = useRef({ up: new Map(), start: new Map(), order: [] }), gridRef = useRef(null), rects = useRef(new Map())
+  // the calm stage: everyone keeps their seat (see the stage effect below), so tiles never reshuffle
+  const layout = useRef({ up: new Map(), start: new Map(), order: [], gone: new Map(), names: new Map(), shown: new Set(), vis: 0 }), gridRef = useRef(null), rects = useRef(new Map()), flipTo = useRef(new Map())
   const poorAt = useRef(0), autoSaver = useRef(0), saverByHand = useRef(false)
   const [proNow, setProNow] = useState(true), [extraOk, setExtraOk] = useState(false), [paying, setPaying] = useState('')   // Install B (pricing on only)
   const [ccHide, setCcHide] = useState(false)                               // live captions hidden on this device only
@@ -357,8 +357,11 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     return () => cancelAnimationFrame(raf)
   }, [phase])
 
-  // the stage order, worked out once a second so nothing jumps: someone moves up after talking for about a second (a
-  // cough doesn't count) and stays up for 8 seconds after they stop. No limit on how many: if 60 answer, 60 move up.
+  // the stage, worked out once a second: everyone keeps their seat so nothing jumps. Newcomers take the next seat at the
+  // end. Someone who leaves keeps their seat (fading out) for 3 seconds, so a quick reconnect comes back to the same place
+  // and the grid doesn't reshape twice. Only someone who must be seen but is hidden under "more" moves: you, the host and
+  // co-hosts, then people talking (after about a second, so a cough doesn't count; they stay up 8 seconds after they stop).
+  // They take the seat of whoever has been quiet longest, so one tile changes and every other tile stays where it is.
   useEffect(() => {
     if (phase !== 'in') return
     const t = setInterval(() => {
@@ -370,23 +373,53 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         else { L.start.delete(id); if (L.up.has(id) && now - (spoke.current.get(id) || 0) > 8000) L.up.delete(id) }
       }
       for (const id of [...L.up.keys()]) if (!ids.has(id)) L.up.delete(id)
-      const next = [...ps.filter((p) => isHostId(p.identity)).map((p) => p.identity),
-        ...[...L.up.entries()].filter(([id]) => !isHostId(id)).sort((a, b) => a[1] - b[1]).map(([id]) => id),
-        ...ps.filter((p) => !isHostId(p.identity) && !L.up.has(p.identity)).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map((p) => p.identity)]
-      if (next.join() !== L.order.join()) { L.order = next; bump() }
+      const stage = ps.filter((p) => (p.permissions && p.permissions.canPublish) || isBoss(p)), on = new Set(stage.map((p) => p.identity))
+      const seats = L.order.filter((id) => {
+        if (on.has(id) || ids.has(id)) { L.gone.delete(id); return on.has(id) }   // still here (a listener now leaves the stage at once)
+        if (!L.gone.has(id)) L.gone.set(id, now)
+        if (now - L.gone.get(id) < 3000) return true
+        L.gone.delete(id); return false
+      })
+      const first = !seats.length, hostFirst = (a, b) => first && isHostId(a.identity) !== isHostId(b.identity) ? (isHostId(a.identity) ? -1 : 1) : (a.joinedAt || 0) - (b.joinedAt || 0)
+      seats.push(...stage.filter((p) => !seats.includes(p.identity)).sort(hostFirst).map((p) => p.identity))
+      const vis = Math.min(L.vis, seats.length)
+      if (vis > 0) {
+        const must = new Set([room.localParticipant.identity, ...stage.filter(isBoss).map((p) => p.identity),
+          ...[...L.up.entries()].sort((a, b) => a[1] - b[1]).map(([id]) => id)].filter((id) => on.has(id)))
+        for (const id of must) {
+          const i = seats.indexOf(id); if (i < vis) continue
+          let j = -1, quiet = Infinity
+          for (let k = 0; k < vis; k++) { const o = seats[k]; if (must.has(o)) continue; const at = L.gone.has(o) ? -1 : spoke.current.get(o) || 0; if (at < quiet) { quiet = at; j = k } }
+          if (j < 0) break
+          seats[i] = seats[j]; seats[j] = id
+        }
+      }
+      if (seats.join() !== L.order.join()) { L.order = seats; bump() }
     }, 1000)
     return () => clearInterval(t)
   }, [phase, bump])
-  // tiles slide to their new place instead of jumping
+  // tiles glide (move and resize together) to their new place instead of jumping; new tiles fade in. Where each tile was
+  // on screen is read just before the update (tileBoxes, in the render), so a glide that is interrupted carries on from
+  // where the tile really is instead of restarting from the wrong spot. A tile whose place didn't change is left alone.
   useLayoutEffect(() => {
     const g = gridRef.current; if (!g) return
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches, from = rects.current, to = new Map()
     for (const el of g.children) {
       const id = el.dataset && el.dataset.id; if (!id) continue
-      const b = el.getBoundingClientRect(), o = rects.current.get(id)
-      if (o && !still && (Math.abs(o.x - b.left) > 1 || Math.abs(o.y - b.top) > 1) && el.animate) el.animate([{ transform: `translate(${o.x - b.left}px, ${o.y - b.top}px)` }, { transform: 'none' }], { duration: 450, easing: 'cubic-bezier(.2,.8,.2,1)' })
-      rects.current.set(id, { x: b.left, y: b.top })
+      const now = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }, was = flipTo.current.get(id)
+      to.set(id, now)
+      if (still || !el.animate || (was && was.x === now.x && was.y === now.y && was.w === now.w && was.h === now.h)) continue
+      const f = from.get(id)
+      if (!f) { el.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'ease-out' }); continue }
+      if (el.getAnimations) for (const a of el.getAnimations()) if (a.id === 'mt-flip') a.cancel()
+      const b = el.getBoundingClientRect(); if (!b.width || !b.height) continue
+      const dx = f.left - b.left, dy = f.top - b.top, sx = f.width / b.width, sy = f.height / b.height
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1 || Math.abs(f.width - b.width) > 1 || Math.abs(f.height - b.height) > 1) {
+        const a = el.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 450, easing: 'cubic-bezier(.2,.8,.2,1)' })
+        a.id = 'mt-flip'
+      }
     }
+    flipTo.current = to
   })
 
   useEffect(() => {
@@ -681,14 +714,18 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const all = [me, ...room.remoteParticipants.values()]
   const speaksNow = (p) => !!(p.permissions && p.permissions.canPublish)
   const share = all.map((p) => ({ p, pub: p.getTrackPublication(S.ScreenShare) })).find((x) => x.pub && x.pub.track && !x.pub.isMuted)
-  const order = layout.current.order, rank = (p) => { const i = order.indexOf(p.identity); return i < 0 ? (isHostId(p.identity) ? -1 : 1e15 + (+p.joinedAt || 0)) : i }
+  const L = layout.current, order = L.order, rank = (p) => { const i = order.indexOf(p.identity); return i < 0 ? (isHostId(p.identity) && !order.length ? -1 : 1e15 + (+p.joinedAt || 0)) : i }
   const onStage = all.filter((p) => speaksNow(p) || isBoss(p)).sort((a, b) => rank(a) - rank(b))
   const limit = share ? 4 : all.length > BIG_MEETING ? (narrow ? 4 : 9) : narrow ? PHONE_TILES : MAX_TILES   // Install 67: big meetings show fewer tiles, so each person downloads fewer videos
   const listeners = all.filter((p) => !onStage.includes(p))
   if (all.length > peak.current) peak.current = all.length
-  const tiles = onStage.slice(0, onStage.length > limit || listeners.length ? limit - 1 : limit)   // the "more" tile takes the last place, so the grid never overflows
+  const seated = new Set(order), byId = new Map(onStage.map((p) => [p.identity, p]))   // seats in order; someone who just left holds theirs for 3 seconds
+  const seq = [...order.filter((id) => byId.has(id) || L.shown.has(id)).map((id) => byId.get(id) || { ghost: id }), ...onStage.filter((p) => !seated.has(p.identity))]
+  const tiles = seq.slice(0, seq.length > limit || listeners.length ? limit - 1 : limit)   // the "more" tile takes the last place, so the grid never overflows
   if (me && !tiles.includes(me) && onStage.includes(me)) tiles[tiles.length - 1] = me        // you always see yourself
-  const hidden = onStage.length - tiles.length
+  const hidden = onStage.length - tiles.filter((x) => !x.ghost).length
+  L.vis = tiles.length; L.shown = new Set(tiles.map((x) => x.ghost || x.identity)); for (const p of tiles) if (!p.ghost) L.names.set(p.identity, p.name)
+  rects.current = tileBoxes(gridRef.current)                                     // where each tile is on screen right now, for the glide
   const hands = all.filter((p) => p.attributes && p.attributes.hand).sort((a, b) => Number(a.attributes.hand) - Number(b.attributes.hand))
   const camsUsed = boss && !videoOk ? all.filter((p) => isBoss(p) || (speaksNow(p) && camAllowed(p.permissions))).length : 0   // Install 67: at most 5
   const camAsks = boss ? all.filter((p) => p !== me && p.attributes && p.attributes.cam && !(p.attributes && p.attributes.hand)) : []   // Install 67: asking to use a camera
@@ -731,8 +768,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         <MarkLayer mark={joinInfo.current && joinInfo.current.mark} />
         <Captions room={room} lk={lk} on={ccOn} talk={canSpeak && me.isMicrophoneEnabled} hidden={ccHide} />
         <div ref={gridRef} className="mt-grid" data-n={Math.min(tiles.length + (hidden > 0 || listeners.length ? 1 : 0), limit)}>
-          {tiles.map((p) => <Tile key={p.identity} p={p} me={p === me} lk={lk} saver={saver} levelEls={levelEls} />)}
-          {hidden > 0 || listeners.length ? <button className="mt-tile mt-more" onClick={() => setPanel('people')}>
+          {tiles.map((p) => p.ghost ? <div key={p.ghost} data-id={p.ghost} className="mt-tile mt-gone" aria-hidden="true"><span className="mt-av" style={{ background: tone(p.ghost) }}>{initials(L.names.get(p.ghost))}</span></div>
+            : <Tile key={p.identity} p={p} me={p === me} lk={lk} saver={saver} levelEls={levelEls} />)}
+          {hidden > 0 || listeners.length ? <button data-id="more" className="mt-tile mt-more" onClick={() => setPanel('people')}>
             {hidden > 0 ? <b>{hidden} more on stage</b> : null}{listeners.length ? <span>{listeners.length} listening</span> : null}</button> : null}
         </div>
       </main>
@@ -873,6 +911,12 @@ function AudioOut({ track }) {
   const ref = useRef(null)
   useEffect(() => { const el = ref.current; if (!el || !track) return; track.attach(el); return () => { track.detach(el) } }, [track])
   return <audio ref={ref} autoPlay />
+}
+// where each tile is on screen, read before React updates the grid (so a tile mid-glide is read where it really is)
+function tileBoxes(g) {
+  const m = new Map(); if (!g) return m
+  for (const el of g.children) { const id = el.dataset && el.dataset.id; if (id) m.set(id, el.getBoundingClientRect()) }
+  return m
 }
 function Tile({ p, me, lk, saver, levelEls }) {
   const S = lk.Track.Source, cam = p.getTrackPublication(S.Camera), mic = p.getTrackPublication(S.Microphone)

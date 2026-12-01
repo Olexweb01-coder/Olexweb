@@ -473,3 +473,7 @@ img.mt-av.mt-pic{object-fit:cover;background:var(--tile2);padding:0}
 .mt-cc p b{color:#8fe36a;font-weight:600;margin-right:4px}
 .mt-cc .mt-cc-hint{font-size:14px;opacity:.85}
 @media (max-width:600px){.mt-cc p{font-size:15px}}
+/* smooth tiles: someone who left fades out and keeps their place for a moment, so the grid doesn't jump */
+.mt-tile.mt-gone{pointer-events:none;animation:mt-leave .45s ease forwards}
+@keyframes mt-leave{to{opacity:0;transform:scale(.92)}}
+@media (prefers-reduced-motion:reduce){.mt-tile.mt-gone{opacity:0}}
