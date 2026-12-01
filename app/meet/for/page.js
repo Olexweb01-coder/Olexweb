@@ -2,8 +2,8 @@
 import Site, { Section, Final, PageHero, startHref, at } from '@/components/meet/site/Site'
 import { Check } from '@/components/meet/site/Bits'
 import { I } from '@/components/meet/app/icons'
-import { siteBase, pageMeta } from '@/lib/meet/site'
-export const dynamic = 'force-dynamic'
+import { cachedBase, pageMeta } from '@/lib/meet/site'
+export const revalidate = 3600   // Install 74: built once, kept in Vercel's cache, refreshed every 60 minutes
 export const generateMetadata = () => pageMeta('/for', 'Who it’s for', 'Olexweb Meet for schools and teachers, churches, coaches and mentors, teams, and communities: free meetings that work on mobile data.')
 
 const WHO = [
@@ -14,7 +14,7 @@ const WHO = [
   ['community', 'Communities and events', 'spark', '', 'Gatherings people come back to.', 'Webinars, meetups and online events, with tickets if you want them.', ['Sell tickets: nobody gets in without one', 'Track who opened your link and who paid', 'Up to 500 people for big meetings', 'Reactions, chat and hands up', 'A leaderboard that celebrates your best hosts']],
 ]
 export default function ForYou() {
-  const base = siteBase('/for')
+  const base = cachedBase()
   return (<Site base={base} active="/for">
     <PageHero pill="Made for you" title="Whoever you gather," accent="Meet fits." text="The same simple meeting, shaped for the way you teach, worship, coach or work.">
       <nav className="jump" aria-label="Jump to">{WHO.map(([id, label]) => <a key={id} href={'#' + id}>{label}</a>)}</nav></PageHero>

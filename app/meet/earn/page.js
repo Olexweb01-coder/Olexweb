@@ -3,10 +3,10 @@
 import Site, { Section, Head, Final, PageHero, startHref, at } from '@/components/meet/site/Site'
 import { Calc } from '@/components/meet/site/Bits'
 import { I } from '@/components/meet/app/icons'
-import { siteBase, pageMeta } from '@/lib/meet/site'
+import { cachedBase, pageMeta } from '@/lib/meet/site'
 import { one } from '@/lib/meet/db'
 import { AMBASSADOR, INVITE_PCT, INVITE_MONTHS, INVITES_FOR_SPOT, HOLD_DAYS } from '@/lib/meet/money'
-export const dynamic = 'force-dynamic'
+export const revalidate = 900   // Install 74: built once, kept in Vercel's cache, refreshed every 15 minutes
 export const generateMetadata = () => pageMeta('/earn', 'Earn', 'Get paid for what you teach on Olexweb Meet: tickets, course bundles, memberships, one-on-one sessions, certificates and invites. Every fee shown before you sell; paid to your bank every week.')
 
 const WAYS = [
@@ -17,7 +17,7 @@ const WAYS = [
   ['cert', 'bg-y', 'Paid certificates · Pro', 'Charge for certificates in five designs, with your academy’s name, your signature and a code anyone can check.'],
 ]
 export default async function Earn() {
-  const base = siteBase('/earn')
+  const base = cachedBase()
   const s = await one('select ambassador_prize from meet_settings where id = 1').catch(() => null)
   const prize = s && s.ambassador_prize != null ? Number(s.ambassador_prize) : AMBASSADOR.prizeNaira
   return (<Site base={base} active="/earn">

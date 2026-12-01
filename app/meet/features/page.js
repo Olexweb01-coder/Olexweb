@@ -2,8 +2,8 @@
 import Site, { Section, Head, Final, PageHero, startHref, at } from '@/components/meet/site/Site'
 import { Notes, Poll, Signal, Rooms, Lock, Check } from '@/components/meet/site/Bits'
 import { I } from '@/components/meet/app/icons'
-import { siteBase, pageMeta } from '@/lib/meet/site'
-export const dynamic = 'force-dynamic'
+import { cachedBase, pageMeta } from '@/lib/meet/site'
+export const revalidate = 3600   // Install 74: built once, kept in Vercel's cache, refreshed every 60 minutes
 export const generateMetadata = () => pageMeta('/features', 'Features', 'Audio-first meetings with up to 5 cameras that stay light on data: AI notes, free MP3 recordings, polls, Q&A, breakout rooms, encryption, scheduling, attendance and certificates.')
 
 const Row = ({ tag, title, text, list, flip, children }) => (<div className={'frow' + (flip ? ' flip' : '')}>
@@ -12,7 +12,7 @@ const Row = ({ tag, title, text, list, flip, children }) => (<div className={'fr
 const Ico = ({ n, c = 'bg-g' }) => <span className={'ni ' + c} style={{ width: 56, height: 56, borderRadius: 18, display: 'grid', placeItems: 'center' }}><I n={n} className="ico" /></span>
 
 export default function Features() {
-  const base = siteBase('/features')
+  const base = cachedBase()
   return (<Site base={base} active="/features">
     <PageHero pill="Features" title="Made for real meetings," accent="on real networks." text="Everything you need to teach, gather and work together, on any phone or computer. Guests never need an account or an app." >
       <div className="cta"><a className="btn go" href={startHref(base)}>Start a free meeting</a><a className="btn" href={at(base, '/pricing')}>See pricing</a></div></PageHero>

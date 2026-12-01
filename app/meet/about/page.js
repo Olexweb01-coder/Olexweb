@@ -1,12 +1,12 @@
 // About (Install 58g): why Meet exists and what it promises.
 import Site, { Section, Head, Final, PageHero, at } from '@/components/meet/site/Site'
 import { I } from '@/components/meet/app/icons'
-import { siteBase, pageMeta } from '@/lib/meet/site'
-export const dynamic = 'force-dynamic'
+import { cachedBase, pageMeta } from '@/lib/meet/site'
+export const revalidate = 3600   // Install 74: built once, kept in Vercel's cache, refreshed every 60 minutes
 export const generateMetadata = () => pageMeta('/about', 'About', 'Why Olexweb Meet exists: meetings that work on everyday phones and networks, honest fees, and real ways for teachers and mentors to earn.')
 
 export default function About() {
-  const base = siteBase('/about')
+  const base = cachedBase()
   return (<Site base={base} active="/about">
     <PageHero pill="About Olexweb Meet" title="Meetings that work" accent="where you are." text="Olexweb Meet is built for the phones and networks people actually use, so a class, a prayer meeting or a coaching call never depends on perfect Wi-Fi." />
     <Section tight><div className="prose rv">

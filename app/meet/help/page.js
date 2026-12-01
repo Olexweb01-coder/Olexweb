@@ -1,11 +1,11 @@
 // Help (Install 58g): the common questions, by topic. The first group is what search engines read as the FAQ.
 import Site, { Section, Final, PageHero, at } from '@/components/meet/site/Site'
-import { siteBase, pageMeta } from '@/lib/meet/site'
+import { cachedBase, pageMeta } from '@/lib/meet/site'
 import { FAQ, structuredData } from '@/lib/meet/seo'
 import { providers } from '@/lib/meet/auth'
 import { emailSignInReady } from '@/lib/meet/emailauth'
 import { INVITE_PCT, INVITE_MONTHS, PAYOUT_MIN, naira } from '@/lib/meet/money'
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600   // Install 74: built once, kept in Vercel's cache, refreshed every 60 minutes
 export const generateMetadata = () => pageMeta('/help', 'Help', 'Answers about Olexweb Meet: joining, hosting, weak networks, recording, AI notes, scheduling, getting paid and your account.')
 
 const MORE = (ways) => [
@@ -21,7 +21,7 @@ const MORE = (ways) => [
     ['How do I get help from a person?', 'Use Help inside the app after you sign in, or write to Olexweb from olexweb.com.']]],
 ]
 export default function Help() {
-  const base = siteBase('/help')
+  const base = cachedBase()
   const list = [...providers().map((p) => p.name), ...(emailSignInReady() ? ['your email'] : [])]   // only what is really switched on
   const ways = list.length ? 'With ' + (list.length > 1 ? list.slice(0, -1).join(', ') + ' or ' + list[list.length - 1] : list[0]) : 'Sign-in opens soon'
   const groups = [['meetings', 'Meetings', FAQ], ...MORE(ways)]

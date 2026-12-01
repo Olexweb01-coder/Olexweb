@@ -2,13 +2,13 @@
 import { leaderboard, spotlight } from '@/lib/meet/community'
 import Site, { Section, PageHero, Final } from '@/components/meet/site/Site'
 import { I } from '@/components/meet/app/icons'
-import { siteBase, pageMeta } from '@/lib/meet/site'
-export const dynamic = 'force-dynamic'
+import { cachedBase, pageMeta } from '@/lib/meet/site'
+export const revalidate = 900   // Install 74: built once, kept in Vercel's cache, refreshed every 15 minutes
 export const generateMetadata = () => pageMeta('/leaders', 'Leaderboard', 'Top hosts on Olexweb Meet this month. Counted by Olexweb Meet from real meetings.')
 const BOARDS = [['hours', 'Most hours', ' h'], ['biggest', 'Biggest meeting', ' people'], ['rated', 'Best rated', '★'], ['loved', 'Most 5-star reviews', '']]
 const month = (m) => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 export default async function Leaders() {
-  const base = siteBase('/leaders')
+  const base = cachedBase()
   const [lb, spot] = await Promise.all([leaderboard(undefined, 10).catch(() => null), spotlight().catch(() => null)])
   return (<Site base={base} active="/leaders">
     <PageHero pill={lb ? month(lb.month) : 'This month'} title="Leaderboard" accent="" text="Top hosts this month. Winners on the 1st get 3 days of Pro and the spotlight. Only public profiles appear; every number is counted by Olexweb Meet." />
