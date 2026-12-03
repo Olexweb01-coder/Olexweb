@@ -1,14 +1,18 @@
 # Install 75: Olex AI's heavy frequent work (YouTube, Facebook, LinkedIn, sales, blog, directory) runs here instead of on
 # Vercel, free (this repository is public). Every 15 minutes it starts its own copy of the site on GitHub's computer and
 # calls /api/assistant/cron?run=heavy there. Vercel keeps the on-time part (reminders, review windows, Meet).
-# Needs one repository secret, OLEX_ENV: your Vercel Production settings pasted as lines of NAME=value. Without it, this
-# does nothing. Runs of a public repository can be seen by anyone, so nothing here prints the run's details: the full
+# Needs one repository secret, OLEX_ENV: your settings as lines of NAME=value (your .env.local). Without it, this does
+# nothing. Install 76: "Run workflow" first checks every key (names and ok/wrong only); the timed runs start only once the
+# repository variable AUTOPILOT_ON_GITHUB is 1 (GitHub → Settings → Secrets and variables → Actions → Variables).
+# Runs of a public repository can be seen by anyone, so nothing here prints the run's details: the full
 # report is saved where it always was (Admin → Today).
 name: autopilot
-run-name: Olex AI heavy run
+run-name: "Olex AI: ${{ inputs.what || 'heavy run' }}"
 on:
   schedule: [{ cron: '*/15 * * * *' }]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      what: { description: 'What to do', type: choice, options: ['check keys', 'heavy run'], default: 'check keys' }
 concurrency: { group: autopilot, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -18,8 +22,11 @@ jobs:
     steps:
       - name: Is OLEX_ENV set?
         id: ready
-        env: { OLEX_ENV: '${{ secrets.OLEX_ENV }}' }
-        run: if [ -n "$OLEX_ENV" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "OLEX_ENV is not set yet, nothing to do."; fi
+        env: { OLEX_ENV: '${{ secrets.OLEX_ENV }}', ON: '${{ vars.AUTOPILOT_ON_GITHUB }}', EVENT: '${{ github.event_name }}' }
+        run: |
+          if [ -z "$OLEX_ENV" ]; then echo "OLEX_ENV is not set yet, nothing to do."; exit 0; fi
+          if [ "$EVENT" = "schedule" ] && [ "$ON" != "1" ]; then echo "Timed runs are off until the AUTOPILOT_ON_GITHUB variable is 1."; exit 0; fi
+          echo "ok=1" >> "$GITHUB_OUTPUT"
       - if: steps.ready.outputs.ok == '1'
         uses: actions/checkout@v4
       - if: steps.ready.outputs.ok == '1'
@@ -37,11 +44,22 @@ jobs:
         env: { NEXT_TELEMETRY_DISABLED: '1' }
         run: npx next build > /dev/null 2>&1 || { echo "Build failed."; exit 1; }
       - if: steps.ready.outputs.ok == '1'
-        name: Run the heavy part
-        env: { OLEX_ENV: '${{ secrets.OLEX_ENV }}', NEXT_TELEMETRY_DISABLED: '1' }
+        name: Run
+        env: { OLEX_ENV: '${{ secrets.OLEX_ENV }}', NEXT_TELEMETRY_DISABLED: '1', WHAT: "${{ github.event_name == 'schedule' && 'heavy run' || inputs.what }}" }
         run: |
           umask 077
-          printf '%s\n' "$OLEX_ENV" | tr -d '\r' > .env.production.local
+          # local-only lines (test addresses, localhost) are left out; the live addresses are always the real ones
+          printf '%s\n' "$OLEX_ENV" | tr -d '\r' | grep -E '^[[:space:]]*[A-Z0-9_]+[[:space:]]*=' | grep -viE 'localhost|127\.0\.0\.1|^[[:space:]]*[A-Z0-9_]*TEST' > .env.production.local || true
+          export MAIN_ORIGIN=https://olexweb.com MEET_ORIGIN=https://meet.olexweb.com
+          if [ "$WHAT" = "check keys" ]; then
+            KEY=$(openssl rand -hex 24)
+            CRON_SECRET="$KEY" npx next start -p 3123 > /dev/null 2>&1 &
+            for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:3123/robots.txt && break; sleep 1; done
+            curl -s -m 300 -o out.json -H "Authorization: Bearer $KEY" 'http://127.0.0.1:3123/api/assistant/cron?run=check' || true
+            rm -f .env.production.local
+            node -e 'let r={};try{r=JSON.parse(require("fs").readFileSync("out.json","utf8"))}catch{};if(!r.checks){console.log("The check could not run (the site did not start).");process.exit(1)};for(const c of r.checks)console.log((/^ok/.test(c.result)?"OK     ":/^wrong|^not set/.test(c.result)?"WRONG  ":"NOTE   ")+c.name+": "+c.result);console.log(r.wrong?`\n${r.wrong} to fix.`:"\nAll good.");process.exit(r.wrong?1:0)'
+            exit $?
+          fi
           KEY=$(openssl rand -hex 24)                      # a one-time key for this run only (overrides CRON_SECRET)
           CRON_SECRET="$KEY" npx next start -p 3123 > /dev/null 2>&1 &
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:3123/robots.txt && break; sleep 1; done
