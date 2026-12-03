@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import PasswordInput from '../PasswordInput'
 async function call(url, payload) {
   try { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), credentials: 'same-origin' }); const j = await r.json().catch(() => ({})); return r.ok ? j : { error: j.error || 'Something went wrong. Try again.' } }
   catch { return { error: 'No connection. Try again.' } }
@@ -22,8 +23,8 @@ export default function JoinFlow({ token, email }) {
     {step === 'account' ? (<form key="a" className="auth-box" onSubmit={account} noValidate>{mark}
       <h1 className="d">Join the Olexweb admin.</h1><p className="lead">You’re invited as an editor, as {email}.</p>
       <div className="field"><label htmlFor="jn">Your name</label><input className="input" id="jn" name="name" autoComplete="name" maxLength={80} required /></div>
-      <div className="field"><label htmlFor="jp">Choose a password</label><input className="input" id="jp" name="password" type="password" autoComplete="new-password" minLength={10} required /></div>
-      <div className="field"><label htmlFor="ja">Type it again</label><input className="input" id="ja" name="again" type="password" autoComplete="new-password" required /></div>
+      <div className="field"><label htmlFor="jp">Choose a password</label><PasswordInput className="input" id="jp" name="password" autoComplete="new-password" minLength={10} required /></div>
+      <div className="field"><label htmlFor="ja">Type it again</label><PasswordInput className="input" id="ja" name="again" autoComplete="new-password" required /></div>
       <p className="err" role="alert">{err}</p>
       <button className="btn btn-green btn-wide" type="submit" disabled={busy}>{busy ? 'Saving\u2026' : 'Continue'}</button>
       <p className="note">At least 10 characters. Next, you’ll set up an authenticator app.</p></form>)

@@ -1,5 +1,6 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
+import PasswordInput from '../PasswordInput'
 
 export default function SignIn() {
   const [step, setStep] = useState('password'), [error, setError] = useState(''), [busy, setBusy] = useState(false)
@@ -31,7 +32,7 @@ export default function SignIn() {
           {mark}
           <h1 className="d">Sign in to the admin.</h1><p className="lead">For Olaitan and invited editors only.</p>
           <div className="field"><label htmlFor="em">Email</label><input className="input" id="em" name="email" type="email" autoComplete="username" required /></div>
-          <div className="field"><label htmlFor="pw">Password</label><input className="input" id="pw" name="password" type="password" autoComplete="current-password" required /></div>
+          <div className="field"><label htmlFor="pw">Password</label><PasswordInput className="input" id="pw" name="password" autoComplete="current-password" required /></div>
           <p className="err" role="alert">{error}</p>
           <button className="btn btn-green btn-wide" type="submit" disabled={busy}>{busy ? 'Checking\u2026' : 'Continue'}</button>
           <p className="note">After 5 wrong attempts, sign-in pauses for 15 minutes. Each sign-in needs your authenticator code.</p>
