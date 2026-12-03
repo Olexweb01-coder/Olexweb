@@ -74,7 +74,7 @@ export default function ArticleSocial(props) {
     }
     const ping = () => { if (document.visibilityState !== 'visible') return
       fetch('/api/blog/presence', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug }) }).then((r) => r.json()).then((j) => setReading(j.reading)).catch(() => {}) }
-    ping(); const timer = setInterval(ping, 30000)
+    ping(); const timer = setInterval(ping, 60000)   // Install 75: every minute (was 30 seconds)
     window.addEventListener('scroll', onScroll, { passive: true }); onScroll()
     return () => { clearInterval(timer); window.removeEventListener('scroll', onScroll) }
   }, [part, slug])
