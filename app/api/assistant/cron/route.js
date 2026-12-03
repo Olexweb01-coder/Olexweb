@@ -16,6 +16,8 @@ export async function GET(request) {
   const url = new URL(request.url), which = url.searchParams.get('run')
   // Install 75: the heavy part (YouTube, Facebook, LinkedIn, sales, blog, directory) runs on GitHub Actions, which starts its
   // own copy of the site and calls this there (.github/workflows/autopilot.yml). Same lock as the full run: never both at once.
+  // Install 76: the GitHub job's "check keys" run: each setting it was given, tested read-only (names and ok/wrong only)
+  if (which === 'check') return NextResponse.json(await (await import('@/lib/assistant/keycheck')).checkKeys())
   if (which === 'heavy') return NextResponse.json(await withRunLock('quick', 20, () => quickRun({ part: 'heavy' })))
   if (which === 'due') {                                                      // every few minutes: reminders, review windows, scheduled items
     // AUTOPILOT_ON_GITHUB=1 in Vercel (once the GitHub job runs): Vercel does only the light, on-time part
