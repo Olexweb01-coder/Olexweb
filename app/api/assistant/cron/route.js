@@ -5,6 +5,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { waitUntil } from '@vercel/functions'
 import { dailyRun, quickRun } from '@/lib/assistant/autopilot'
 import { withRunLock } from '@/lib/assistant/runlock'
+import { one } from '@/lib/admin/db'
 export const dynamic = 'force-dynamic'
 // Never let Next.js cache outside requests made here (it caches fetch in some routes by default).
 export const fetchCache = 'force-no-store'
@@ -19,7 +20,13 @@ export async function GET(request) {
   if (which === 'due') {                                                      // every few minutes: reminders, review windows, scheduled items
     // AUTOPILOT_ON_GITHUB=1 in Vercel (once the GitHub job runs): Vercel does only the light, on-time part
     const light = process.env.AUTOPILOT_ON_GITHUB === '1'
-    const run = light ? () => withRunLock('quick-light', 6, () => quickRun({ part: 'light' })) : () => withRunLock('quick', 6, quickRun)   // never two at once (two schedulers, or a slow run)
+    // Install 75c: while the heavy part stays on Vercel, it runs only every AUTOPILOT_HEAVY_EVERY_MIN minutes (default 30);
+    // the pings in between do only the light, on-time part. Fewer heavy runs = less Vercel compute.
+    const every = Math.max(10, Number(process.env.AUTOPILOT_HEAVY_EVERY_MIN) || 30)
+    const heavyDue = async () => !!(await one(`insert into run_locks (name, until, started_at) values ('quick-heavy-at', now(), now())
+      on conflict (name) do update set started_at = now() where run_locks.started_at < now() - ($1 || ' minutes')::interval + interval '2 minutes' returning name`, [String(every)]))
+    const run = light ? () => withRunLock('quick-light', 6, () => quickRun({ part: 'light' }))
+      : () => withRunLock('quick', 6, async () => quickRun({ part: (await heavyDue()) ? 'all' : 'light' }))   // never two at once (two schedulers, or a slow run)
     if (url.searchParams.get('bg') === '1') {                                 // schedulers that hang up after 30 s (cron-job.org): answer now,
       waitUntil(run().catch(() => {}))                                        // and keep working in the background (up to maxDuration)
       return NextResponse.json({ ok: true, started: true }, { status: 202 })
