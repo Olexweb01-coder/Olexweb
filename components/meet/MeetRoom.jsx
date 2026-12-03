@@ -190,15 +190,16 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       joinInfo.current = j; setHost(!!j.host); setVideoOk(j.video !== false); setProNow(j.pro !== false); setExtraOk(!!j.extraOk); await connect(j)
     } catch (err) { setPhase('lobby'); setError(err.message || 'Couldn’t join. Check your connection and try again.') }
   }
-  // the waiting screen asks every 5 seconds whether the host has started
+  // the waiting screen asks every 10 seconds whether the host has started (Install 75: was 5; skipped while the tab is hidden)
   useEffect(() => {
     if (phase !== 'waiting') return
     let stop = false
     const t = setInterval(async () => {
+      if (document.visibilityState === 'hidden') return
       const r = await fetch('/api/meet?code=' + encodeURIComponent(code), { cache: 'no-store' }).then((x) => x.json()).catch(() => null)
       if (stop || !r) return
       if (r.state === 'open') { clearInterval(t); join() } else if (r.state === 'ended') { clearInterval(t); setPhase('ended') }
-    }, 5000)
+    }, 10000)
     return () => { stop = true; clearInterval(t) }
   }, [phase]) // eslint-disable-line react-hooks/exhaustive-deps
 
