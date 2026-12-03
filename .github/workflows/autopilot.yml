@@ -1,0 +1,52 @@
+# Install 75: Olex AI's heavy frequent work (YouTube, Facebook, LinkedIn, sales, blog, directory) runs here instead of on
+# Vercel, free (this repository is public). Every 15 minutes it starts its own copy of the site on GitHub's computer and
+# calls /api/assistant/cron?run=heavy there. Vercel keeps the on-time part (reminders, review windows, Meet).
+# Needs one repository secret, OLEX_ENV: your Vercel Production settings pasted as lines of NAME=value. Without it, this
+# does nothing. Runs of a public repository can be seen by anyone, so nothing here prints the run's details: the full
+# report is saved where it always was (Admin → Today).
+name: autopilot
+run-name: Olex AI heavy run
+on:
+  schedule: [{ cron: '*/15 * * * *' }]
+  workflow_dispatch: {}
+concurrency: { group: autopilot, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  heavy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Is OLEX_ENV set?
+        id: ready
+        env: { OLEX_ENV: '${{ secrets.OLEX_ENV }}' }
+        run: if [ -n "$OLEX_ENV" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "OLEX_ENV is not set yet, nothing to do."; fi
+      - if: steps.ready.outputs.ok == '1'
+        uses: actions/checkout@v4
+      - if: steps.ready.outputs.ok == '1'
+        uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - if: steps.ready.outputs.ok == '1'
+        name: Install
+        run: npm ci --no-audit --no-fund > /dev/null
+      - if: steps.ready.outputs.ok == '1'
+        id: built
+        uses: actions/cache@v4
+        with: { path: .next, key: 'next-${{ github.sha }}' }
+      - if: steps.ready.outputs.ok == '1' && steps.built.outputs.cache-hit != 'true'
+        name: Build (once per version of the site)
+        env: { NEXT_TELEMETRY_DISABLED: '1' }
+        run: npx next build > /dev/null 2>&1 || { echo "Build failed."; exit 1; }
+      - if: steps.ready.outputs.ok == '1'
+        name: Run the heavy part
+        env: { OLEX_ENV: '${{ secrets.OLEX_ENV }}', NEXT_TELEMETRY_DISABLED: '1' }
+        run: |
+          umask 077
+          printf '%s\n' "$OLEX_ENV" | tr -d '\r' > .env.production.local
+          KEY=$(openssl rand -hex 24)                      # a one-time key for this run only (overrides CRON_SECRET)
+          CRON_SECRET="$KEY" npx next start -p 3123 > /dev/null 2>&1 &
+          for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:3123/robots.txt && break; sleep 1; done
+          code=$(curl -s -m 1200 -o out.json -w '%{http_code}' -H "Authorization: Bearer $KEY" 'http://127.0.0.1:3123/api/assistant/cron?run=heavy' || true)
+          rm -f .env.production.local
+          node -e 'let r={};try{r=JSON.parse(require("fs").readFileSync("out.json","utf8"))}catch{};console.log(r.skipped?"Skipped: another run was still going.":`Finished (${process.argv[1]}): ${(r.errors||[]).length} problem(s). Details in Admin → Today.`)' "$code"
+          rm -f out.json
+          [ "$code" = "200" ]
