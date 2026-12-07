@@ -27,7 +27,11 @@ export async function GET(request) {
     const every = Math.max(10, Number(process.env.AUTOPILOT_HEAVY_EVERY_MIN) || 30)
     const heavyDue = async () => !!(await one(`insert into run_locks (name, until, started_at) values ('quick-heavy-at', now(), now())
       on conflict (name) do update set started_at = now() where run_locks.started_at < now() - ($1 || ' minutes')::interval + interval '2 minutes' returning name`, [String(every)]))
-    const run = light ? () => withRunLock('quick-light', 6, () => quickRun({ part: 'light' }))
+    // Install 77: safety net. If GitHub hasn't finished a heavy run for an hour (job stopped, failed or stuck), Vercel does
+    // the whole run itself (at most about once an hour, same lock, so never at the same time as GitHub) until GitHub is back.
+    const githubQuiet = light && !!(await one("select 1 from run_locks where name = 'quick' and until < now() and coalesce(finished_at, started_at) < now() - interval '60 minutes'").catch(() => null))
+    const run = githubQuiet ? () => withRunLock('quick', 6, () => quickRun({ part: 'all' }))
+      : light ? () => withRunLock('quick-light', 6, () => quickRun({ part: 'light' }))
       : () => withRunLock('quick', 6, async () => quickRun({ part: (await heavyDue()) ? 'all' : 'light' }))   // never two at once (two schedulers, or a slow run)
     if (url.searchParams.get('bg') === '1') {                                 // schedulers that hang up after 30 s (cron-job.org): answer now,
       waitUntil(run().catch(() => {}))                                        // and keep working in the background (up to maxDuration)
