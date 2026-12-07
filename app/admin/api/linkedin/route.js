@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
 import { liSetEnabled, liPostNow, liDisconnect, liStatus, liDraftNext, liSaveDraft, liApprove, liSkip, liSetVoice, liAddNote, liPhotoPost, liAddLibraryPhoto, liRemovePhoto, liPhotoBytes, liReset } from '@/lib/site/linkedin'
 export const dynamic = 'force-dynamic'
-export const maxDuration = 120
+export const maxDuration = 300   // Install 78: writing a post can take a few minutes when the AI is slow
 // a photo from your library, for its thumbnail on the LinkedIn page (owner only)
 export async function GET(request) {
   const u = await currentUser(); if (!u || !ownerOnly(u)) return new Response('Not found', { status: 404 })
