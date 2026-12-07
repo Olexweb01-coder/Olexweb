@@ -24,7 +24,7 @@ export async function POST(request) {
   try {
     if (b.action === 'enable') await liSetEnabled(!!b.on)
     else if (b.action === 'post') { const r = await liPostNow({ force: true, id: b.id }); if (r.skipped) return NextResponse.json({ error: 'Nothing to post: ' + r.skipped + '.' }, { status: 400 }) }
-    else if (b.action === 'write') { const r = await liDraftNext(); if (!r) return NextResponse.json({ error: 'A post is already written and waiting (change it, post it or skip it first).' }, { status: 400 }) }
+    else if (b.action === 'write') { const r = await liDraftNext({ now: true }); if (!r) return NextResponse.json({ error: 'A post is already written and waiting (change it, post it or skip it first).' }, { status: 400 }) }
     else if (b.action === 'save') await liSaveDraft(b.id, b.text, b.comment)
     else if (b.action === 'approve') await liApprove(b.id)
     else if (b.action === 'skip') await liSkip(b.id)

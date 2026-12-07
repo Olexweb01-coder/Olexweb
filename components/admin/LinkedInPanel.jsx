@@ -20,7 +20,7 @@ export default function LinkedInPanel({ data: d0, back }) {
       : !d.connected ? <section style={card}><b>Connect your LinkedIn profile</b><p style={{ margin: '6px 0 12px' }}>You sign in on LinkedIn and allow posting. Nothing is posted until you connect.</p><a className="btn btn-green" href="/admin/api/linkedin/connect">Connect LinkedIn</a></section>
       : <section style={card}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ flex: 1 }}><b>{d.paused_reason ? 'Paused' : d.enabled ? 'Posting is on' : 'Posting is off'}</b> · {d.name}<br /><span style={{ fontSize: 13, opacity: 0.75 }}>{d.paused_reason || `Weekdays at ${d.post_time} (Lagos). LinkedIn’s sign-in lasts ${days} more day${days === 1 ? '' : 's'}; you’ll be reminded a week before.`}</span></span>
+          <span style={{ flex: 1 }}><b>{d.paused_reason ? 'Paused' : d.enabled ? 'Posting is on' : 'Posting is off'}</b> · {d.name}<br /><span style={{ fontSize: 13, opacity: 0.75 }}>{d.paused_reason || `Weekdays between 7 and 10 AM (Lagos), a different time each day. LinkedIn’s sign-in lasts ${days} more day${days === 1 ? '' : 's'}; you’ll be reminded a week before.`}</span></span>
           {d.paused_reason || days < 8 ? <a className="btn btn-green" href="/admin/api/linkedin/connect">Connect again</a> : null}
           <button className="btn" disabled={!!busy} onClick={() => act('enable', { on: !d.enabled })}>{busy === 'enable' ? '…' : d.enabled ? 'Turn off' : 'Turn on'}</button>
           
