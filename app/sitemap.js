@@ -2,8 +2,8 @@
 import { getPosts, getVentures, getApps } from '@/lib/site/data'
 import { SITE, PAGES } from '@/lib/seo'
 import { liveEntries } from '@/lib/site/directory'
-// built fresh on each request (search engines fetch it only occasionally), so new articles are listed immediately
-export const dynamic = 'force-dynamic'
+// Install 78: built once an hour (it was built on every request); publishing refreshes it at once
+export const revalidate = 3600
 const PRIORITY = { home: 1, about: 0.9, portfolio: 0.9, workWithMe: 0.9, blog: 0.8, ventures: 0.8, apps: 0.8, studio: 0.6, privacy: 0.2, terms: 0.2, cookies: 0.2 }
 const KP = { tool: 'tools', update: 'updates', guide: 'guides', alert: 'alerts', story: 'stories' }   // Install 16: every kind of Directory post
 const VENTURE_KEYS = ['elvanex', 'needar', 'aviirel']

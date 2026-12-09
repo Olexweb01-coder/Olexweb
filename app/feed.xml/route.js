@@ -1,7 +1,7 @@
 // olexweb.com/feed.xml (Install 16): the newest Directory posts as RSS, so readers like Feedly and Flipboard, news apps and
 // aggregators pick them up by themselves.
 import { liveEntries, SITE } from '@/lib/site/directory'
-export const revalidate = 600
+export const revalidate = 3600   // Install 78: once an hour
 const KP = { tool: 'tools', update: 'updates', guide: 'guides', alert: 'alerts', story: 'stories' }
 const KN = { tool: 'Tool', update: 'Tech update', guide: 'How-to', alert: 'Safety alert', story: 'Tech story' }
 const x = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
