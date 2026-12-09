@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation'
 import PageView from '@/components/PageView'
 import LinkHop from '@/components/LinkHop'
 import { publicBySlug } from '@/lib/site/pages'
-export const revalidate = 60
+export const revalidate = 600   // Install 78: every 10 minutes (was every minute); edits refresh it at once
 export const dynamicParams = true
 export async function generateStaticParams() { return [] }          // nothing pre-built; each page is cached on its first visit
 export async function generateMetadata({ params }) {
