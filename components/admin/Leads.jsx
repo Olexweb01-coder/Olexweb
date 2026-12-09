@@ -4,6 +4,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from './ui'
+import { useList } from './ListTools'
 
 async function call(payload) {
   try {
@@ -24,6 +25,7 @@ function reply(l) {
 
 export default function LeadsBoard({ leads, summary, status }) {
   const router = useRouter()
+  const L = useList(leads, { text: (l) => [l.name, l.contact, l.business, l.need, l.notes].filter(Boolean).join(' '), date: (l) => l.created_at, label: 'lead', fold: leads.length > 10 })
   return (<>
     <div className="top"><h1 className="d">Leads</h1></div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 16 }}>
@@ -33,7 +35,7 @@ export default function LeadsBoard({ leads, summary, status }) {
     <div className="seg" role="group" aria-label="Show">
       {[['all', 'All'], ...STATES].map(([k, l]) => <a key={k} className="segl" href={'/admin/leads' + (k === 'all' ? '' : '?status=' + k)} aria-pressed={status === k}>{l}</a>)}
     </div>
-    {leads.length ? leads.map((l) => <Lead key={l.id} l={l} onDone={() => router.refresh()} />)
+    {leads.length ? <>{L.tools}{L.slice.map((l) => L.wrap(l, l.name || l.contact, [l.chat_why ? 'Needs you' : '', (STATES.find((s) => s[0] === l.status) || [])[1], l.created_at ? new Date(l.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }) : ''].filter(Boolean).join(' · '), <Lead key={l.id} l={l} onDone={() => router.refresh()} />))}{L.empty}{L.pager}</>
       : <div className="empty">{status === 'all' ? 'No enquiries yet. People can send their project details at olexweb.com/start (linked from Work with me).' : 'Nothing here.'}</div>}
     <h2 className="section-t">WhatsApp taps by page (last 30 days)</h2>
     {summary.taps.length ? <ul className="rows">{summary.taps.map((t) => <li key={t.page} className="row"><span><span className="row-t">{t.page === '/' ? 'Homepage' : t.page}</span><span className="row-s">People who tapped a WhatsApp button on this page</span></span><span className="pill">{t.n}</span></li>)}</ul>

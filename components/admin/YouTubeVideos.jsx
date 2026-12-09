@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from './ui'
+import { useList } from './ListTools'
 
 const dim = { color: 'var(--dim)' }
 const fmtLen = (s) => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
@@ -39,6 +40,7 @@ export default function YouTubeVideos({ data }) {
     else if (sort === 'watched') l = [...l].sort((a, b) => (b.watched || 0) - (a.watched || 0))
     return l
   }, [data, q, show, sort, since])
+  const L = useList(list, { search: false, date: (v) => v.uploadedAt || v.madeAt, per: 12, label: 'video' })
   const queueDay = (id) => { const x = Q.items.find((i) => i.id === id); return x ? dayName(x.day, Q.today) + ' ' + x.time : '' }
 
   return (<>
@@ -71,7 +73,8 @@ export default function YouTubeVideos({ data }) {
       <select className="input" value={since} onChange={(e) => setSince(e.target.value)} aria-label="Date"><option value="any">Any date</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
     </div>
 
-    {list.length ? <div className="yv-vg">{list.map((v) => { const s = stateOf(v); return <article key={v.id} className="yv-vc">
+    {list.length ? L.tools : null}
+    {list.length ? <div className="yv-vg">{L.slice.map((v) => { const s = stateOf(v); return <article key={v.id} className="yv-vc">
       <button className="yv-th" onClick={() => setPlay(v)} aria-label={'Play ' + (v.title || v.name)}>
         {v.thumb ? <img src={v.thumb} alt="" loading="lazy" /> : <video src={`/admin/api/youtube/video?id=${v.id}#t=1`} preload="metadata" muted playsInline />}
         <span className="yv-pt">{label(v).toUpperCase()}</span><span className="yv-play">▶</span>{v.seconds ? <span className="yv-len">{fmtLen(v.seconds)}</span> : null}
@@ -87,6 +90,7 @@ export default function YouTubeVideos({ data }) {
         <div className="yv-meta"><span>{s === 'public' || s === 'youtube' ? 'Up ' + when(v.uploadedAt) : 'Made ' + when(v.madeAt)}</span>{v.ytId ? <a href={'https://studio.youtube.com/video/' + v.ytId + '/edit'} target="_blank" rel="noopener noreferrer">Studio ↗</a> : <a href="/admin/youtube?view=scripts">Script</a>}</div>
       </div>
     </article> })}</div> : <p style={dim}>{data.videos.length ? 'No videos match these filters.' : 'No finished videos yet. Send an approved script to the factory from the Scripts tab.'}</p>}
+    {L.empty}{L.pager}
 
     {play ? <div className="yv-ov" role="dialog" aria-modal="true" aria-label={play.title || play.name} onClick={() => setPlay(null)}><div className="yv-dl" onClick={(e) => e.stopPropagation()}>
       <b style={{ display: 'block', marginBottom: 10 }}>{label(play)} · {play.title || play.name}</b>

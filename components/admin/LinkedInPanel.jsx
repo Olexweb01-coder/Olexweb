@@ -1,6 +1,7 @@
 'use client'
 // Install 42: LinkedIn: connect, on/off, post one now, and what went out
 import { useState } from 'react'
+import { useList } from './ListTools'
 const D = (s) => (s ? new Date(s).toLocaleString('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 const BACK = { connected: 'LinkedIn is connected. Posting is on.', cancelled: 'Connecting was cancelled.', expired: 'That took too long. Try again.', failed: 'LinkedIn didn’t connect. Try again.', notready: 'Add LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET in Vercel first.' }
 export default function LinkedInPanel({ data: d0, back }) {
@@ -12,6 +13,8 @@ export default function LinkedInPanel({ data: d0, back }) {
   }
   const days = Math.max(0, Math.round((new Date(d.expires_at) - Date.now()) / 864e5))
   const card = { border: '1px solid var(--line)', borderRadius: 14, padding: '16px 18px', marginBottom: 14 }
+  const posted = (d.posts || []).filter((p) => p.status === 'posted')
+  const L = useList(posted, { text: (p) => p.text, date: (p) => p.posted_at, id: (p) => p.id || p.posted_at, label: 'post', fold: true, min: 6 })
   return (<div style={{ maxWidth: 760 }}>
     <h1 style={{ marginBottom: 6 }}>LinkedIn</h1>
     <p style={{ opacity: 0.75, marginTop: 0 }}>One post each weekday morning on your profile, written the way LinkedIn rewards: a strong hook, short lines, one lesson for business owners, a question, and the link as the first comment.</p>
@@ -67,11 +70,11 @@ export default function LinkedInPanel({ data: d0, back }) {
       </section>
     </> : null}
     <h2 style={{ fontSize: 18 }}>Posted</h2>
-    {(d.posts || []).filter((p) => p.status === 'posted').length ? (d.posts || []).filter((p) => p.status === 'posted').map((p, i) => (<section key={i} style={card}>
+    {posted.length ? <>{L.tools}{L.slice.map((p, i) => L.wrap(p, (p.day ? `Day ${p.day}/100 · ` : '') + String(p.text || '').replace(/^\s*Day \d+\/100\s*/i, '').split('\n')[0].slice(0, 90), D(p.posted_at), <section key={p.id || i} style={card}>
       <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 6 }}>{D(p.posted_at)}{p.day ? ` · Day ${p.day}/100` : p.kind === 'intro' ? ' · your comeback post' : ''}{p.format ? ' · ' + p.format : ''}</div>
       <div style={{ whiteSpace: 'pre-wrap' }}>{p.text}</div>
       {p.link ? <div style={{ fontSize: 13, marginTop: 6 }}>First comment links to <a href={p.link} target="_blank" rel="noreferrer">{p.link}</a></div> : null}
-    </section>)) : <p style={{ opacity: 0.7 }}>Nothing yet.</p>}
+    </section>))}{L.empty}{L.pager}</> : <p style={{ opacity: 0.7 }}>Nothing yet.</p>}
   </div>)
 }
 

@@ -3,6 +3,7 @@ import { useState, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Icon } from './icons'
 import { toast, Sheet } from './ui'
+import { useList } from './ListTools'
 
 async function call(payload) {
   try {
@@ -20,6 +21,7 @@ export default function ReviewsBoard({ items, link, isOwner, canReviews, canTest
   useEffect(() => { setUrl(link) }, [link])                              // after a refresh, show the current review link
   const waiting = items.filter((r) => r.status === 'waiting'), published = items.filter((r) => r.status === 'published')
   const list = tab === 'published' ? published : waiting
+  const L = useList(list, { text: (r) => [r.name, r.role, r.text].join(' '), date: (r) => r.created_at, label: 'review', fold: list.length > 10 })
   async function decide(id, action, done) {
     setBusy(id); const r = await call({ action, id }); setBusy(null)
     if (r.error) toast(r.error); else { toast(done, action === 'approve'); router.refresh() }
@@ -52,7 +54,7 @@ export default function ReviewsBoard({ items, link, isOwner, canReviews, canTest
         </>) : <p style={{ marginTop: 14 }}><button className="btn btn-green" onClick={() => linkAction('link-new')}>Make a review link</button></p>}
       </div>
     ) : !list.length ? <div className="empty">{tab === 'waiting' ? 'Nothing waiting. New reviews from your link will appear here.' : 'No published reviews yet.'}</div>
-      : list.map((r) => (<article className="review" key={r.id}>
+      : <>{L.tools}{L.slice.map((r) => L.wrap(r, r.name, [r.stars ? '★'.repeat(r.stars) : '', ago(r.created_at)].filter(Boolean).join(' · '), <article className="review" key={r.id}>
         <div className="who"><span><b>{r.name}</b><span>{r.role}</span></span><span className="pill">{r.source === 'link' ? 'From your link' : 'Typed in'}</span></div>
         {r.stars ? <div className="stars" aria-label={r.stars + ' out of 5'}>{'★'.repeat(r.stars)}{'☆'.repeat(5 - r.stars)}</div> : null}
         <blockquote>{r.text}</blockquote>
@@ -60,7 +62,7 @@ export default function ReviewsBoard({ items, link, isOwner, canReviews, canTest
           {!canReviews ? <span className="locked">{Icon.lock}Only Olaitan can approve</span>
             : r.status === 'waiting' ? <span className="acts"><button className="btn btn-bad" disabled={busy === r.id} onClick={() => decide(r.id, 'reject', 'Rejected.')}>Reject</button><button className="btn btn-green" disabled={busy === r.id} onClick={() => decide(r.id, 'approve', 'Approved.')}>Approve</button></span>
             : <button className="btn btn-line" disabled={busy === r.id} onClick={() => decide(r.id, 'unpublish', 'Unpublished.')}>Unpublish</button>}</div>
-      </article>))}
+      </article>))}{L.empty}{L.pager}</>}
     {adding ? <AddTestimonial canReviews={canReviews} onClose={close} onDone={() => { setAdding(false); router.refresh() }} /> : null}
   </>)
 }

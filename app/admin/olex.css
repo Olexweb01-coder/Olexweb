@@ -416,3 +416,24 @@
 
 /* nothing pushes a page sideways on a phone: long names and links wrap, inputs fit the screen */
 .olex .main,.olex .page{min-width:0}.olex .page{overflow-wrap:anywhere}.olex .input,.olex input,.olex select,.olex textarea{max-width:100%;min-width:0}
+/* Sidebar tidy-up: Menu "Open all / Close all", folding Chats list shown 8 at a time, clear dividers between parts */
+.olex .side-row{display:flex;align-items:center;justify-content:space-between;margin:12px 0 4px}.olex .side-row .side-label{margin:0 12px}
+.olex .side-all{appearance:none;border:1px solid var(--line);background:none;color:var(--dim);font:600 12px inherit;padding:4px 10px;border-radius:999px;cursor:pointer;margin-right:6px}
+.olex .side-all:hover{color:var(--paper)}
+.olex .side-chats{border-top:1px solid var(--line);padding-top:10px}
+.olex .side-fold{appearance:none;border:0;background:none;width:calc(100% - 24px);display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:4px 0;text-align:left;font-family:inherit}
+.olex .side-fold .chev{display:flex;opacity:.6;transition:transform .15s}.olex .side-fold .chev svg{width:15px;height:15px}.olex .side-fold[aria-expanded=true] .chev{transform:rotate(90deg)}
+.olex .side-more{display:flex;gap:6px;padding:6px 8px 2px}.olex .side-more button{appearance:none;border:1px solid var(--line);background:none;color:var(--dim);font:600 12.5px inherit;padding:5px 12px;border-radius:999px;cursor:pointer}.olex .side-more button:hover{color:var(--paper)}
+/* Long lists (components/admin/ListTools.jsx): search, date, 10 a page, fold each or all */
+.lt-tools{display:grid;gap:10px;margin:0 0 12px;scroll-margin-top:70px}
+.lt-find{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.lt-find>.input{flex:1 1 200px;min-width:0}
+.lt-date{display:flex;gap:6px;align-items:center;font-size:13.5px;color:var(--dim)}.lt-date .input{width:auto}
+.lt-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px;color:var(--dim)}
+.lt-bar button,.lt-pager button{padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--paper);font:700 13px inherit;cursor:pointer}
+.lt-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:4px 0 12px;font-size:13.5px;color:var(--dim)}.lt-pager button:disabled{opacity:.35;cursor:default}
+.lt-none{color:var(--dim);font-size:14px;margin:8px 2px 14px}
+.lt-fold{border:1px solid var(--line);border-radius:16px;margin-bottom:8px;background:rgba(var(--fg),.02)}
+.lt-head{display:flex;gap:10px;align-items:center;width:100%;padding:12px 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.lt-head>span{flex:1;min-width:0;display:grid;gap:2px}.lt-head b{font-size:15px;overflow-wrap:anywhere}.lt-head small{font-size:12.5px;color:var(--dim)}
+.lt-head i{font-style:normal;font-size:22px;line-height:1;color:var(--dim);transition:transform .15s}.lt-fold.open .lt-head i{transform:rotate(90deg)}
+.lt-body{padding:0 10px 10px}

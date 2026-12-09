@@ -56,6 +56,16 @@ export default function Shell({ name, owner, nav, chats = [], style = 'glass', m
   const groupOf = (g) => g.items.some(([href, , , , also, not]) => here(href, also, not))
   const [opened, setOpened] = useState(() => Object.fromEntries(nav.filter((x) => x && x.group).map((g) => [g.group, groupOf(g)])))
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('olex_groups') || '{}'); setOpened((o) => { const n = { ...o }; for (const g of nav) if (g && g.group) n[g.group] = groupOf(g) || !!saved[g.group]; return n }) } catch {} }, [path]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The chats list folds away and shows 8 at a time, so Settings isn't pushed far down (remembered on this device)
+  const [chatsOpen, setChatsOpen] = useState(true), [chatMax, setChatMax] = useState(8)
+  useEffect(() => { try { if (localStorage.getItem('olex_chats') === 'closed') setChatsOpen(false) } catch {} }, [])
+  function flipChats(v) { setChatsOpen(v); try { localStorage.setItem('olex_chats', v ? 'open' : 'closed') } catch {} }
+  const groups = nav.filter((x) => x && x.group), anyOpen = chatsOpen || groups.some((g) => opened[g.group])
+  function flipEverything() {
+    const v = !anyOpen
+    setOpened((o) => { const n = { ...o }; for (const g of groups) n[g.group] = v; try { localStorage.setItem('olex_groups', JSON.stringify(n)) } catch {} return n })
+    if (owner) flipChats(v)
+  }
   function flipGroup(id) { setOpened((o) => { const n = { ...o, [id]: !o[id] }; try { localStorage.setItem('olex_groups', JSON.stringify(n)) } catch {} return n }) }
   const badge = (need, fresh) => (need > 0 ? <span className="count need" title="Needs you">{need}</span> : fresh > 0 ? <span className="dot-new" title={fresh + ' new'} aria-label={fresh + ' new'} /> : null)
   const navLink = ([href, ic, label, count, also, not], sub) => { const a = (att && att.sections[keyOf(href)]) || { need: 0, fresh: 0 }, need = Math.max(count || 0, a.need)
@@ -81,6 +91,7 @@ export default function Shell({ name, owner, nav, chats = [], style = 'glass', m
             <button type="button" className="icon-btn" onClick={toggle} aria-label="Close the sidebar">{Icon.side}</button>
           </div>
           {owner ? <Link href="/admin" className={'newchat' + (isChat && !openChat ? ' on' : '')}>{Icon.compose}New chat</Link> : null}
+          {!closed && groups.length ? <div className="side-row"><p className="side-label">Menu</p><button type="button" className="side-all" onClick={flipEverything}>{anyOpen ? 'Close all' : 'Open all'}</button></div> : null}
           <nav className="side-nav" aria-label="Sections">
             {nav.map((x) => {
               if (!x.group) return navLink(x)
@@ -93,13 +104,15 @@ export default function Shell({ name, owner, nav, chats = [], style = 'glass', m
               </div>
             })}
           </nav>
-          {owner ? <div className="side-chats">
-            <p className="side-label">Chats</p>
-            {list.length ? <ul>{list.map((c) => (
+          {owner ? <div className={'side-chats' + (chatsOpen ? '' : ' shut')}>
+            <button type="button" className="side-label side-fold" aria-expanded={chatsOpen} onClick={() => flipChats(!chatsOpen)}><span>Chats{list.length ? ` (${list.length})` : ''}</span><i className="chev">{Icon.chev}</i></button>
+            {chatsOpen ? (list.length ? <><ul>{list.slice(0, Math.max(chatMax, list.findIndex((c) => c.id === openChat) + 1)).map((c) => (
               <li key={c.id} className={openChat === c.id ? 'on' : ''}>
                 <Link href={'/admin?c=' + c.id} aria-current={openChat === c.id ? 'page' : undefined}>{c.title}</Link>
                 <button type="button" aria-label={'Delete ' + c.title} onClick={() => removeChat(c)}>{Icon.close}</button>
-              </li>))}</ul> : <p className="side-empty">Your chats with Olex AI appear here.</p>}
+              </li>))}</ul>
+              {list.length > 8 ? <div className="side-more">{chatMax < list.length ? <button type="button" onClick={() => setChatMax(chatMax + 8)}>Show more</button> : null}{chatMax > 8 ? <button type="button" onClick={() => setChatMax(8)}>Show fewer</button> : null}</div> : null}</>
+              : <p className="side-empty">Your chats with Olex AI appear here.</p>) : null}
           </div> : <div className="side-chats" />}
           <div className="side-foot">
             <RefreshButton side />

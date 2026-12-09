@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from './ui'
 import { Icon } from './icons'
+import { useList } from './ListTools'
 
 const KINDS = [['rule', 'Rule'], ['preference', 'Preference'], ['fact', 'About you'], ['code', 'Coding']]
 const FROM = { chat: 'Learned in chat', feedback: 'From your feedback', you: 'Added by you' }
@@ -18,6 +19,7 @@ export default function Memory({ lessons: start, stats }) {
   const router = useRouter()
   const [list, setList] = useState(start), [filter, setFilter] = useState('all'), [edit, setEdit] = useState(null), [add, setAdd] = useState({ kind: 'rule', text: '' })
   const shown = list.filter((l) => filter === 'all' || l.kind === filter)
+  const L = useList(shown, { text: (l) => l.text, date: (l) => l.updated_at || l.created_at, label: 'lesson' })
   async function save(l) {
     const r = await call({ action: 'memory-save', id: l.id, kind: l.kind, text: l.text, active: l.active }); if (r.error) { toast(r.error); return false }
     setList((all) => (l.id ? all.map((x) => (x.id === l.id ? { ...x, ...l } : x)) : [{ ...l, id: r.id, source: 'you', active: true }, ...all])); return true
@@ -41,7 +43,8 @@ export default function Memory({ lessons: start, stats }) {
     <div className="seg" role="group" aria-label="Show" style={{ margin: '18px 0 12px' }}>
       {[['all', 'All'], ...KINDS].map(([k, l]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}{k === 'all' ? ` (${list.length})` : ''}</button>)}
     </div>
-    {shown.length ? <ul className="rows mem-list">{shown.map((l) => (<li key={l.id} className={'row mem' + (l.active ? '' : ' off')}>
+    {shown.length ? L.tools : null}
+    {shown.length ? <ul className="rows mem-list">{L.slice.map((l) => (<li key={l.id} className={'row mem' + (l.active ? '' : ' off')}>
       {edit && edit.id === l.id ? <form className="mem-edit" onSubmit={async (e) => { e.preventDefault(); if (await save(edit)) { setEdit(null); toast('Saved.') } }}>
         <select className="input" value={edit.kind} onChange={(e) => setEdit({ ...edit, kind: e.target.value })} aria-label="Kind">{KINDS.map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select>
         <input className="input" autoFocus value={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })} maxLength={300} aria-label="Lesson" />
@@ -55,6 +58,7 @@ export default function Memory({ lessons: start, stats }) {
           <button type="button" className="btn btn-line" onClick={() => remove(l)} aria-label={'Delete ' + l.text}>{Icon.bin}</button>
         </span></>}
     </li>))}</ul> : <div className="empty">{list.length ? 'Nothing of this kind yet.' : 'Nothing learned yet. Correct Olex AI in chat, rate its answers, or add a lesson above.'}</div>}
+    {L.empty}{L.pager}
 
     <h2 className="section-t">How its answers are rated</h2>
     {total ? <div className="share">

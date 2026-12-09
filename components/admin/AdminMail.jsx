@@ -3,6 +3,7 @@
 // month's use and their health; a test send; every email sent (search); and the do-not-send list.
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from './ui'
+import { useList } from './ListTools'
 
 const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const when = (iso) => { if (!iso) return ''; const d = new Date(new Date(iso).getTime() + 3600e3); return `${d.getUTCDate()} ${M[d.getUTCMonth()]}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}` }   // Lagos, same on server and browser
@@ -34,6 +35,7 @@ export default function AdminMail({ me }) {
     setBusy(''); load()
   }
   async function unsuppress(email) { if (!confirm(`Allow emails to ${email} again?`)) return; await call({ action: 'unsuppress', email }).catch((e) => toast(e.message)); load() }
+  const L = useList(log || [], { search: false, date: (m) => m.created_at, per: 20, label: 'email' })
   if (!o) return <div className="ml"><h1 className="d">Mail</h1><p className="mg-dim">Loading…</p><style dangerouslySetInnerHTML={{ __html: CSS }} /></div>
 
   return (<div className="ml">
@@ -58,10 +60,12 @@ export default function AdminMail({ me }) {
 
     {tab === 'log' ? <section className="mg-box">
       <form className="ml-search" onSubmit={(e) => { e.preventDefault(); load() }}><input className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by address or subject" aria-label="Search sent email" /><button className="btn btn-line">Search</button></form>
+      {log && log.length ? L.tools : null}
       {log && log.length ? <div className="ml-wrap"><table className="ml-table"><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th><th>Pipe</th></tr></thead>
-        <tbody>{log.map((m) => <tr key={m.id} className={'ml-' + m.status}><td>{when(m.created_at)}</td><td>{m.to_email}</td><td>{m.subject}<small>{m.source}, {m.kind}</small></td>
+        <tbody>{L.slice.map((m) => <tr key={m.id} className={'ml-' + m.status}><td>{when(m.created_at)}</td><td>{m.to_email}</td><td>{m.subject}<small>{m.source}, {m.kind}</small></td>
           <td>{STATUS[m.status] || m.status}{m.error ? <small>{m.error}</small> : null}</td><td>{m.pipe ? (o.pipes.find((p) => p.pipe === m.pipe) || {}).name : '–'}</td></tr>)}</tbody></table></div>
         : <p className="mg-dim">Nothing sent yet.</p>}
+      {L.empty}{L.pager}
     </section> : <section className="mg-box">
       <p className="mg-dim">Addresses here are never emailed: ones that bounced or marked email as spam (added automatically), and any you add. This keeps your sending reputation healthy.</p>
       <form className="ml-add" onSubmit={suppress}><input className="input" type="email" value={add.email} onChange={(e) => setAdd({ ...add, email: e.target.value })} placeholder="name@example.com" required aria-label="Address" />

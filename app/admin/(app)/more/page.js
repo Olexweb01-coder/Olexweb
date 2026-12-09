@@ -2,6 +2,7 @@ import { requireUser } from '@/lib/admin/auth'
 import { q } from '@/lib/admin/db'
 import { SignOut, SignOutOthers } from '@/components/admin/Actions'
 import Appearance from '@/components/admin/Appearance'
+import Notifications from '@/components/admin/Notifications'
 export const metadata = { title: 'Settings' }
 const when = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' })
 const device = (ua = '') => /iphone/i.test(ua) ? 'iPhone' : /ipad/i.test(ua) ? 'iPad' : /android/i.test(ua) ? 'Android phone' : /windows/i.test(ua) ? 'Windows computer' : /mac os/i.test(ua) ? 'Mac' : 'Browser'
@@ -14,6 +15,7 @@ export default async function More() {
   return (<>
     <div className="top"><h1 className="d">Settings</h1></div>
     <Appearance />
+    <Notifications />
     <h2 className="section-t">Security</h2>
     <div className="sec-row"><span><b>Two-step sign-in</b><span>A code from your authenticator app is needed every time you sign in</span></span><span className="ok">On</span></div>
     <div className="sec-row"><span><b>Signed-in devices</b><span>{sessions.map((s) => device(s.user_agent) + (s.id_hash === u.sessionHash ? ' (this device)' : '')).join(', ') || 'None'}</span></span><SignOutOthers /></div>

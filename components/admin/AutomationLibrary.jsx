@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from './ui'
 import { CSS as BASE, ChIcon } from './automationShared'
+import { useList } from './ListTools'
 
 const FILTERS = [['all', 'All'], ['idea', 'Ideas'], ['making', 'Being made'], ['ready', 'Ready'], ['posted', 'Posted'], ['aside', 'Set aside']]
 const STAGE = { idea: 'Idea', making: 'Being made', ready: 'Ready', posted: 'Posted', aside: 'Set aside' }
@@ -23,6 +24,7 @@ export default function AutomationLibrary({ data }) {
     const t = find.trim().toLowerCase()
     return data.items.filter((x) => (filter === 'all' ? !x.aside : x.stage === filter) && (!t || (x.name + ' ' + x.url + ' ' + (x.what || '')).toLowerCase().includes(t)))
   }, [data.items, filter, find])
+  const L = useList(list, { search: false, label: 'idea' })
 
   async function tick(x, channel, on) {
     setBusy(x.id + channel)
@@ -84,7 +86,8 @@ export default function AutomationLibrary({ data }) {
     </div>
     {!data.fbLive ? <p className="au-note">Facebook posting is off, so its ticks only take effect once you turn it on in the Facebook tab.</p> : null}
 
-    {list.length ? <ul className="lb-list">{list.map((x) => <li key={x.id} className={x.aside ? 'lb-aside' : ''}>
+    {list.length ? L.tools : null}
+    {list.length ? <ul className="lb-list">{L.slice.map((x) => <li key={x.id} className={x.aside ? 'lb-aside' : ''}>
       <div className="lb-main">
         <div className="lb-name"><b>{x.name}</b><span className={'au-pill' + (x.stage === 'posted' ? ' au-on' : x.stage === 'ready' ? ' au-warn' : '')}>{STAGE[x.stage]}</span>{x.own ? <span className="au-pill">Your idea</span> : null}{x.first && x.stage !== 'posted' ? <span className="au-pill au-on">Next</span> : null}</div>
         <span className="lb-sub">{x.part ? `Part ${x.part}. ` : ''}{x.note}{x.why ? `: ${x.why}` : ''}</span>
@@ -95,6 +98,7 @@ export default function AutomationLibrary({ data }) {
         <div className="lb-tick lb-offch"><label title="Instagram is off until that account is ready"><input type="checkbox" checked={false} disabled readOnly aria-label={`Instagram for ${x.name} (off)`} />{ChIcon.instagram}Instagram</label><span>Off</span></div>
       </div>
     </li>)}</ul> : <p className="au-note lb-empty">{find ? 'Nothing matches that search.' : filter === 'all' ? 'No ideas yet. Olex AI finds new ones every day, or add your own above.' : 'Nothing here right now.'}</p>}
+    {L.pager}
 
     <style dangerouslySetInnerHTML={{ __html: BASE + `
 .lb{grid-template-columns:minmax(0,1fr)}   /* the column never grows past the screen (phones) */

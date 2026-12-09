@@ -5,6 +5,7 @@ import { Icon } from './icons'
 import { act, toast, Sheet, Notice } from './ui'
 import { seoChecks } from '@/lib/seoChecks'
 import { BlogTabs } from './BlogAnalytics'
+import { useList } from './ListTools'
 
 const PILL = { live: ['live', 'Live'], draft: ['draft', 'Draft'], waiting: ['draft', 'Waiting for approval'] }
 const KW = ['Olaitan Adebayo', 'Olexweb', 'web developer', 'immersive digital experiences', '3D website design', 'business website design', 'Next.js developer', 'website that brings customers']
@@ -14,15 +15,18 @@ const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/
 export default function BlogBoard({ items, canPublish, isOwner }) {
   const router = useRouter(), [edit, setEdit] = useState(null)
   const close = useCallback(() => setEdit(null), [])
+  const L = useList(items, { text: (p) => p.title + ' ' + (p.summary || ''), date: (p) => p.published_on, label: 'article' })
   useEffect(() => { const id = Number(new URLSearchParams(window.location.search).get('open')); const it = items.find((x) => x.id === id); if (it) setEdit({ data: it }) }, [items])   // links from Olex AI open the draft
   return (<>
     <div className="top"><h1 className="d">Olex Blog</h1><button className="btn btn-green" onClick={() => setEdit({ isNew: true, data: { body: [{ type: 'p', text: '' }], seo: {} } })}>Write</button></div>
     <BlogTabs current="articles" />
     <Notice />
-    <ul className="rows">{items.map((p) => (
+    {L.tools}
+    <ul className="rows">{L.slice.map((p) => (
       <li key={p.id} className="row click" onClick={() => setEdit({ data: p })}><span className="ic">{Icon.pen}</span>
         <span><span className="row-t">{p.title}</span><span className="row-s">{fmt(p.published_on)}, {p.minutes}-minute read</span></span>
         <span className={'pill ' + (PILL[p.status] || PILL.draft)[0]}>{(PILL[p.status] || PILL.draft)[1]}</span></li>))}</ul>
+    {L.empty}{L.pager}
     {edit ? <PostEditor key={edit.data.id || 'new'} item={edit} canPublish={canPublish} isOwner={isOwner} onClose={close} onDone={() => { setEdit(null); router.refresh() }} /> : null}
   </>)
 }

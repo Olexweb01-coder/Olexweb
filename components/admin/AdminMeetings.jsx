@@ -7,6 +7,7 @@ import { toast, Sheet } from './ui'
 import { makeNotes, notesAudio, dropNotesAudio, notesText, download } from '@/components/meet/notes'
 import { FormSettings, Attendance, formFrom, DEFAULT_FORM } from '@/components/meet/Guests'
 import AdminMeetApp from './AdminMeetApp'
+import { useList } from './ListTools'
 import AdminMeetUsage from './AdminMeetUsage'
 import AdminMeetServer, { ServerReminderBanner } from './AdminMeetServer'
 import AdminMeetBiz from './AdminMeetBiz'
@@ -131,6 +132,7 @@ export default function AdminMeetings({ data }) {
   const go = (k) => { setTab(k); history.replaceState(null, '', k === 'overview' ? '#' : '#' + k); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const meetHome = () => (data.base ? data.base + '/' : '/meet')
   const open = data.meetings.filter((m) => !m.endedAt), ended = data.meetings.filter((m) => m.endedAt)
+  const E = useList(ended, { text: (m) => [m.title, m.code].join(' '), date: (m) => m.endedAt, id: (m) => m.code, label: 'meeting', pin: focus ? (m) => m.code === focus : null })
   const noteBits = (m) => { const parts = (local[m.code] || []).length, working = job && job.code === m.code
     return <>
       {working ? <span className="mg-job" role="status"><i aria-hidden="true" />{job.step}</span> : null}
@@ -206,10 +208,12 @@ export default function AdminMeetings({ data }) {
 
     {ended.length ? <section className="mg-box">
       <h2>Ended</h2>
-      <ul className="mg-list mg-ended">{ended.map((m) => <li key={m.code} id={'mg-' + m.code} className={focus === m.code ? 'mg-fresh' : ''}>
+      {E.tools}
+      <ul className="mg-list mg-ended">{E.slice.map((m) => <li key={m.code} id={'mg-' + m.code} className={focus === m.code ? 'mg-fresh' : ''}>
         <div className="mg-main"><b>{m.title}</b><span className="mg-dim">Ended {when(m.endedAt)}{m.joins ? `. ${m.joins} join${m.joins === 1 ? '' : 's'}` : ''}</span>{noteLine(m)}</div>
         <div className="mg-acts">{noteBits(m)}{m.form ? <button className="btn btn-line" onClick={() => setAtt(m.code)}>Attendance</button> : null}<button className="btn btn-line" disabled={!!busy} onClick={() => { if (window.confirm(`Delete “${m.title}”?`)) act({ action: 'delete', code: m.code }, 'Meeting deleted.') }}>Delete</button></div>
       </li>)}</ul>
+      {E.empty}{E.pager}
     </section> : null}
 
     </> : null}

@@ -3,6 +3,7 @@
 // why), Find (sources), Settings (limits, address, do-not-contact). lib/sales; /admin/api/sales.
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from './ui'
+import { useList } from './ListTools'
 
 const TABS = [['outbox', 'Outbox'], ['replies', 'Replies'], ['companies', 'Companies'], ['find', 'Find'], ['settings', 'Settings']]
 const STEP = { 1: 'First email', 2: 'Follow-up 1', 3: 'Follow-up 2', 9: 'Answer to their reply', 10: 'Nudge', 11: 'Last nudge', 12: 'Introduction (they pointed us here)', 20: 'Check-in', 21: 'Check-in 2', 22: 'Last check-in' }
@@ -36,6 +37,7 @@ export default function AdminSales() {
 
 function Outbox({ reload }) {
   const [which, setWhich] = useState('waiting'), [items, setItems] = useState(null), [edit, setEdit] = useState(null)
+  const L = useList(items || [], { text: (m) => [m.company, m.city, m.subject, m.to_email].join(' '), label: 'email' })
   const load = useCallback(async () => { try { setItems((await call({ action: 'outbox', which })).items) } catch (e) { toast(e.message) } }, [which])
   useEffect(() => { load() }, [load])
   async function act(action, id) { try { await call({ action, id }); toast(action === 'approve' ? 'Approved. It goes out in their office hours.' : 'Rejected.'); load(); reload() } catch (e) { toast(e.message) } }
@@ -46,7 +48,7 @@ function Outbox({ reload }) {
   return (<section className="mg-box">
     <div className="seg sl-sub"><button type="button" aria-pressed={which === 'waiting'} onClick={() => setWhich('waiting')}>To approve</button><button type="button" aria-pressed={which === 'sent'} onClick={() => setWhich('sent')}>Sent and done</button></div>
     {!items ? <p className="mg-dim">Loading…</p> : !items.length ? <p className="mg-dim">{which === 'waiting' ? 'Nothing to approve. New drafts appear as Olex Sales checks the businesses you find.' : 'Nothing sent yet.'}</p> :
-      <ul className="sl-out">{items.map((m) => <li key={m.id} className={'sl-m sl-' + m.status}>
+      <>{L.tools}<ul className="sl-out">{L.slice.map((m) => <li key={m.id} className={'sl-m sl-' + m.status}>
         <div className="sl-mh"><span className="sl-step">{STEP[m.step] || 'Email'}</span><b>{m.company}</b><span className="mg-dim">{m.city ? m.city + ', ' : ''}{{ GB: 'UK', US: 'US', FR: 'France' }[m.country] || m.country} · {m.channel === 'form' ? 'through their contact form' : 'to ' + m.email}{m.website ? <> · <a href={m.website} target="_blank" rel="noreferrer">their site</a></> : null}</span></div>
         <Sigs list={m.signals} />
         {m.held_reason && m.status === 'waiting' ? <p className="sl-for-you">{m.held_reason}. The agent wrote a suggested reply: edit it, then approve, or answer them yourself.</p> : null}
@@ -58,34 +60,36 @@ function Outbox({ reload }) {
         {which === 'waiting' && !(edit && edit.id === m.id) ? <div className="mg-acts">{m.status === 'approved' ? <span className="sl-ok">Approved, waiting for their office hours</span> : <button className="btn btn-green" onClick={() => act('approve', m.id)}>Approve</button>}
           <button className="btn btn-line" onClick={() => setEdit({ id: m.id, subject: m.subject, body: m.body })}>Edit</button><button className="btn btn-line" onClick={() => act('reject', m.id)}>Reject</button></div>
           : which === 'sent' ? <p className="mg-dim">{m.status === 'sent' ? 'Sent ' + new Date(m.sent_at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }) : m.status}</p> : null}
-      </li>)}</ul>}
+      </li>)}</ul>{L.empty}{L.pager}</>}
   </section>)
 }
 
 function Replies() {
   const [rows, setRows] = useState(null)
+  const L = useList(rows || [], { text: (r) => [r.company, r.from_email, r.subject, r.snippet].join(' '), label: 'reply', plural: 'replies' })
   const load = useCallback(async () => { try { setRows((await call({ action: 'replies' })).replies) } catch (e) { toast(e.message) } }, [])
   useEffect(() => { load() }, [load])
   return (<section className="mg-box">
     {!rows ? <p className="mg-dim">Loading…</p> : !rows.length ? <p className="mg-dim">No replies yet. They appear here within 10 minutes of arriving in the outreach Gmail.</p> :
-      <ul className="sl-out">{rows.map((r) => <li key={r.id} className={'sl-m' + (r.handled ? ' sl-done' : '')}>
+      <>{L.tools}<ul className="sl-out">{L.slice.map((r) => <li key={r.id} className={'sl-m' + (r.handled ? ' sl-done' : '')}>
         <div className="sl-mh"><span className={'sl-step sl-i-' + r.intent}>{INTENT[r.intent] || r.intent}</span><b>{r.company || r.from_email}</b><span className="mg-dim">{r.from_email} · {new Date(r.received_at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' })}</span></div>
         {r.summary ? <p className="sl-subj">{r.summary}</p> : null}{r.body && r.intent !== 'bounce' ? <pre className="sl-body">{r.body}</pre> : null}
         {r.move ? <p className="mg-dim">{MOVE[r.move] || r.move}{r.move !== 'stop' && r.move !== 'handover' ? '' : '.'}</p> : ['interested', 'question'].includes(r.intent) && !r.handled ? <p className="mg-dim">An answer with your booking link is waiting in the Outbox.</p> : null}
         {!r.handled ? <div className="mg-acts"><button className="btn btn-line" onClick={async () => { await call({ action: 'reply-done', id: r.id }); load() }}>Done</button></div> : null}
-      </li>)}</ul>}
+      </li>)}</ul>{L.empty}{L.pager}</>}
   </section>)
 }
 
 function Companies({ reload }) {
   const [status, setStatus] = useState('qualified'), [rows, setRows] = useState(null), [busy, setBusy] = useState(0)
+  const L = useList(rows || [], { text: (c) => [c.name, c.category, c.city, c.domain].join(' '), label: 'business', plural: 'businesses' })
   const load = useCallback(async () => { try { setRows((await call({ action: 'companies', status: status || null })).companies) } catch (e) { toast(e.message) } }, [status])
   useEffect(() => { load() }, [load])
   async function mock(c) { setBusy(c.id); try { await call({ action: 'preview', id: c.id, again: !!c.preview }); toast(c.preview ? 'Mock-up remade (same link).' : 'Mock-up made.'); load() } catch (e) { toast(e.message) } setBusy(0) }
   async function act(action, id, ok) { setBusy(id); try { await call({ action, id }); toast(ok); load(); reload() } catch (e) { toast(e.message) } setBusy(0) }
   return (<section className="mg-box">
     <label className="sl-filter"><span className="mg-lab">Show</span><select className="input" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Everything</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-    {!rows ? <p className="mg-dim">Loading…</p> : !rows.length ? <p className="mg-dim">None here yet.</p> : <ul className="mg-list">{rows.map((c) => <li key={c.id}>
+    {!rows ? <p className="mg-dim">Loading…</p> : !rows.length ? <p className="mg-dim">None here yet.</p> : <>{L.tools}<ul className="mg-list">{L.slice.map((c) => <li key={c.id}>
       <div className="mg-main"><b>{c.name}</b><span className="mg-dim">{c.category} · {c.city ? c.city + ', ' : ''}{c.country === 'GB' ? 'UK' : 'US'} · {STATUS[c.status] || c.status}{c.score ? ` · score ${c.score}/10` : ''}</span>
         {c.website ? <a className="mg-dim" href={c.website} target="_blank" rel="noreferrer">{c.domain}</a> : null}
         <Sigs list={c.signals} />{c.contacts ? <span className="mg-dim">{c.contacts.map((k) => `${k.email} (${k.status})`).join(', ')}</span> : null}
@@ -95,7 +99,7 @@ function Companies({ reload }) {
         {c.status === 'qualified' ? <button className="btn btn-green" disabled={busy === c.id} onClick={() => act('draft', c.id, 'Drafted. It’s in the Outbox.')}>Draft email</button> : null}
         {['qualified', 'drafted', 'contacted', 'replied', 'nurture', 'booked'].includes(c.status) && !(c.signals || []).some((x) => x.code === 'AGENCY') ? <button className="btn btn-line" disabled={busy === c.id} onClick={() => mock(c)}>{c.preview ? 'Remake mock-up' : 'Make mock-up'}</button> : null}
         {!['skipped', 'contacted', 'replied', 'booked'].includes(c.status) ? <button className="btn btn-line" onClick={() => act('skip', c.id, 'Skipped.')}>Skip</button> : null}</div>
-    </li>)}</ul>}
+    </li>)}</ul>{L.empty}{L.pager}</>}
   </section>)
 }
 

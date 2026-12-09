@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from './ui'
 import JobProgress from './JobProgress'
+import { useList } from './ListTools'
 
 const card = { padding: 18, borderRadius: 20, background: 'var(--raise)', border: '1px solid var(--line)' }
 const dim = { color: 'var(--dim)' }
@@ -24,6 +25,8 @@ async function call(body) {
 
 export default function YouTubeScripts({ data }) {
   const router = useRouter(), [busy, setBusy] = useState(null), [err, setErr] = useState('')
+  const nameOf = (s) => s.kind === 'long' ? `Long video · Vol. ${s.script.volume}` : (s.package && s.package.title) || s.name || 'Script'
+  const L = useList(data.scripts, { text: (s) => [nameOf(s), s.name, s.package && s.package.title].join(' '), label: 'script', fold: true, min: 6 })
   async function run(key, body, msg) {
     setBusy(key); setErr('')
     try { const j = await call(body); if (j) { toast(typeof msg === 'function' ? msg(j) : msg); router.refresh() } } catch (e) { setErr(e.message) } finally { setBusy(null) }
@@ -47,7 +50,7 @@ export default function YouTubeScripts({ data }) {
         </span>
       </div>)}</div>
     </section> : null}
-    {data.scripts.length ? <div style={{ display: 'grid', gap: 12 }}>{data.scripts.map((s) => <Script key={s.id} s={s} st0={data.settings} busy={busy} run={run} factory={data.settings.factory} rendering={data.scripts.some((x) => x.status === 'rendering')} />)}</div>
+    {data.scripts.length ? <>{L.tools}<div style={{ display: 'grid', gap: L.used ? 0 : 12 }}>{L.slice.map((s) => L.wrap(s, nameOf(s), (STATUS[s.status] || [s.status])[0], <Script key={s.id} s={s} st0={data.settings} busy={busy} run={run} factory={data.settings.factory} rendering={data.scripts.some((x) => x.status === 'rendering')} />))}</div>{L.empty}{L.pager}</>
       : !data.waiting.length ? <section style={card}><p style={{ margin: 0, lineHeight: 1.6, ...dim }}>No scripts yet. Pick an idea with “Make a video” on the Ideas tab and its script appears here.</p></section> : null}
   </>)
 }
