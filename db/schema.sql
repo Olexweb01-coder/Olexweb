@@ -788,3 +788,8 @@ insert into apps (slug, name, line, kind, summary, text, url, image, sort, statu
   'Audio-first meetings you join with a link, no account needed. Screen sharing, up to 5 cameras, recordings saved to your own device and AI notes. Free to use, with optional Pro.',
   '["Olexweb Meet is a meeting platform made by Olexweb for calls that hold up on mobile data. Every meeting starts audio first, and up to 5 people can use their camera at once.", "Guests open the meeting link in their browser, type a name and join. Hosts create a free account to start or schedule meetings, send invites on WhatsApp, and let guests add the meeting to their calendar.", "Joining and hosting meetings is free. Pro adds extras such as live captions and your logo on your meetings, and the price is always shown before anyone pays."]'::jsonb,
   'https://meet.olexweb.com', '/v2/sites/olexweb-meet.webp', 1, 'live' where not exists (select 1 from apps);
+-- Recaps (Olexweb Wrapped): quarterly and yearly recaps built from real records, and the moments Olaitan writes for them.
+-- (The app also creates these by itself the first time Admin → Recaps opens.)
+create table if not exists recaps (key text primary key, data jsonb not null default '{}', status text not null default 'draft' check (status in ('draft', 'live')),
+  headline text not null default '', built_at timestamptz, updated_at timestamptz not null default now());
+create table if not exists recap_moments (id serial primary key, day date not null, text text not null, created_at timestamptz not null default now());

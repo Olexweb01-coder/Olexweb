@@ -25,6 +25,7 @@ export default async function AppLayout({ children }) {
       owner && ['/admin/youtube', 'youtube', 'YouTube'],
       owner && ['/admin/automation/facebook', 'facebook', 'Facebook'],
       owner && ['/admin/linkedin', 'linkedin', 'LinkedIn'],
+      owner && ['/admin/recaps', 'play', 'Recaps'],                                 // Olexweb Wrapped: quarterly and yearly recaps
       ['/admin/blog', 'blog', 'Blog'],
       owner && ['/admin/directory', 'grid', 'Directory'],
     ]),
