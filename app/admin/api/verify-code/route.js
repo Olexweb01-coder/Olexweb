@@ -14,6 +14,8 @@ export async function POST(request) {
   }
   const res = NextResponse.json({ ok: true })
   res.cookies.delete(PENDING_COOKIE)
-  res.cookies.set(SESSION_COOKIE, r.session, { httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: r.maxAge })
+  // Lax, not Strict: Android sends no Strict cookie when the installed admin app is opened from the home screen or a
+  // notification, so every reopen asked for the password again. Changes still need a same-site Origin (sameOrigin).
+  res.cookies.set(SESSION_COOKIE, r.session, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: r.maxAge })
   return res
 }
