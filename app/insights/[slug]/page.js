@@ -9,7 +9,7 @@ import JsonLd from '@/components/JsonLd'
 import V2Shell from '@/components/V2Shell'
 import { PREFERRED_BADGE } from '@/lib/site/badge'
 
-export const revalidate = 3600
+export const revalidate = 86400   // Install 78: once a day (publishing and edits refresh it at once)
 export const dynamicParams = true
 export async function generateStaticParams() { return (await getPosts()).map((a) => ({ slug: a.slug })) }
 const cap = (s, n) => (s.length <= n ? s : s.slice(0, s.lastIndexOf(' ', n - 1)) + '\u2026')

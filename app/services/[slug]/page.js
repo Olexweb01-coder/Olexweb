@@ -5,7 +5,7 @@ import JsonLd from '@/components/JsonLd'
 import { LANDINGS } from '@/lib/site/landings'
 import { getProjects } from '@/lib/site/data'
 import { pageMetadata, pageJsonLd, SITE } from '@/lib/seo'
-export const revalidate = 3600
+export const revalidate = 86400   // Install 78: once a day
 export const dynamicParams = false
 const KEYS = Object.keys(LANDINGS).filter((k) => LANDINGS[k].path.startsWith('/services/'))
 export function generateStaticParams() { return KEYS.map((slug) => ({ slug })) }

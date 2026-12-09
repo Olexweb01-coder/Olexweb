@@ -6,7 +6,7 @@ import shell from '@/v2/live/venture-shell'
 import { getApps, getApp } from '@/lib/site/data'
 import { renderAppMain } from '@/lib/site/render'
 import { pageMetadata, pageJsonLd, SITE } from '@/lib/seo'
-export const revalidate = 3600
+export const revalidate = 86400   // Install 78: once a day (publishing and edits refresh it at once)
 export const dynamicParams = true
 export async function generateStaticParams() { return (await getApps()).map((a) => ({ slug: a.slug })) }
 const cap = (s, n) => (s.length <= n ? s : s.slice(0, s.lastIndexOf(' ', n - 1)) + '…')
