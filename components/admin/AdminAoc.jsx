@@ -1,5 +1,5 @@
 'use client'
-// Course & links, in sections: Overview · People · Feedback · WhatsApp link · Course settings.
+// Course & links, in sections: Overview · People · Feedback · Sales · WhatsApp link · Course settings (with Private storage).
 // Plain words, big numbers; the same actions as before (save link, close/reopen, remove, save content, export).
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -22,6 +22,31 @@ export default function AdminAoc({ data }) {
       if (!r.ok) { setErr(j.error || 'Something went wrong.'); return false } toast(ok); router.refresh(); return true
     } catch { setErr('No connection. Try again.'); return false } finally { setBusy('') }
   }
+  const [sell, setSell] = useState({ on: data.sell.on, ngn: data.sell.ngn, label: data.sell.label }), [up, setUp] = useState(null), [findB, setFindB] = useState('')
+  async function post(body) {
+    const r = await fetch('/admin/api/aoc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
+    const j = await r.json().catch(() => ({})); if (r.status === 401) { window.location.assign('/admin/login'); throw new Error('Sign in again.') }
+    if (!r.ok) throw new Error(j.error || 'Something went wrong.'); return j
+  }
+  // a new file goes from this browser straight to private storage; the site only signs the link
+  async function upload(which, file) {
+    if (!file) return; setErr(''); setUp({ which, pct: 0 })
+    try {
+      const l = await post({ action: 'upload-link', which, name: file.name })
+      await new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('PUT', l.url); x.setRequestHeader('Content-Type', l.type)
+        x.upload.onprogress = (e) => { if (e.lengthComputable) setUp({ which, pct: Math.round((e.loaded / e.total) * 100) }) }
+        x.onload = () => (x.status < 300 ? ok() : no(new Error('Private storage refused the upload (' + x.status + '). Check the R2 settings and the bucket’s CORS rule.')))
+        x.onerror = () => no(new Error('The upload was blocked. Check the bucket’s CORS rule (olexweb.com, PUT).')); x.send(file) })
+      await post({ action: 'upload-done', which, key: l.key }); toast('Uploaded to private storage.'); router.refresh()
+    } catch (e) { setErr(e.message) } finally { setUp(null) }
+  }
+  async function moveAll(list) {
+    for (const r of list) { if (r.priv) continue; setBusy('move-' + r.which); setErr('')
+      try { await post({ action: 'move-private', which: r.which }) } catch (e) { setErr(`${r.title}: ${e.message}`); setBusy(''); router.refresh(); return } }
+    setBusy(''); toast('Every recording is in private storage.'); router.refresh()
+  }
+  const recs = [...(data.content.parts || []).map((p) => ({ which: p.key, title: p.title, file: p.file })), ...(data.content.full && data.content.full.file ? [{ which: 'full', title: data.content.full.title || 'Full course', file: data.content.full.file }] : [])].map((r) => ({ ...r, priv: String(r.file).startsWith('r2:') }))
+  const paid = data.buyers.filter((b) => b.status === 'paid'), money = paid.reduce((n, b) => n + b.amount, 0), naira = (n) => '₦' + Number(n || 0).toLocaleString('en-NG')
   const parts = data.content.parts || [], people = data.people
   const info = useMemo(() => people.map((p) => {
     const pr = p.progress || {}, fullDone = !!(pr.full && pr.full.finish)
@@ -47,7 +72,7 @@ export default function AdminAoc({ data }) {
   const setPart = (i, k, v) => setC({ ...c, parts: (c.parts || []).map((p, j) => (j === i ? { ...p, [k]: v } : p)) })
   const Row = ({ p }) => <div className="ca-row"><span className="ca-av" aria-hidden="true">{initials(p.name)}</span><div><b>{p.name}</b><p>{p.say}</p></div>
     <span className="ca-dots" aria-label={`${p.heard.filter(Boolean).length} of ${parts.length} parts listened`}>{p.heard.map((h, i) => <i key={i} className={h ? 'on' : ''} />)}</span></div>
-  const T = [['overview', 'Overview'], ['people', 'People', people.length], ['feedback', 'Feedback', fbs.length], ['link', 'WhatsApp link'], ['settings', 'Course settings']]
+  const T = [['overview', 'Overview'], ['people', 'People', people.length], ['feedback', 'Feedback', fbs.length], ['sales', 'Sales', paid.length], ['link', 'WhatsApp link'], ['settings', 'Course settings']]
 
   return (<>
     <div className="ca-hero"><div><h1 className="d" style={{ margin: 0 }}>{data.content.title || 'Anatomy of Creation'}</h1>
@@ -77,6 +102,27 @@ export default function AdminAoc({ data }) {
 
     {tab === 'feedback' ? <section className="ca-card" style={{ maxWidth: 860 }}>{fbs.length ? fbs.map((p) => <div key={p.id} className="ca-fb">“{p.feedback}”<span>{p.name} · {ago(p.feedback_at || p.created_at)}</span></div>) : <p style={dim}>No feedback yet. People can share what they learned at the bottom of the course page.</p>}</section> : null}
 
+    {tab === 'sales' ? <>
+      <section className="ca-card" style={{ maxWidth: 760, display: 'grid', gap: 12, marginBottom: 14 }}>
+        <h2>Sell the course</h2>
+        <p style={{ margin: 0, fontSize: 14.5, ...dim }}>{data.sell.on ? `On: visitors pay ${data.sell.label} (${naira(data.sell.ngn)}) on Paystack, then the recordings open. People who joined free keep their access.` : 'Off: the course is free, as before. Turn it on when every recording is in private storage (Course settings).'}</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>
+          <label className="ca-l">Price people see<input className="input" value={sell.label} onChange={(e) => setSell({ ...sell, label: e.target.value })} placeholder="$5" /></label>
+          <label className="ca-l">What Paystack charges (naira)<input className="input" type="number" min={100} value={sell.ngn} onChange={(e) => setSell({ ...sell, ngn: e.target.value })} /><small style={dim}>Paystack charges in naira. $5 is about ₦7,000.</small></label></div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-line" disabled={!!busy} onClick={() => call({ action: 'sell', on: data.sell.on, ngn: sell.ngn, label: sell.label }, 'Price saved.')}>{busy === 'sell' ? 'Saving…' : 'Save price'}</button>
+          <button className={data.sell.on ? 'btn btn-line' : 'btn btn-green'} disabled={!!busy} onClick={() => { if (data.sell.on ? window.confirm('Turn sales off? The course becomes free again for anyone who joins.') : window.confirm(`Start selling at ${sell.label} (${naira(sell.ngn)})? New visitors must pay to get the recordings.`)) call({ action: 'sell', on: !data.sell.on, ngn: sell.ngn, label: sell.label }, data.sell.on ? 'Sales off. The course is free.' : 'Sales on.') }}>{data.sell.on ? 'Turn sales off' : 'Turn sales on'}</button></div>
+        {!data.paystack ? <p className="err" style={{ margin: 0 }}>Paystack isn’t set up on this site, so sales can’t start.</p> : null}
+      </section>
+      <div className="ca-nums"><div><b>{paid.length}</b><span>paid</span></div><div><b>{naira(money)}</b><span>taken (before Paystack’s fee)</span></div><div><b>{data.buyers.length - paid.length}</b><span>started paying, didn’t finish</span></div></div>
+      <section className="ca-card" style={{ maxWidth: 860 }}>
+        <div className="ca-ph"><input className="input" type="search" placeholder="Search name, email or reference" value={findB} onChange={(e) => setFindB(e.target.value)} aria-label="Search buyers" /></div>
+        {data.buyers.filter((b) => !findB || [b.name, b.email, b.reference].some((v) => String(v).toLowerCase().includes(findB.toLowerCase()))).slice(0, 200).map((b) => <div key={b.id} className="ca-row" style={{ gridTemplateColumns: '38px minmax(0,1fr) auto' }}>
+          <span className="ca-av" aria-hidden="true">{initials(b.name)}</span><div><b>{b.name}</b><p>{b.email} · {b.reference} · {when(b.paid_at || b.created_at)}</p></div>
+          <span className={'ca-pill ' + (b.status === 'paid' ? '' : 'few')} style={{ marginTop: 0 }}>{b.status === 'paid' ? 'Paid ' + naira(b.amount) : 'Not paid'}</span></div>)}
+        {!data.buyers.length ? <p style={dim}>No one has bought it yet.</p> : <p className="ca-key">Check a name here before you let someone into a paid group. “Not paid” means they opened Paystack but didn’t finish.</p>}
+      </section></> : null}
+
     {tab === 'link' ? <section className="ca-card" style={{ maxWidth: 640, display: 'grid', gap: 12 }}>
       <div className="ca-url"><b>olexweb.com/me</b><span style={{ display: 'flex', gap: 8 }}><button className="btn btn-line" onClick={() => { navigator.clipboard.writeText('https://olexweb.com/me'); toast('Link copied.') }}>Copy</button><a className="btn btn-line" href="/me" target="_blank" rel="noopener">Test it</a></span></div>
       <p style={{ margin: 0, fontSize: 14, ...dim }}>{tapsToday} taps today · {week} this week · {(data.link && data.link.clicks) || 0} in total. Put this one link on every flyer and status; change the message whenever the campaign changes.</p>
@@ -86,6 +132,15 @@ export default function AdminAoc({ data }) {
         <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-green" disabled={!!busy} onClick={async () => { if (await call({ action: 'save-link', phone, message: msg }, 'WhatsApp link saved.')) setEditMsg(false) }}>{busy === 'save-link' ? 'Saving…' : 'Save'}</button><button className="btn btn-line" onClick={() => setEditMsg(false)}>Cancel</button></div></>}
     </section> : null}
 
+    {tab === 'settings' ? <section className="ca-card" style={{ maxWidth: 760, display: 'grid', gap: 10, marginBottom: 14 }}>
+      <h2>Private storage</h2>
+      {!data.r2 ? <p style={{ margin: 0, fontSize: 14.5, ...dim }}>Not connected yet. Add the 4 R2 settings in Vercel and redeploy; then you can move the recordings here and upload new ones.</p> : <>
+        <p style={{ margin: 0, fontSize: 14.5, ...dim }}>Files here can only be played or downloaded by people with access, through links that stop working after a few hours. “Public” files can be downloaded by anyone with the address.</p>
+        {recs.map((r) => <div key={r.which} className="ca-up"><div><b>{r.title}</b><p>{r.priv ? '🔒 Private' : '⚠ Public: anyone with the address can download it'}{up && up.which === r.which ? ` · uploading ${up.pct}%` : ''}</p></div>
+          <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{!r.priv ? <button className="btn btn-green" disabled={!!busy || !!up} onClick={() => moveAll([r])}>{busy === 'move-' + r.which ? 'Moving…' : 'Move to private'}</button> : null}
+            <label className={'btn btn-line' + (busy || up ? ' dis' : '')}>Upload new file<input type="file" accept="audio/*,.m4a,.mp3,.wav,.pdf,.mp4,.zip" hidden disabled={!!busy || !!up} onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; upload(r.which, f) }} /></label></span></div>)}
+        {recs.some((r) => !r.priv) ? <div><button className="btn btn-green" disabled={!!busy || !!up} onClick={() => moveAll(recs)}>{busy.startsWith('move-') ? 'Moving… keep this page open' : 'Move all to private'}</button></div> : <p style={{ margin: 0, fontSize: 14.5, color: 'var(--green)' }}>✓ Every recording is private.</p>}</>}
+    </section> : null}
     {tab === 'settings' ? <section className="ca-card" style={{ maxWidth: 760, display: 'grid', gap: 12 }}>
       <label className="ca-l">Slots shown on the page<input className="input" type="number" min={1} value={c.goal} onChange={(e) => setC({ ...c, goal: e.target.value })} style={{ maxWidth: 160 }} /><small style={dim}>“Few spaces left” shows from {Math.max(1, Math.round((Number(c.goal) || 100) * 0.6))} joins; “Bonus spots opened” after {Number(c.goal) || 100}. It never closes by itself.</small></label>
       <label className="ca-l">Course title<input className="input" value={c.title || ''} onChange={(e) => setC({ ...c, title: e.target.value })} /></label>
@@ -112,7 +167,7 @@ export default function AdminAoc({ data }) {
 .ca-more{margin-top:10px;padding:0;border:0;background:none;color:var(--green);font:700 14px inherit;cursor:pointer}
 .ca-url{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:rgba(242,239,233,.05);font-size:17px}
 .ca-msg{padding:12px 14px;border-radius:14px;border:1px solid var(--line);font-size:14.5px;color:var(--dim)}.ca-msg .ca-more{margin:0 0 0 6px}
-.ca-l{display:grid;gap:6px;font-size:14px}.ca-part{display:grid;gap:8px;padding:12px;border-radius:14px;border:1px solid var(--line)}@media(min-width:760px){.ca-part{grid-template-columns:1fr 1fr}.ca-part textarea{grid-column:1/-1}}
+.ca-l{display:grid;gap:6px;font-size:14px}.ca-up{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}.ca-up p{margin:2px 0 0;font-size:13px;color:var(--dim)}.ca-up label.btn{cursor:pointer}.ca-up label.dis{opacity:.5;pointer-events:none}.ca-part{display:grid;gap:8px;padding:12px;border-radius:14px;border:1px solid var(--line)}@media(min-width:760px){.ca-part{grid-template-columns:1fr 1fr}.ca-part textarea{grid-column:1/-1}}
 ` }} />
   </>)
 }

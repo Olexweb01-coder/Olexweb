@@ -67,10 +67,19 @@ export default function AocCourse({ data }) {
   const [name, setName] = useState(''), [tick, setTick] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [fb, setFb] = useState(''), [sent, setSent] = useState(false), [fbErr, setFbErr] = useState(''), [partsOpen, setPartsOpen] = useState(false)
   const total = c.full && c.full.wave ? mins(c.full.wave.seconds) : 37
+  const sell = data.sell, price = sell ? sell.label : '', naira = sell ? '₦' + Number(sell.ngn).toLocaleString('en-NG') : ''
   const stage = data.stage || 'open', slot = (SLOTS[stage] || SLOTS.open)(data.goal), closed = stage === 'closed'
+  const urgent = !sell && stage !== 'open'                                        // slot messages are for the free course only
+  const [email, setEmail] = useState(''), [old, setOld] = useState(false), [ref, setRef] = useState(''), [L, setL] = useState(null), [lErr, setLErr] = useState('')
 
   useEffect(() => {
     try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.token) setMe(s) } catch {}
+    try {                                                                          // back from Paystack: keep the key on this phone, take it out of the address
+      const u = new URL(window.location.href), k = u.searchParams.get('k'), bad = u.searchParams.get('paid') === '0'
+      if (k) { const s = { token: k.slice(0, 64), name: '' }; try { localStorage.setItem(KEY, JSON.stringify(s)) } catch {} setMe(s) }
+      if (bad) setErr('The payment didn’t go through, so nothing was charged for the course. Try again, or message Olaitan if money left your account.')
+      if (k || bad) { u.searchParams.delete('k'); u.searchParams.delete('paid'); window.history.replaceState(null, '', u.pathname + u.search + u.hash) }
+    } catch {}
     setReady(true)
     const el = root.current, items = [...el.querySelectorAll('.rv')]
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return
@@ -88,27 +97,47 @@ export default function AocCourse({ data }) {
       requestAnimationFrame(() => requestAnimationFrame(() => { const a = document.querySelector('#access .acard'); if (a && a.getBoundingClientRect().top < 0) a.scrollIntoView({ behavior: 'smooth', block: 'start' }) })) }   // scroll only if the card's top is off screen
     catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
+  // the recordings' links (signed, they work for a few hours); asked for once the person has access
+  async function loadLinks(token) {
+    setLErr('')
+    try { const j = await api({ action: 'links', token }); setL(j.links)
+      if (j.name) setMe((m) => { const s = { token, name: j.name }; if (m && m.name === j.name) return m; try { localStorage.setItem(KEY, JSON.stringify(s)) } catch {} return s }) }
+    catch (x) { setLErr(x.message) }
+  }
+  useEffect(() => { if (me && me.token) loadLinks(me.token) }, [me && me.token])   // eslint-disable-line react-hooks/exhaustive-deps
+  async function pay(e) {
+    e.preventDefault(); setErr(''); setBusy(true)
+    try { const j = await api({ action: 'buy', name, email }); window.location.assign(j.url) } catch (x) { setErr(x.message); setBusy(false) }
+  }
+  async function reopen(e) {
+    e.preventDefault(); setErr(''); setBusy(true)
+    try { const j = await api({ action: 'restore', email, reference: ref }); const s = { token: j.token, name: j.name }; try { localStorage.setItem(KEY, JSON.stringify(s)) } catch {} setMe(s) }
+    catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  const forget = () => { try { localStorage.removeItem(KEY) } catch {} setMe(null); setL(null); setLErr('') }
   const track = (part, event) => { if (me) api({ action: 'track', token: me.token, part, event }).catch(() => {}) }
   async function send(e) { e.preventDefault(); setFbErr(''); try { await api({ action: 'feedback', token: me.token, text: fb }); setSent(true) } catch (x) { setFbErr(x.message) } }
-  const first = me ? me.name.split(' ')[0] : ''
+  const first = me && me.name ? me.name.split(' ')[0] : ''
 
   const accessCard = !ready ? <div className="card acard" aria-busy="true"><span className="eyebrow"><i />Your slot</span><h3>Get the audio now</h3><div className="skel" /></div>
     : me ? (<div className="card acard" aria-label="Your course">
       <span className="eyebrow"><i />Your course</span>
-      <h3>Welcome, <em>{first}.</em></h3>
-      {c.full ? <>
-        <a className="btn g wide" href={c.full.file} download={fileName('Anatomy of Creation - ' + c.full.title, c.full.file)} onClick={() => track('full', 'download')}>⬇ Download the full course</a>
+      <h3>Welcome{first ? <>, <em>{first}.</em></> : '.'}</h3>
+      {lErr ? <><p role="alert" className="err">{lErr}</p><button type="button" className="btn wide" onClick={() => loadLinks(me.token)}>Try again</button>
+        <button type="button" className="mini" style={{ marginTop: 12 }} onClick={forget}>{sell ? 'Use a different purchase' : 'Start again'}</button></> : !L ? <div className="skel" aria-busy="true" /> : <>
+      {c.full && L.full ? <>
+        <a className="btn g wide" href={L.full.download} download={fileName('Anatomy of Creation - ' + c.full.title, L.full.play.split('?')[0])} onClick={() => track('full', 'download')}>⬇ Download the full course</a>
         <p className="small">{c.full.note}</p>
-        <Player src={c.full.file} title="Anatomy of Creation · Full course" wave={c.full.wave} onEvent={(ev) => track('full', ev)} />
+        <Player src={L.full.play} title="Anatomy of Creation · Full course" wave={c.full.wave} onEvent={(ev) => track('full', ev)} />
       </> : null}
       <details className="more" onToggle={(e) => setPartsOpen(e.currentTarget.open)}><summary>Or part by part</summary>
-        {partsOpen && c.parts.map((p) => <div key={p.key} className="part">
+        {partsOpen && c.parts.filter((p) => L[p.key]).map((p) => <div key={p.key} className="part">
           <b className="ptitle">{p.title}{p.wave ? <span> · {mins(p.wave.seconds)} min</span> : null}</b>
           {p.covers ? <div className="covers">{p.covers.split('\n').map((l) => <span key={l}>{l.replace(/^\d+\s·\s/, '')}</span>)}</div> : null}
-          <Player src={p.file} title={'Anatomy of Creation · ' + p.title} wave={p.wave} onEvent={(ev) => track(p.key, ev)} />
-          <a className="mini" href={p.file} download={fileName('Anatomy of Creation - ' + p.title, p.file)} onClick={() => track(p.key, 'download')}>⬇ Download {p.title}</a>
+          <Player src={L[p.key].play} title={'Anatomy of Creation · ' + p.title} wave={p.wave} onEvent={(ev) => track(p.key, ev)} />
+          <a className="mini" href={L[p.key].download} download={fileName('Anatomy of Creation - ' + p.title, L[p.key].play.split('?')[0])} onClick={() => track(p.key, 'download')}>⬇ Download {p.title}</a>
         </div>)}
-      </details>
+      </details></>}
       <details className="more"><summary>Keep it on your phone</summary><p className="small left">The download goes to your phone’s <b>Downloads</b> and plays offline in any music or files app. To come back here in one tap: in Chrome, open the ⋮ menu and choose <b>Add to Home screen</b>; on iPhone, tap Share, then <b>Add to Home Screen</b>.</p></details>
       <form className="fb" onSubmit={send} aria-label="What I learned">
         <b>After listening: what did you learn?</b>
@@ -121,12 +150,27 @@ export default function AocCourse({ data }) {
       <span className="eyebrow"><i />Sign-ups</span><h3>Sign-ups are closed for now.</h3>
       <p className="small left">Message Olaitan to hear first about the next free resource.</p>
       <a className="btn g wide" href="/me">Message Olaitan on WhatsApp</a>
-    </div>) : (<form className="card acard" onSubmit={enter} aria-label="Get free access">
+    </div>) : sell ? (old ? <form className="card acard" onSubmit={reopen} aria-label="Open the course you bought">
+      <span className="eyebrow"><i />Already paid</span><h3>Open your course</h3>
+      <label className="f">The email you paid with<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={120} autoComplete="email" placeholder="you@example.com" /></label>
+      <label className="f">The reference on your Paystack receipt<input type="text" value={ref} onChange={(e) => setRef(e.target.value)} required maxLength={40} autoCapitalize="none" spellCheck={false} placeholder="aoc_…" /></label>
+      {err ? <p role="alert" className="err">{err}</p> : null}
+      <button type="submit" className="btn g wide" disabled={busy}>{busy ? 'Opening…' : 'Open my course'}</button>
+      <button type="button" className="mini" style={{ marginTop: 14 }} onClick={() => { setOld(false); setErr('') }}>← Back to buying</button>
+    </form> : <form className="card acard" onSubmit={pay} aria-label="Buy the course">
+      <span className="eyebrow"><i />Get the course</span><h3>Get the audio now</h3>
+      <label className="f">Your name<input type="text" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={60} autoComplete="name" placeholder="e.g. Ada Okafor" /></label>
+      <label className="f">Your email (for your Paystack receipt)<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={120} autoComplete="email" placeholder="you@example.com" /></label>
+      {err ? <p role="alert" className="err">{err}</p> : null}
+      <button type="submit" className="btn g wide" disabled={busy}>{busy ? 'Opening Paystack…' : `Pay ${price} (${naira})`}</button>
+      <p className="small">Secure payment by Paystack, charged in naira. Card, bank transfer or USSD. Pay once, keep it forever.</p>
+      <button type="button" className="mini" style={{ marginTop: 12 }} onClick={() => { setOld(true); setErr('') }}>Already paid? Open your course</button>
+    </form>) : (<form className="card acard" onSubmit={enter} aria-label="Get free access">
       <span className="eyebrow"><i />Your slot</span><h3>Get the audio now</h3>
       <label className="f">Your name<input type="text" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={60} autoComplete="name" placeholder="e.g. Ada Okafor" /></label>
       <label className="tick"><input type="checkbox" checked={tick} onChange={(e) => setTick(e.target.checked)} required /><span className="b" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5" /></svg></span>After listening, I’ll share what I learned.</label>
       {err ? <p role="alert" className="err">{err}</p> : null}
-      {stage !== 'open' ? <p className={'urgent ' + stage}>{slot.strong} {slot.rest}</p> : null}
+      {urgent ? <p className={'urgent ' + stage}>{slot.strong} {slot.rest}</p> : null}
       <button type="submit" className="btn g wide" disabled={busy}>{busy ? 'Opening…' : 'Get access'}</button>
     </form>)
 
@@ -143,18 +187,18 @@ export default function AocCourse({ data }) {
         <h1 className="sr">{c.title}: {c.tagline} {c.taglineBold}</h1>
         <div className="herogrid">
           <picture className="card-img">
-            <source media="(min-width: 700px)" srcSet="/aoc/card-1600.webp" />
-            <img src="/aoc/card-900.webp" width="1600" height="840" alt="Anatomy of Creation, a free audio in 4 short parts by Olaitan Adebayo, creative ideator. 100% free, full access, no payment." fetchPriority="high" />
+            <source media="(min-width: 700px)" srcSet={sell ? '/aoc/card-paid-1600.webp' : '/aoc/card-1600.webp'} />
+            <img src={sell ? '/aoc/card-paid-900.webp' : '/aoc/card-900.webp'} width="1600" height="840" alt={sell ? `Anatomy of Creation, an audio course in 4 parts by Olaitan Adebayo, creative ideator. Only ${price}, full access, keep it forever.` : 'Anatomy of Creation, a free audio in 4 short parts by Olaitan Adebayo, creative ideator. 100% free, full access, no payment.'} fetchPriority="high" />
           </picture>
           <div className="hero-text">
             <p className="lead">{c.tagline} <b>{c.taglineBold}</b></p>
-            <p className="sub2"><b>{c.title}</b> is a free audio in {c.parts.length} short parts that answers that question, and shows you how to step into creation yourself.</p>
-            <div className="proof"><span>🎧 100% free · no payment</span><span>⏱ {total} minutes</span><span>📱 Listen on your phone</span></div>
+            <p className="sub2"><b>{c.title}</b> is {sell ? 'an audio course' : 'a free audio'} in {c.parts.length} short parts that answers that question, and shows you how to step into creation yourself.</p>
+            <div className="proof"><span>{sell ? `🎧 ${price} · yours to keep` : '🎧 100% free · no payment'}</span><span>⏱ {total} minutes</span><span>📱 Listen on your phone</span></div>
           </div>
           <div className="cta-box">
-            <p className="ctah">{me ? 'Your course is ready.' : closed ? 'Sign-ups are paused.' : 'Free access, today.'}</p>
-            <a className="btn g wide0" href="#access">{me ? 'Go to your course' : closed ? 'Hear about the next one' : 'Get free access'}</a>
-            <p className={'slots ' + stage}><b>{slot.strong}</b> {slot.rest}</p>
+            <p className="ctah">{me ? 'Your course is ready.' : closed ? 'Sign-ups are paused.' : sell ? `Full access, ${price}.` : 'Free access, today.'}</p>
+            <a className="btn g wide0" href="#access">{me ? 'Go to your course' : closed ? 'Hear about the next one' : sell ? 'Get the course' : 'Get free access'}</a>
+            {sell && !closed ? <p className="slots">Pay once ({naira}). Keep it forever.</p> : <p className={'slots ' + stage}><b>{slot.strong}</b> {slot.rest}</p>}
             <a className="ghost" href="#get">What you’ll get ↓</a>
           </div>
         </div>
@@ -184,8 +228,8 @@ export default function AocCourse({ data }) {
       </div></section>
 
       <section className="s access" id="access"><div className="wrap">
-        <div><span className="eyebrow"><i />Get access</span><h2 className="disp">Free. On your phone.</h2>
-          <div className="facts"><div><span className="e">🎧</span>100% free. No payment. Listen on your phone.</div><div className={'stage ' + stage}><span className="e">⏳</span><span><b>{slot.strong}</b> {slot.rest}</span></div><div><span className="e">⬇</span>Download once, listen offline.</div></div></div>
+        <div><span className="eyebrow"><i />Get access</span><h2 className="disp">{sell ? `${price}. On your phone.` : 'Free. On your phone.'}</h2>
+          <div className="facts"><div><span className="e">🎧</span>{sell ? `${price} once (${naira}). Listen on your phone.` : '100% free. No payment. Listen on your phone.'}</div>{sell ? null : <div className={'stage ' + stage}><span className="e">⏳</span><span><b>{slot.strong}</b> {slot.rest}</span></div>}<div><span className="e">⬇</span>Download once, listen offline.</div></div></div>
         {accessCard}
       </div></section>
 
@@ -195,11 +239,11 @@ export default function AocCourse({ data }) {
           <p>A creative ideator, builder and web developer. I read widely, think slowly and ship quickly. I made this audio for anyone who’s tired of only watching, and ready to make something real.</p></div>
       </div></section>
 
-      <section className="final"><div className="wrap rv"><p className="disp">Stop only watching. <em>Start creating.</em></p>{!me && !closed && stage !== 'open' ? <p className="fstage">{slot.strong} {slot.rest}</p> : null}<a className="btn g" href="#access">{me ? 'Go to your course' : closed ? 'Hear about the next one' : 'Get free access'}</a></div></section>
+      <section className="final"><div className="wrap rv"><p className="disp">Stop only watching. <em>Start creating.</em></p>{!me && !closed && urgent ? <p className="fstage">{slot.strong} {slot.rest}</p> : null}<a className="btn g" href="#access">{me ? 'Go to your course' : closed ? 'Hear about the next one' : sell ? `Get the course, ${price}` : 'Get free access'}</a></div></section>
     </main>
 
     <footer className="foot"><div className="wrap">
-      <div><a className="brand" href="#top"><Mark />Anatomy of Creation</a><p>A free audio in {c.parts.length} short parts by Olaitan Adebayo.</p></div>
+      <div><a className="brand" href="#top"><Mark />Anatomy of Creation</a><p>{sell ? 'An audio course' : 'A free audio'} in {c.parts.length} short parts by Olaitan Adebayo.</p></div>
       <div className="lk"><a href="#access">Get access</a><a href="#get">What you’ll get</a><a href="#about">About Olaitan</a></div>
       <div className="lk"><a href="/">Visit olexweb.com ↗</a><a href="/privacy">Privacy</a></div>
       <small>© {new Date().getFullYear()} Olaitan Adebayo</small>
@@ -259,7 +303,7 @@ html{scroll-behavior:smooth}html,body{background:#F1F3EE!important;color-scheme:
 .aoc .acard h3{font-family:var(--font-hubot),system-ui;font-stretch:78%;font-weight:900;font-size:clamp(34px,5vw,46px);margin:8px 0 0;line-height:1}.aoc .acard h3 em{font-style:normal;color:var(--green)}
 .aoc .skel{height:200px;margin-top:20px;border-radius:16px;background:#F3F5F0}
 .aoc label.f{display:grid;gap:8px;margin-top:20px;font-weight:700}
-.aoc input[type=text],.aoc textarea{width:100%;padding:16px;border-radius:16px;border:1px solid var(--line);background:#F8F9F6;font:inherit;font-size:16px;color:var(--ink)}.aoc input[type=text]:focus,.aoc textarea:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 4px rgba(108,191,60,.2)}
+.aoc input[type=text],.aoc input[type=email],.aoc textarea{width:100%;padding:16px;border-radius:16px;border:1px solid var(--line);background:#F8F9F6;font:inherit;font-size:16px;color:var(--ink)}.aoc input[type=text]:focus,.aoc input[type=email]:focus,.aoc textarea:focus{outline:0;border-color:var(--green);box-shadow:0 0 0 4px rgba(108,191,60,.2)}
 .aoc .tick{position:relative;display:flex;gap:12px;align-items:flex-start;margin-top:16px;font-size:16px;line-height:1.45;cursor:pointer}
 .aoc .tick input{position:absolute;left:0;top:0;width:24px;height:24px;margin:0;opacity:0}.aoc .tick .b{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid rgba(18,21,16,.3);margin-top:1px;display:grid;place-items:center;background:#fff;transition:background .2s,border-color .2s}
 .aoc .tick .b svg{width:16px;height:16px}.aoc .tick .b path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:24;stroke-dashoffset:24;transition:stroke-dashoffset .3s}
@@ -273,6 +317,7 @@ html{scroll-behavior:smooth}html,body{background:#F1F3EE!important;color-scheme:
 .aoc .part{display:grid;gap:8px;padding-top:16px;margin-top:14px;border-top:1px solid var(--line)}.aoc .part:first-of-type{border-top:0;margin-top:4px}
 .aoc .ptitle{font-size:18px}.aoc .ptitle span{font-weight:600;color:var(--dim);font-size:15px}.aoc .covers{display:grid;gap:2px;font-size:15px;color:var(--dim)}
 .aoc .mini{justify-self:start;margin-top:4px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;font-weight:800;font-size:14px;text-decoration:none}
+.aoc button.mini{cursor:pointer;font-family:inherit;color:var(--ink)}
 .aoc .fb{display:grid;gap:10px;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.aoc .fb .btn{justify-self:start;padding:12px 22px;font-size:15px}
 /* about, final, footer */
 .aoc .about .wrap{display:grid;gap:26px;align-items:center}@media(min-width:900px){.aoc .about .wrap{grid-template-columns:auto 1fr}}

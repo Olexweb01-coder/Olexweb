@@ -16,7 +16,7 @@ export function middleware(request) {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com",   // YouTube thumbnails and the channel picture
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https://*.r2.cloudflarestorage.com",   // Course settings: uploads go straight to private storage (signed links only)
     "worker-src 'self'",                                   // the notification helper (/admin/sw.js), from this site only
     "frame-ancestors 'none'",
     "form-action 'self'",

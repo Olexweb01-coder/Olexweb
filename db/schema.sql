@@ -421,6 +421,13 @@ alter table aoc_settings add column if not exists close_when_full boolean not nu
 alter table aoc_settings add column if not exists accepting boolean not null default true;
 alter table aoc_settings add column if not exists flyer_version int not null default 0;
 update aoc_settings set goal = 100, close_when_full = false, accepting = true, content = '{}', flyer_version = 3 where id = 1 and flyer_version < 3;   -- once only
+-- selling the course (Paystack, naira; off until switched on in Admin → Course → Sales). Also added by the site itself (lib/site/aoc.js ensure()).
+alter table aoc_settings add column if not exists sell boolean not null default false;
+alter table aoc_settings add column if not exists price_ngn int not null default 7000;
+alter table aoc_settings add column if not exists price_label text not null default '$5';
+create table if not exists aoc_buyers (id serial primary key, reference text not null unique, token text not null unique, name text not null, email text not null,
+  amount int not null, status text not null default 'pending', ip_hash text, created_at timestamptz not null default now(), paid_at timestamptz);
+create index if not exists aoc_buyers_email on aoc_buyers (lower(email));
 
 -- ---------- the posting queue: one video a day (safe to run again) ----------
 alter table yt_scripts add column if not exists queue_pos int;      -- null = not queued; lower goes first
