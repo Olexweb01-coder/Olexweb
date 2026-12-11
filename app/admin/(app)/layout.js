@@ -42,6 +42,7 @@ export default async function AppLayout({ children }) {
     ]),
     G('site', 'Website & work', 'work', [
       owner && ['/admin/pages', 'link', 'Pages & links'],
+      owner && ['/admin/aoc', 'mic', 'Course & links'],                           // Anatomy of Creation: sales, private storage, the /me WhatsApp link
       ['/admin/projects', 'work', 'Projects'],
       owner && ['/admin/projects#apps', 'grid', 'Apps and products'],              // olexweb.com/apps: add one from its link
       owner && ['/admin/downloads', 'download', 'Downloads', c.downloads],
