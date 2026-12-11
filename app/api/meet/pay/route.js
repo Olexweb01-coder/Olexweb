@@ -24,6 +24,7 @@ export async function POST(request) {
   let ev = {}; try { ev = JSON.parse(raw) } catch {}
   if (ev.event === 'charge.success' && ev.data && ev.data.reference) {
     if (String(ev.data.reference).startsWith('aoc_')) await (await import('@/lib/site/aoc')).confirmBuy(ev.data.reference).catch(() => {})   // the audio course (olexweb.com/aoc)
+    else if (String(ev.data.reference).startsWith('shp_')) await (await import('@/lib/site/shop')).confirmOrder(ev.data.reference).catch(() => {})   // Courses & resources (olexweb.com/courses)
     else await confirmPayment(ev.data.reference).catch(() => {})
   }
   if (ev.event === 'refund.processed' && ev.data && ev.data.transaction_reference) {   // Install 58f: a refunded Pro payment cancels its unpaid commission

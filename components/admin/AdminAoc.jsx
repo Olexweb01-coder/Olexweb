@@ -75,6 +75,7 @@ export default function AdminAoc({ data }) {
   const T = [['overview', 'Overview'], ['people', 'People', people.length], ['feedback', 'Feedback', fbs.length], ['sales', 'Sales', paid.length], ['link', 'WhatsApp link'], ['settings', 'Course settings']]
 
   return (<>
+    <a href="/admin/shop" className="ca-more" style={{ display: 'inline-block', margin: '0 0 6px' }}>← All courses & links</a>
     <div className="ca-hero"><div><h1 className="d" style={{ margin: 0 }}>{data.content.title || 'Anatomy of Creation'}</h1>
       <span className={'ca-pill ' + stage}><i />{stage === 'closed' ? 'Closed' : 'Open'} · visitors see {sees}</span></div>
       <div className="ca-hb"><a className="btn btn-line" href="/aoc" target="_blank" rel="noopener">View the page ↗</a>

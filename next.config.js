@@ -6,7 +6,7 @@ const MEET_ORIGIN = String(process.env.MEET_ORIGIN || '').trim().replace(/\/$/, 
 const MEET_ORIGIN_HOST = (() => { try { return MEET_ORIGIN ? new URL(MEET_ORIGIN).host : '' } catch { return '' } })()
 const CODE = '[a-hj-km-np-z]{3}-[a-hj-km-np-z]{4}-[a-hj-km-np-z]{3}'
 // Install D: personal rooms (meet.olexweb.com/<profile name>), never the main site's own top-level pages
-const ROOM = '(?!(?:about|aoc|cookies|doc|guides|insights|me|media|olex-ai|olex-runner|portfolio|preview|privacy|review|services|start|stories|terms|tools|updates|ventures|work-with-me|alerts|studio|blog|admin|api|meet|book|mentors|features|for|earn|pricing|help|leaders|community|feed\\.xml|robots\\.txt|sitemap\\.xml)$)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]'
+const ROOM = '(?!(?:about|aoc|cookies|courses|doc|guides|insights|me|media|olex-ai|olex-runner|portfolio|preview|privacy|review|services|start|stories|terms|tools|updates|ventures|work-with-me|alerts|studio|blog|admin|api|meet|book|mentors|features|for|earn|pricing|help|leaders|community|feed\\.xml|robots\\.txt|sitemap\\.xml)$)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]'
 const MEET_KEEP = ['meet(?:/|$)', 'api/', '_next/', 'sw\\.js$', 'manifest\\.webmanifest$', 'favicon\\.ico$', 'robots\\.txt$', 'sitemap\\.xml$', 'apple-touch-icon\\.png$', 'book$', 'mentors$', 'features$', 'for$', 'earn$', 'pricing$', 'help$', 'about$', 'leaders$', 'community$', 'v/', 'l/', CODE + '$', ROOM + '$'].join('|')
 const nextConfig = {
   reactStrictMode: true,

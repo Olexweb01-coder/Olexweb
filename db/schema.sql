@@ -800,3 +800,15 @@ insert into apps (slug, name, line, kind, summary, text, url, image, sort, statu
 create table if not exists recaps (key text primary key, data jsonb not null default '{}', status text not null default 'draft' check (status in ('draft', 'live')),
   headline text not null default '', built_at timestamptz, updated_at timestamptz not null default now());
 create table if not exists recap_moments (id serial primary key, day date not null, text text not null, created_at timestamptz not null default now());
+
+-- ---------- Courses & resources (olexweb.com/courses): items, discount codes, orders (safe to run again; also added by lib/site/shop.js ensure()) ----------
+create table if not exists shop_items (id serial primary key, slug text not null unique, kind text not null default 'audio', title text not null, tagline text not null default '',
+  price_ngn int not null default 0, price_label text not null default '', status text not null default 'draft', cover text, page jsonb not null default '{}', files jsonb not null default '[]',
+  link text, whatsapp text, notes text not null default '', sort int not null default 0, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table if not exists shop_coupons (id serial primary key, code text not null unique, item_id int references shop_items(id) on delete cascade, percent int not null,
+  max_uses int, used int not null default 0, expires_at timestamptz, active boolean not null default true, created_at timestamptz not null default now());
+create table if not exists shop_orders (id serial primary key, reference text not null unique, item_id int not null references shop_items(id) on delete cascade, token text not null unique,
+  name text not null, email text not null, amount int not null, coupon text, status text not null default 'pending', ip_hash text, created_at timestamptz not null default now(), paid_at timestamptz);
+create index if not exists shop_orders_item on shop_orders (item_id, status);
+alter table shop_items add column if not exists views int not null default 0;
+create table if not exists shop_daily (item_id int not null references shop_items(id) on delete cascade, day date not null, views int not null default 0, primary key (item_id, day));
