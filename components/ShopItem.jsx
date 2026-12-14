@@ -59,7 +59,7 @@ export default function ShopItem({ item }) {
       {got.link ? (ytId(got.link) ? <div className="yt"><iframe src={`https://www.youtube-nocookie.com/embed/${ytId(got.link)}`} title={item.title} allow="accelerometer; encrypted-media; picture-in-picture; fullscreen" allowFullScreen loading="lazy" /></div>
         : <a className="btn wide" href={got.link} target="_blank" rel="noopener">Open it ↗</a>) : null}
       {got.whatsapp ? <a className="btn g wide" href={got.whatsapp} target="_blank" rel="noopener">Join the WhatsApp group</a> : null}
-      <p className="small">To open this on another phone: tap “Already have it?” and use your email and this reference: <b>{got.reference}</b></p>
+      <p className="small">To open this on another phone: tap “Already have it?” and use your email and this reference: <b>{got.reference}</b>. Or sign in to <a href="/library">My library</a> with Google (same email) to see everything you got.</p>
     </div>) : !ready || token ? <div className="card" aria-busy="true"><div className="skel" /></div>
     : old ? (<form className="card" onSubmit={reopen} aria-label="Open what you got">
       <span className="eyebrow"><i />Already have it</span><h3>Open it here</h3>
@@ -67,6 +67,7 @@ export default function ShopItem({ item }) {
       <label className="f">Your reference (on your Paystack receipt, starts with shp_)<input type="text" value={ref} onChange={(e) => setRef(e.target.value)} required maxLength={40} autoCapitalize="none" spellCheck={false} placeholder="shp_…" /></label>
       {err ? <p role="alert" className="err">{err}</p> : null}
       <button type="submit" className="btn g wide" disabled={busy}>{busy ? 'Opening…' : 'Open it'}</button>
+      <a className="mini" href="/library">Or sign in with Google to see My library</a>
       <button type="button" className="mini" onClick={() => { setOld(false); setErr('') }}>← Back</button>
     </form>) : (<form className="card" onSubmit={buy} aria-label={free ? 'Get it free' : 'Buy it'}>
       <span className="eyebrow"><i />{free ? 'Free' : item.price}</span><h3>{free ? 'Get it now' : 'Get it now'}</h3>

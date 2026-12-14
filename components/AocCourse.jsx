@@ -156,6 +156,7 @@ export default function AocCourse({ data }) {
       <label className="f">The reference on your Paystack receipt<input type="text" value={ref} onChange={(e) => setRef(e.target.value)} required maxLength={40} autoCapitalize="none" spellCheck={false} placeholder="aoc_…" /></label>
       {err ? <p role="alert" className="err">{err}</p> : null}
       <button type="submit" className="btn g wide" disabled={busy}>{busy ? 'Opening…' : 'Open my course'}</button>
+      <a className="mini" style={{ marginTop: 14, display: 'inline-block' }} href="/library">Or sign in with Google to see My library</a>
       <button type="button" className="mini" style={{ marginTop: 14 }} onClick={() => { setOld(false); setErr('') }}>← Back to buying</button>
     </form> : <form className="card acard" onSubmit={pay} aria-label="Buy the course">
       <span className="eyebrow"><i />Get the course</span><h3>Get the audio now</h3>

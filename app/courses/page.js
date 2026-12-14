@@ -11,7 +11,7 @@ export default async function Page() {
   const items = await listLive()
   return (<div className="shop">
     <style dangerouslySetInnerHTML={{ __html: SHOP_CSS }} />
-    <header className="nav"><div className="wrap"><a className="brand" href="/">Olexweb</a><a className="lnk" href="/about">About Olaitan</a></div></header>
+    <header className="nav"><div className="wrap"><a className="brand" href="/">Olexweb</a><a className="lnk" href="/about">About Olaitan</a><a className="btn" href="/library">My library</a></div></header>
     <main><section className="hero"><div className="wrap">
       <span className="eyebrow"><i />Learn from what I build</span>
       <h1 className="disp">Courses & resources</h1>
