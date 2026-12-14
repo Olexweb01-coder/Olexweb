@@ -55,7 +55,8 @@ export default function Shell({ name, owner, nav, chats = [], style = 'glass', m
   // Install 39: the sidebar in groups; the group you're in opens by itself, and the others remember how you left them
   const groupOf = (g) => g.items.some(([href, , , , also, not]) => here(href, also, not))
   const [opened, setOpened] = useState(() => Object.fromEntries(nav.filter((x) => x && x.group).map((g) => [g.group, groupOf(g)])))
-  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('olex_groups') || '{}'); setOpened((o) => { const n = { ...o }; for (const g of nav) if (g && g.group) n[g.group] = groupOf(g) || !!saved[g.group]; return n }) } catch {} }, [path]) // eslint-disable-line react-hooks/exhaustive-deps
+  // One group open at a time: the group of the page you're on opens and the rest close (pages outside any group keep how you left them)
+  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem('olex_groups') || '{}'), mine = nav.some((g) => g && g.group && groupOf(g)); setOpened((o) => { const n = { ...o }; for (const g of nav) if (g && g.group) n[g.group] = mine ? groupOf(g) : !!saved[g.group]; return n }) } catch {} }, [path]) // eslint-disable-line react-hooks/exhaustive-deps
   // The chats list folds away and shows 8 at a time, so Settings isn't pushed far down (remembered on this device)
   const [chatsOpen, setChatsOpen] = useState(true), [chatMax, setChatMax] = useState(8)
   useEffect(() => { try { if (localStorage.getItem('olex_chats') === 'closed') setChatsOpen(false) } catch {} }, [])
@@ -66,7 +67,7 @@ export default function Shell({ name, owner, nav, chats = [], style = 'glass', m
     setOpened((o) => { const n = { ...o }; for (const g of groups) n[g.group] = v; try { localStorage.setItem('olex_groups', JSON.stringify(n)) } catch {} return n })
     if (owner) flipChats(v)
   }
-  function flipGroup(id) { setOpened((o) => { const n = { ...o, [id]: !o[id] }; try { localStorage.setItem('olex_groups', JSON.stringify(n)) } catch {} return n }) }
+  function flipGroup(id) { setOpened((o) => { const n = { ...o }; if (!o[id]) for (const k of Object.keys(n)) n[k] = false; n[id] = !o[id]; try { localStorage.setItem('olex_groups', JSON.stringify(n)) } catch {} return n }) }
   const badge = (need, fresh) => (need > 0 ? <span className="count need" title="Needs you">{need}</span> : fresh > 0 ? <span className="dot-new" title={fresh + ' new'} aria-label={fresh + ' new'} /> : null)
   const navLink = ([href, ic, label, count, also, not], sub) => { const a = (att && att.sections[keyOf(href)]) || { need: 0, fresh: 0 }, need = Math.max(count || 0, a.need)
     return <Link key={href} href={href} className={'nav-a' + (sub ? ' sub' : '')} aria-current={here(href, also, not) ? 'page' : undefined}>{Icon[ic]}<span>{label}</span>{badge(need, a.fresh)}</Link> }
