@@ -62,7 +62,7 @@ export default function AdminMeetConsole({ d, err, go }) {
     </section>
     <section className="mg-box">
       <h2>Busiest hosts this month</h2>
-      {d.hosts.length ? <ul className="mc-list">{d.hosts.map((h, i) => <li key={i}><span><b>{h.name || h.email}</b></span><small className="mg-dim">{h.meetings} meetings · {num(h.people)} joins</small></li>)}</ul> : <p className="mg-dim">No hosts yet this month.</p>}
+      {d.hosts.length ? <ul className="mc-list">{d.hosts.map((h, i) => <li key={i}><span><b>{h.name || h.email}</b></span><small className="mg-dim">{h.meetings} meetings · {num(h.people)} people at peak</small></li>)}</ul> : <p className="mg-dim">No hosts yet this month.</p>}
     </section>
   </div>)
 }
