@@ -1,7 +1,7 @@
 // Course & links (owner only): the WhatsApp link's number and message, the course content and goal, removing a name,
 // selling the course, and moving or uploading recordings into private storage.
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import { saveLink, saveContent, removeListener, setAccepting, saveSell, movePrivate, uploadLink, uploadDone, AocError } from '@/lib/site/aoc'
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,7 @@ export async function POST(request) {
   const u = await currentUser(); if (!u) return refuse('Sign in again.', 401)
   if (!ownerOnly(u)) return refuse('Only Olaitan can do this.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
-  return respond(async () => {
+  return respondLong(async () => {
     try {
       if (b.action === 'save-link') return await saveLink(b)
       if (b.action === 'save-content') return await saveContent(b.content || {})

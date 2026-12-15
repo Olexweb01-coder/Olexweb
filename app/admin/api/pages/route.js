@@ -1,6 +1,6 @@
 // Pages & links (owner only): create, edit, publish pages; AI drafts and suggestions; short links; sign-ups.
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import * as P from '@/lib/site/pages'
 export const dynamic = 'force-dynamic'
@@ -11,7 +11,7 @@ export async function POST(request) {
   if (!ownerOnly(u)) return refuse('Only Olaitan can do this.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
   const id = () => { if (!Number.isInteger(b.id)) throw new P.PageError('Request refused.'); return b.id }
-  return respond(async () => {
+  return respondLong(async () => {
     try {
       switch (b.action) {
         case 'create': return await P.createPage(b.type)

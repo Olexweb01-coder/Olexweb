@@ -3,7 +3,7 @@
 // Free: the first 60 minutes of each meeting (12 pieces), counted here on the server; Olaitan's meetings have no limit.
 import { NextResponse } from 'next/server'
 import { currentUser, sameOrigin } from '@/lib/admin/auth'
-import { respond, refuse } from '@/lib/admin/respond'
+import { respondLong, refuse } from '@/lib/admin/respond'
 import { currentMeetUser } from '@/lib/meet/auth'
 import { one } from '@/lib/meet/db'
 import { mustHost, makeNotes, getNotes } from '@/lib/site/meet'
@@ -19,7 +19,7 @@ async function who(request, code, co = null) {
 }
 export async function GET(request) {
   const sp = new URL(request.url).searchParams, code = String(sp.get('code') || '')
-  return respond(async () => { await who(request, code, { as: sp.get('as'), seat: sp.get('seat') }); return getNotes(code) })
+  return respondLong(async () => { await who(request, code, { as: sp.get('as'), seat: sp.get('seat') }); return getNotes(code) })
 }
 export async function POST(request) {
   if (!sameOrigin(request)) return refuse('Request refused.', 403)
@@ -44,5 +44,5 @@ export async function POST(request) {
   }
   const b = await request.json().catch(() => null)
   if (!b || b.action !== 'notes') return refuse('Request refused.', 400)
-  return respond(async () => { await who(request, b.code, { as: b.as, seat: b.seat }); return makeNotes(b.code, String(b.transcript || '').slice(0, 300_000)) })
+  return respondLong(async () => { await who(request, b.code, { as: b.as, seat: b.seat }); return makeNotes(b.code, String(b.transcript || '').slice(0, 300_000)) })
 }

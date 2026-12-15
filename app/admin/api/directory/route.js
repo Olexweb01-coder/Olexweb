@@ -1,6 +1,6 @@
 // Directory (owner only): write the next pages now, publish/unpublish, rewrite, delete, settings.
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import * as D from '@/lib/site/directory'
 export const dynamic = 'force-dynamic'
@@ -11,7 +11,7 @@ export async function POST(request) {
   if (!ownerOnly(u)) return refuse('Only Olaitan can do this.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
   const id = () => { if (!Number.isInteger(b.id)) throw new D.DirError('Request refused.'); return b.id }
-  return respond(async () => {
+  return respondLong(async () => {
     try {
       switch (b.action) {
         case 'run': return await D.directoryRun({ max: 2, deadlineMs: 45000 })

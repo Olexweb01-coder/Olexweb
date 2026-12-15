@@ -1,7 +1,7 @@
 // YouTube actions (owner only): fetch the numbers now, disconnect, find ideas, pick or skip an idea, write / edit / approve / drop a script.
 import { q, one } from '@/lib/admin/db'
 import { currentUser, sameOrigin, ownerOnly, clientIp } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import { syncYouTube, disconnect, YtError, researchPostingTimes, timeResearch, checkUploads } from '@/lib/site/youtube'
 import { findIdeas, decideIdea, addOwnIdea } from '@/lib/site/ideas'
@@ -25,7 +25,7 @@ export async function POST(request) {
   const u = await currentUser(); if (!u) return refuse('Sign in again.', 401)
   if (!ownerOnly(u)) return refuse('Only Olaitan can do this.', 403)
   const body = await readJson(request); if (!body) return refuse('Request refused.', 400)
-  return respond(async () => {
+  return respondLong(async () => {
     if (String(body.action || '').startsWith('plan-')) {                   // Install 26: the plan
       try {
         if (body.action === 'plan-on') return await setPlanOn(body.on === true)
@@ -119,5 +119,5 @@ export async function GET(request) {
   if (!ownerOnly(u)) return refuse('Only Olaitan can do this.', 403)
   const kind = new URL(request.url).searchParams.get('progress')
   if (!['ideas', 'script', 'render', 'upload'].includes(kind)) return refuse('Request refused.', 400)
-  return respond(async () => ({ progress: await progressOf(kind) }))
+  return respondLong(async () => ({ progress: await progressOf(kind) }))
 }

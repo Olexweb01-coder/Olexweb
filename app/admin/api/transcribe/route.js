@@ -3,12 +3,15 @@ import { NextResponse } from 'next/server'
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
 import { transcribe, voiceReady } from '@/lib/assistant/voice'
 import { Busy } from '@/lib/assistant/llm'
+import { keepAlive } from '@/lib/keepAlive'
 export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
 export const maxDuration = 60
 const MAX_BYTES = 4 * 1024 * 1024
 const no = (error, status) => NextResponse.json({ error }, { status })
-export async function POST(request) {
+// past Cloudflare's 100-second cut-off for long AI work (lib/keepAlive.js)
+export const POST = (request) => keepAlive(() => post(request))
+async function post(request) {
   if (!sameOrigin(request)) return no('Request refused.', 403)
   const u = await currentUser(); if (!u) return no('Sign in again.', 401)
   if (!ownerOnly(u)) return no('Only Olaitan can use Olex AI.', 403)

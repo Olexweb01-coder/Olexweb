@@ -1,6 +1,6 @@
 // Admin → Sales (Olaitan only). lib/sales.
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import { q, one } from '@/lib/admin/db'
 import * as Sales from '@/lib/sales'
@@ -17,7 +17,7 @@ export async function POST(request) {
   if (!u) return refuse('Sign in first.', 401)
   if (!ownerOnly(u)) return refuse('Only Olaitan can use Sales.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
-  return respond(async () => {
+  return respondLong(async () => {
     try { return await handle(b) }                     // awaited, so a source's error becomes a plain message
     catch (e) { if (e instanceof SourceError) throw new Refused(e.message); throw e }
   })

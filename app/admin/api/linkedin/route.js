@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server'
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
 import { liSetEnabled, liPostNow, liDisconnect, liStatus, liDraftNext, liSaveDraft, liApprove, liSkip, liSetVoice, liAddNote, liPhotoPost, liAddLibraryPhoto, liRemovePhoto, liPhotoBytes, liReset } from '@/lib/site/linkedin'
+import { keepAlive } from '@/lib/keepAlive'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300   // Install 78: writing a post can take a few minutes when the AI is slow
 // a photo from your library, for its thumbnail on the LinkedIn page (owner only)
@@ -10,7 +11,9 @@ export async function GET(request) {
   const p = await liPhotoBytes(new URL(request.url).searchParams.get('photo')); if (!p) return new Response('Not found', { status: 404 })
   return new Response(p.bytes, { headers: { 'Content-Type': p.type, 'Cache-Control': 'private, max-age=3600' } })
 }
-export async function POST(request) {
+// past Cloudflare's 100-second cut-off for long AI work (lib/keepAlive.js)
+export const POST = (request) => keepAlive(() => post(request))
+async function post(request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Request refused.' }, { status: 403 })
   const u = await currentUser(); if (!u || !ownerOnly(u)) return NextResponse.json({ error: 'Only the owner can do this.' }, { status: 403 })
   if ((request.headers.get('content-type') || '').startsWith('multipart/form-data')) {   // Install 46: your photo and its idea

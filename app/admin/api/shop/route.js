@@ -1,6 +1,6 @@
 // Courses & resources (owner only): items and their sales pages, uploads to private storage, discount codes, AI drafts.
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import { saveItem, deleteItem, uploadLink, uploadDone, saveCoupon, setCoupon, deleteCoupon, aiWrite, ShopError } from '@/lib/site/shop'
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,7 @@ export async function POST(request) {
   const u = await currentUser(); if (!u) return refuse('Sign in again.', 401)
   if (!ownerOnly(u)) return refuse('Only Olaitan can do this.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
-  return respond(async () => {
+  return respondLong(async () => {
     try {
       if (b.action === 'save') return await saveItem(b.item || {})
       if (b.action === 'delete') return await deleteItem(b.id)

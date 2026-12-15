@@ -1,6 +1,6 @@
 // Admin → Mail (Olaitan only): the pipes, the message log, the do-not-send list, and a test send. lib/mail.
 import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import * as Mail from '@/lib/mail'
 import { testEmail } from '@/lib/mail/design'
@@ -11,7 +11,7 @@ export async function POST(request) {
   if (!u) return refuse('Sign in first.', 401)
   if (!ownerOnly(u)) return refuse('Only Olaitan can use Mail.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
-  return respond(async () => {
+  return respondLong(async () => {
     if (b.action === 'overview') return Mail.mailOverview()
     if (b.action === 'log') return { messages: await Mail.mailLog({ search: b.search }) }
     if (b.action === 'suppressions') return { list: await Mail.suppressions() }

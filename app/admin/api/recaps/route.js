@@ -5,6 +5,7 @@ import { currentUser, sameOrigin, ownerOnly } from '@/lib/admin/auth'
 import { q, one } from '@/lib/admin/db'
 import { ensureTables, buildRecap } from '@/lib/recaps/build'
 import { periodInfo, periodsOf } from '@/lib/recaps/data'
+import { keepAlive } from '@/lib/keepAlive'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 const today = () => new Date(Date.now() + 3600e3).toISOString().slice(0, 10)   // Lagos date
@@ -23,7 +24,9 @@ async function list() {
   return { years: out, moments, today: now }
 }
 
-export async function POST(request) {
+// past Cloudflare's 100-second cut-off for long AI work (lib/keepAlive.js)
+export const POST = (request) => keepAlive(() => post(request))
+async function post(request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Request refused.' }, { status: 403 })
   const u = await currentUser(); if (!u) return NextResponse.json({ error: 'Sign in again.' }, { status: 401 })
   if (!ownerOnly(u)) return NextResponse.json({ error: 'Only Olaitan can manage recaps.' }, { status: 403 })

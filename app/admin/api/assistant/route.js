@@ -1,6 +1,6 @@
 // The Assistant tab (owner only).
 import { currentUser, sameOrigin, ownerOnly, audit, clientIp } from '@/lib/admin/auth'
-import { respond, refuse, readJson } from '@/lib/admin/respond'
+import { respondLong, refuse, readJson } from '@/lib/admin/respond'
 import { Refused } from '@/lib/admin/content'
 import { q } from '@/lib/admin/db'
 import { handleMessage, confirm, cancel, chats, chatMessages, deleteChat } from '@/lib/assistant/chat'
@@ -20,7 +20,7 @@ export async function POST(request) {
   const u = await currentUser(); if (!u) return refuse('Sign in again.', 401)
   if (!ownerOnly(u)) return refuse('Only Olaitan can use Olex AI.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
-  return respond(async () => {
+  return respondLong(async () => {
     const id = (v) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Refused('Unknown item.'); return n }
     if (b.action === 'message') return handleMessage(b.chatId ? id(b.chatId) : null, b.text)
     if (b.action === 'chats') return { chats: await chats() }
