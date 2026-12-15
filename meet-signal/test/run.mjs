@@ -37,7 +37,7 @@ class Device {
         const s = raw.toString(); if (s === 'pong') { this.pong = true; return }
         const m = JSON.parse(s)
         if (m.t === 'hello') { for (const p of m.peers) this.peers.set(p.i, p); this.count = m.count; this.hello = m; if (this.onHello) this.onHello(); fin(true) }
-        else if (m.t === 'roster') { for (const p of m.add) if (p.i !== this.id) this.peers.set(p.i, p); for (const i of m.del) this.peers.delete(i); this.count = m.count }
+        else if (m.t === 'roster') { if (m.gone) this.gone = (this.gone || []).concat(m.gone); for (const p of m.add) if (p.i !== this.id) this.peers.set(p.i, p); for (const i of m.del) this.peers.delete(i); this.count = m.count }
         else if (m.t === 'from') { this.got.push(m); if (m.d && m.d.at) this.lat.push(Date.now() - m.d.at); if (m.d && m.d.kind === 'offer' && !m.all) this.send({ t: 'to', to: m.f, d: { kind: 'answer', sdp: 'x'.repeat(2500), at: Date.now() } }) }
         else if (m.t === 'meta') { const p = this.peers.get(m.i); if (p) p.m = m.d }
         else if (m.t === 'err') this.errs.push(m)
@@ -99,6 +99,39 @@ async function functional() {
   check('saying goodbye closes cleanly', a.closedCode === 1000, `code ${a.closedCode}`)
 }
 
+// stage 1: device keys on cards, the host removing someone, Olexweb ending a meeting
+async function stage1() {
+  const R = 'm_s1_' + Date.now(), exp = Math.floor(Date.now() / 1000) + 3600
+  const key = 'B' + 'x'.repeat(86)   // the size of a device's public key
+  const h = new Device(R, 'h_1', { host: 1 }), g = new Device(R, 'g_2'), g3 = new Device(R, 'g_3')
+  await h.connect(await makeTicket(SECRET, { r: R, i: 'h_1', n: 'Host', h: 1, e: exp, k: key }))
+  await g.connect(); await g3.connect()
+  check("a person's card carries their device key and when they joined", g.peers.get('h_1') && g.peers.get('h_1').k === key && g.peers.get('h_1').j > 0)
+  await until(() => h.peers.has('g_3'))
+  check('people with no key get an empty key, not an error', h.peers.get('g_2') && h.peers.get('g_2').k === null)
+  g.send({ t: 'kick', i: 'g_3' }); await sleep(600 + 2 * LAG)
+  check('a guest cannot remove anyone', g3.ws.readyState === 1 && g3.closedCode == null)
+  h.send({ t: 'kick', i: 'g_3' }); await until(() => g3.closedCode != null || g3.errs.some((e) => e.c === 'removed'))
+  // they're told "removed" (their device then leaves by itself) and the line is closed; anything they still send is ignored
+  const before = h.got.length; g3.send({ t: 'all', d: 'still here?' }); await sleep(600 + 2 * LAG)
+  check('the host removes someone', g3.errs.some((e) => e.c === 'removed') && h.got.length === before, `told: ${g3.errs.some((e) => e.c === 'removed')}, closed ${g3.closedCode}`)
+  await until(() => !g.peers.has('g_3'))
+  check('others see the removed person leave, marked as removed (devices let go at once)', !g.peers.has('g_3') && (g.gone || []).includes('g_3'))
+  const d4 = new Device(R, 'g_4'); await d4.connect(); await until(() => g.peers.has('g_4')); d4.drop(); await until(() => !g.peers.has('g_4'), 15000)
+  check('a dropped line is not marked as gone (they may still be in the call device to device)', !g.peers.has('g_4') && !(g.gone || []).includes('g_4'))
+  const again = new Device(R, 'g_3'); await again.connect()
+  check('a removed person cannot come back', !again.hello && again.refused === 403, `answer ${again.refused}`)
+  const endUrl = BASE.replace(/^ws/, 'http') + `/room/${R}?t=` + encodeURIComponent(await makeTicket(SECRET, { r: R, i: 'olexweb', n: '', h: 0, e: exp, o: 'end' }))
+  const fake = BASE.replace(/^ws/, 'http') + `/room/${R}?t=` + encodeURIComponent(await makeTicket(SECRET, { r: R, i: 'h_1', n: '', h: 1, e: exp, o: 'end' }))
+  const f = await fetch(fake).catch(() => ({ status: 0 }))
+  check('only Olexweb can end a meeting', f.status !== 200 && h.ws.readyState === 1, `answer ${f.status}`)
+  const e = await fetch(endUrl)
+  await until(() => h.closedCode != null && g.closedCode != null)
+  check('Olexweb ends a meeting: everyone is told', e.status === 200 && h.closedCode === 4004 && g.closedCode === 4004, `answer ${e.status}, closed ${h.closedCode}/${g.closedCode}`)
+  const late = new Device(R, 'g_9'); await late.connect()
+  check('nobody can join an ended meeting', !late.hello && late.refused === 410, `answer ${late.refused}`)
+}
+
 // a crowd: `rooms` meetings of `size` people, joining within `spread` ms; each new person sends connection notes to
 // up to `links` people (mesh ≤ 8 → everyone; bigger → the hubs), then some drop, some come back, some leave.
 async function crowd(label, { rooms, size, spread, links, churn = 0.1 }) {
@@ -119,7 +152,9 @@ async function crowd(label, { rooms, size, spread, links, churn = 0.1 }) {
   const answered = all.reduce((n, d) => n + d.got.filter((m) => m.d && m.d.kind === 'answer').length, 0)
   const lat = all.flatMap((d) => d.lat)
   check(`${label}: every connection note answered`, answered >= sent * 0.999, `${answered}/${sent}`)
-  check(`${label}: notes arrive fast`, pct(lat, 95) < 500 + 2 * LAG, `p50 ${pct(lat, 50)} ms, p95 ${pct(lat, 95)} ms, p99 ${pct(lat, 99)} ms`)
+  // over a home internet line to Cloudflare (not this machine), a crowd of fake people all on one line is slower than real phones each on their own
+  const slack = /127\.0\.0\.1|localhost/.test(BASE) ? 500 : 1500
+  check(`${label}: notes arrive fast`, pct(lat, 95) < slack + 2 * LAG, `p50 ${pct(lat, 50)} ms, p95 ${pct(lat, 95)} ms, p99 ${pct(lat, 99)} ms`)
   // churn: some lose signal, some come back on a new network, some leave properly
   const n = Math.max(1, Math.floor(all.length * churn)), shuffled = [...all].sort(() => Math.random() - 0.5)
   const dropped = shuffled.slice(0, n), back = dropped.slice(0, Math.floor(n / 2)), leavers = shuffled.slice(n, n + Math.floor(n / 2))
@@ -150,9 +185,10 @@ async function crowd(label, { rooms, size, spread, links, churn = 0.1 }) {
   }
   console.log(`Testing ${BASE}${quick ? ' (quick)' : ''}\n`)
   await functional()
-  const plan = quick ? [['8 meetings of 8', { rooms: 8, size: 8, spread: 500, links: 7 }], ['one meeting of 50', { rooms: 1, size: 50, spread: 2000, links: 3 }]]
+  await stage1()
+  const plan = quick ? [['8 meetings of 8', { rooms: 8, size: 8, spread: 500, links: 7 }], ['one meeting of 50, everyone linked to everyone', { rooms: 1, size: 50, spread: 2000, links: 49 }]]
     : [['100 meetings of 8 (800 people)', { rooms: 100, size: 8, spread: 3000, links: 7 }],
-       ['20 meetings of 50 (1,000 people)', { rooms: 20, size: 50, spread: 3000, links: 3 }],
+       ['20 meetings of 50 (1,000 people), everyone linked to everyone', { rooms: 20, size: 50, spread: 3000, links: 49 }],
        ['one meeting of 500', { rooms: 1, size: 500, spread: 5000, links: 3 }],
        ['one meeting of 1,000 (the most one room holds) joining within 10 s', { rooms: 1, size: 1000, spread: 10000, links: 2 }],
        ['3 meetings of 1,000 at once (3,000 people)', { rooms: 3, size: 1000, spread: 10000, links: 2 }],

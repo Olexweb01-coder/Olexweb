@@ -8,13 +8,14 @@
 // Addresses:
 //   GET /health                          → { ok: true, v }            (Olexweb checks this; nothing else is woken)
 //   GET /room/<meeting>?t=<ticket>       → the meeting's connection     (WebSocket; the ticket comes from Olexweb)
+//   GET /room/<meeting>?t=<end ticket>   → Olexweb ends the meeting: everyone is told, and nobody can join again
 //   GET /usage  (Authorization: Bearer <ticket for room "usage">)  → today's Cloudflare request counts, when the optional
 //        CF_API_TOKEN (Account Analytics: Read) and CF_ACCOUNT_ID are set; else { ok: false }
 // Secrets (set with `npx wrangler secret put`, never in the code): SIGNAL_SECRET (the same as MEET_SIGNAL_SECRET on Olexweb)
 import { DurableObject } from 'cloudflare:workers'
 import { Room, readTicket, validRoom } from './core.js'
 
-const VERSION = 'stage0-2'
+const VERSION = 'stage1-1'
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export default {
@@ -24,12 +25,13 @@ export default {
     if (url.pathname === '/usage') return usage(request, env)
     const m = url.pathname.match(/^\/room\/([^/]+)$/)
     if (!m) return json({ error: 'Not found.' }, 404)
-    if (request.headers.get('Upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426)
     const room = m[1]
     if (!validRoom(room)) return json({ error: 'Bad meeting.' }, 400)
     // the ticket is checked here first, so junk never reaches (or costs) a room
     const claims = await readTicket(env.SIGNAL_SECRET, url.searchParams.get('t'))
     if (!claims || claims.r !== room) return json({ error: 'Ticket refused.' }, 403)
+    const ending = claims.o === 'end' && claims.i === 'olexweb'                   // Olexweb ending the meeting (no WebSocket)
+    if (!ending && request.headers.get('Upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket.' }, 426)
     return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request)
   },
 }
@@ -47,12 +49,16 @@ export class MeetRoom extends DurableObject {
       close: (ws, code, why) => { try { ws.close(code, why) } catch {} },
       now: () => Date.now(),
       timeout: (fn, ms) => setTimeout(fn, ms),
+      ban: (id) => { ctx.storage.put('ban:' + id, 1) },                            // kept even when the room sleeps
     })
   }
   async fetch(request) {
     const url = new URL(request.url)
     const claims = await readTicket(this.env.SIGNAL_SECRET, url.searchParams.get('t'))
     if (!claims) return json({ error: 'Ticket refused.' }, 403)
+    if (claims.o === 'end' && claims.i === 'olexweb') { this.room.end(); await this.ctx.storage.put('ended', Date.now()); return json({ ok: true }) }
+    if (await this.ctx.storage.get('ended')) return json({ error: 'This meeting has ended.', c: 'ended' }, 410)
+    if (await this.ctx.storage.get('ban:' + claims.i)) return json({ error: 'The host removed you from this meeting.', c: 'removed' }, 403)
     if (this.room.isFull(claims)) return json({ error: 'This meeting is full.', c: 'full' }, 409)
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
@@ -60,7 +66,7 @@ export class MeetRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: client })
   }
   webSocketMessage(ws, msg) { this.room.message(ws, typeof msg === 'string' ? msg : '') }
-  webSocketClose(ws, code) { this.room.closed(ws); try { ws.close(code === 1005 ? 1000 : code, 'Closed') } catch {} }
+  webSocketClose(ws, code) { this.room.closed(ws, code === 1000 || code === 1001 ? 'bye' : ''); try { ws.close(code === 1005 ? 1000 : code, 'Closed') } catch {} }
   webSocketError(ws) { this.room.closed(ws) }
 }
 
