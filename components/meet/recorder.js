@@ -158,7 +158,7 @@ const NOTES_MS = () => (typeof window !== 'undefined' && window.__olexNotesPiece
 
 const W = 1280, H = 720, PAD = 16, GAP = 12, FOOT = 34
 export class MeetRecorder {
-  constructor({ room, title, audioOnly, stage, code, notesOnly = false, kbps = 64 }) { Object.assign(this, { room, title, audioOnly: audioOnly || notesOnly, stage, code, notesOnly, kbps: kbps === 96 ? 96 : 64 }); this.sources = new Map(); this.writes = []; this.seq = 0; this.part = 0 }
+  constructor({ room, tracks, title, audioOnly, stage, code, notesOnly = false, kbps = 64 }) { Object.assign(this, { room, tracks, title, audioOnly: audioOnly || notesOnly, stage, code, notesOnly, kbps: kbps === 96 ? 96 : 64 }); this.sources = new Map(); this.writes = []; this.seq = 0; this.part = 0 }
 
   async start() {
     this.useMp3 = this.audioOnly && !this.notesOnly && canMp3()
@@ -278,15 +278,21 @@ export class MeetRecorder {
   // everyone's voice (and the host's own mic) into the mix; people who join or leave are added or dropped
   syncAudio() {
     const r = this.room, live = new Set()
-    if (!r) return
+    if (!r && !this.tracks) return
     const add = (pub) => {
       const t = pub && pub.track && pub.track.mediaStreamTrack
+      addTrack(t)
+    }
+    const addTrack = (t) => {
       if (!t || t.readyState !== 'live') return
       live.add(t.id)
       if (!this.sources.has(t.id)) { const s = this.ac.createMediaStreamSource(new MediaStream([t])); s.connect(this.dest); this.sources.set(t.id, s) }
     }
-    for (const pub of r.localParticipant.audioTrackPublications.values()) add(pub)
-    for (const p of r.remoteParticipants.values()) for (const pub of p.audioTrackPublications.values()) add(pub)
+    if (this.tracks) for (const t of this.tracks()) addTrack(t)                    // a peer-to-peer call hands over its sound tracks itself
+    else {
+      for (const pub of r.localParticipant.audioTrackPublications.values()) add(pub)
+      for (const p of r.remoteParticipants.values()) for (const pub of p.audioTrackPublications.values()) add(pub)
+    }
     for (const [id, s] of this.sources) if (!live.has(id)) { s.disconnect(); this.sources.delete(id) }
   }
 

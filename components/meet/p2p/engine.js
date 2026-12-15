@@ -52,7 +52,7 @@ export class P2PCall {
     this.me = info.identity
     this.people = new Map()                // id → person (card, link, state)
     this.local = { mic: null, cam: null, screen: null }
-    this.state = { mic: false, cam: false, screen: false, hand: 0, speak: !!info.speaker }
+    this.state = { mic: false, cam: false, screen: false, hand: 0, speak: !!info.speaker, rec: '', notes: false, cc: false }
     this.keys = { cur: null, have: new Map(), maxEpoch: 0, rotateTimer: null, seenKeeper: null }
     this.saver = false; this.pinned = null
     this.ws = null; this.wsUp = false; this.tries = 0; this.closed = false; this.endedWhy = null
@@ -454,16 +454,17 @@ export class P2PCall {
   // ---------- the control channel ----------
   ctl(p, o) { const L = p.link; if (!L || !L.dc) return; if (L.dc.readyState === 'open') { try { L.dc.send(JSON.stringify(o)) } catch {} } else if (L.dcq.length < 50) L.dcq.push(o) }
   ctlAll(o) { for (const p of this.people.values()) this.ctl(p, o) }
-  sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null }) }
+  sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ...(this.info.host ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}) }) }
   sendStateAll() { for (const p of this.people.values()) this.sendState(p) }
   onCtl(p, raw) {
     if (typeof raw !== 'string' || raw.length > 4000) return
     let m; try { m = JSON.parse(raw) } catch { return }
     const fromHost = !!p.card.h
     if (m.t === 'bye') { this.depart(p.id); return }
-    if (m.t === 'state') { const wasCam = p.st.cam; p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null }; if (wasCam !== p.st.cam) this.pickWatch(true); this.changed() }
+    if (m.t === 'state') { const wasCam = p.st.cam; p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ...(fromHost ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : {}) }; if (wasCam !== p.st.cam) this.pickWatch(true); this.changed() }
     else if (m.t === 'want') { p.wantsMyCam = !!m.cam; p.wantsMyScreen = m.screen !== false; this.fillLanes(p); for (const x of this.people.values()) this.tuneVideo(x) }
     else if (m.t === 'chat' && typeof m.text === 'string') this.emit('chat', { id: Math.random(), who: p.id, name: p.card.n || 'Guest', text: m.text.slice(0, 1000) })
+    else if (m.t === 'cc' && typeof m.x === 'string') { const d = { id: p.id, name: p.card.n || 'Guest', text: m.x.slice(-300), final: !!m.f }; for (const f of this.ccFns || []) try { f(d) } catch {} }
     else if (m.t === 'react' && typeof m.e === 'string') this.emit('react', { e: m.e.slice(0, 8), who: p.card.n || 'Guest' })
     else if (fromHost && m.t === 'mute') { this.setMic(false); this.emit('muted-by-host') }
     else if (fromHost && m.t === 'speak') { this.state.speak = !!m.on; if (!m.on) { this.setMic(false); this.setCam(false); this.setScreen(false) } this.state.hand = 0; this.sendStateAll(); this.emit(m.on ? 'may-speak' : 'stop-speak'); this.changed() }
@@ -471,6 +472,12 @@ export class P2PCall {
   }
   chat(text) { const t = String(text || '').trim().slice(0, 1000); if (!t) return false; this.ctlAll({ t: 'chat', text: t }); return true }
   react(e) { this.ctlAll({ t: 'react', e }) }
+  onCaption(f) { (this.ccFns = this.ccFns || new Set()).add(f); return () => this.ccFns.delete(f) }
+  caption(text, final) { const x = String(text || '').slice(-300); if (x) this.ctlAll({ t: 'cc', x, f: final ? 1 : 0 }) }
+  // the host's marks everyone sees: recording ('' | 'on' | 'paused'), AI notes, live captions
+  setMarks(o) { if (!this.info.host) return; for (const k of ['rec', 'notes', 'cc']) if (k in o) this.state[k] = o[k]; this.sendStateAll(); this.changed() }
+  // every voice in the call as this device hears it, plus its own microphone (for recording and AI notes on this device)
+  audioTracks() { const out = []; const mine = this.state.mic && this.out('mic'); if (mine) out.push(mine); for (const p of this.people.values()) if (p.mic && p.mic.readyState === 'live') out.push(p.mic); return out }
   // host only (the others check that it really came from the host, whose mark comes from Olexweb's ticket)
   hostMute(id) { const p = this.people.get(id); if (p) this.ctl(p, { t: 'mute' }) }
   hostMuteAll() { for (const p of this.people.values()) if (!p.card.h) this.ctl(p, { t: 'mute' }) }
