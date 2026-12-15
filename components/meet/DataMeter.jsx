@@ -34,14 +34,15 @@ async function callBytes(room) {
   return n
 }
 
-export default function DataMeter({ roomRef }) {
+// bytesOf: for peer-to-peer calls (many connections), a function giving the call's total so far
+export default function DataMeter({ roomRef, bytesOf = null }) {
   const [call, setCall] = useState(0), [mon, setMon] = useState(null), [show, setShow] = useState('call'), [ok, setOk] = useState(false)
   const st = useRef({ carried: 0, last: 0, counted: 0 })
   useEffect(() => {
     setMon(monthTotal())
     let stop = false
     const tick = async () => {
-      const now = await callBytes(roomRef.current).catch(() => null)
+      const now = await (bytesOf ? Promise.resolve(bytesOf()) : callBytes(roomRef.current)).catch(() => null)
       if (stop || now == null) return
       const s = st.current
       if (now < s.last) s.carried += s.last           // a new connection (breakout room, reconnect): keep what the old one used
@@ -53,7 +54,7 @@ export default function DataMeter({ roomRef }) {
     }
     const t = setInterval(tick, 4000); tick()
     return () => { stop = true; clearInterval(t) }
-  }, [roomRef])
+  }, [roomRef, bytesOf])
   if (!ok) return null
   const label = show === 'call' ? `Data this call: about ${fmt(call)}` : `Data this month on this device: about ${fmt(mon || 0)}`
   return <button type="button" className="mt-recbadge mt-datameter" onClick={() => setShow(show === 'call' ? 'month' : 'call')} title={label + '. Tap to switch.'} aria-label={label + '. Tap to switch between this call and this month.'}

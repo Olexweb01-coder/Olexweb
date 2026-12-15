@@ -1,0 +1,178 @@
+'use client'
+// Peer-to-peer Meet (stage 1, test group only): the call screen. Same look as the LiveKit room (MeetRoom.jsx shares its
+// icons, chat and helpers through `ui`), driven by the call engine in p2p/engine.js. Up to 50 people.
+// Not in test calls yet: recording, AI notes, captions, polls, breakout rooms, co-hosts, the quiet-meeting timer.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { P2PCall } from './p2p/engine'
+import DataMeter from './DataMeter'
+
+const MAX_TILES = 20, PHONE_TILES = 8
+
+function Vid({ track, mirror = false }) {
+  const ref = useRef(null)
+  useEffect(() => { const el = ref.current; if (!el) return; el.srcObject = track ? new MediaStream([track]) : null; if (track) el.play().catch(() => {}) }, [track])
+  return <video ref={ref} muted playsInline autoPlay className={mirror ? 'mt-mirror' : ''} />
+}
+
+function Tile({ p, speaking, saver, ui }) {
+  const { I, tone, initials } = ui
+  return (<div data-id={p.id} className={'mt-tile' + (speaking ? ' mt-speaking' : '') + (p.cam ? ' mt-has-video' : '')} data-host={p.host ? '1' : undefined}>
+    {p.cam ? <Vid track={p.cam} mirror={p.me} /> : p.pic ? <img className="mt-av mt-pic" src={p.pic} alt="" referrerPolicy="no-referrer" /> : <span className="mt-av" style={{ background: tone(p.id) }}>{initials(p.name)}</span>}
+    {!p.cam && p.camOn && saver && !p.me ? <span className="mt-saved">Video paused (Data saver)</span> : null}
+    <span className="mt-name">{!p.st.mic ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}{p.name || 'Guest'}{p.me ? ' (you)' : ''}{p.host ? <em>Host</em> : null}</span>
+    {p.st.hand ? <span className="mt-hand" aria-label="Hand raised">{I.hand}</span> : null}
+    {p.link === 'joining' ? <span className="mt-away">Connecting…</span> : p.link === 'weak' ? <span className="mt-weak" title="Weak connection" aria-label="Weak connection">{I.weak}</span> : null}
+  </div>)
+}
+
+export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, onDone, link }) {
+  const { I, Chat, Elapsed, tone, initials, REACTIONS } = ui
+  const callRef = useRef(null), [, setTick] = useState(0), bump = useCallback(() => setTick((t) => t + 1), [])
+  const [panel, setPanel] = useState(null), [messages, setMessages] = useState([]), [unread, setUnread] = useState(0)
+  const [toasts, setToasts] = useState([]), [floats, setFloats] = useState([]), [pop, setPop] = useState(null)
+  const [leaving, setLeaving] = useState(false), [saver, setSaver] = useState(false), [startedAt] = useState(Date.now()), [blocked, setBlocked] = useState(false)
+  const [phone, setPhone] = useState(false)
+  const panelRef = useRef(null), lastReact = useRef(0)
+  useEffect(() => { panelRef.current = panel; if (panel === 'chat') setUnread(0) }, [panel])
+  const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
+  const float = useCallback((e, who) => { const id = Math.random(); setFloats((f) => [...f.slice(-11), { id, e, who, x: 8 + Math.random() * 30 }]); setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 3200) }, [])
+
+  useEffect(() => {
+    const ph = window.matchMedia('(max-width: 700px)').matches; setPhone(ph)
+    const call = new P2PCall({ info, dev, name, code, phone: ph, onUpdate: bump, onEvent: (t, d) => {
+      if (t === 'chat') { setMessages((m) => [...m.slice(-199), d]); if (panelRef.current !== 'chat') setUnread((n) => n + 1) }
+      else if (t === 'react') float(d.e, d.who)
+      else if (t === 'muted-by-host') toast('The host muted your microphone.')
+      else if (t === 'may-speak') toast('The host let you speak. Turn on your microphone when you’re ready.')
+      else if (t === 'stop-speak') toast('The host stopped you speaking.')
+      else if (t === 'audio-blocked') setBlocked(true)
+      else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
+      else if (t === 'closed') onDone(d === 'ended' ? 'ended' : d === 'removed' ? 'removed' : d === 'full' ? 'full' : d === 'elsewhere' ? 'elsewhere' : 'left')
+    } })
+    callRef.current = call
+    call.start({ mic, cam })
+    const bye = () => call.leave('left')
+    window.addEventListener('pagehide', bye)
+    return () => { window.removeEventListener('pagehide', bye); call.leave('left') }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!pop) return; const k = (e) => { if (e.key === 'Escape') setPop(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pop])
+  // the speaking ring moves 4 times a second without redrawing the whole screen
+  useEffect(() => { const t = setInterval(bump, 500); return () => clearInterval(t) }, [bump])
+
+  const call = callRef.current
+  const bytesOf = useCallback(() => (callRef.current ? callRef.current.bytes.now || 0 : null), [])
+  if (!call) return <div className="mt mt-in-room" />
+  const all = call.list(), me = all[0], st = call.state
+  const host = !!info.host, canSpeak = st.speak || host
+  const camOk = canSpeak && (host || info.video !== false)
+  const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices && !phone
+  const share = all.find((p) => p.screen)
+  const limit = phone ? PHONE_TILES : MAX_TILES
+  const speakers = all.filter((p) => p.host || p.st.speak || p.me && canSpeak)
+  const listeners = all.filter((p) => !speakers.includes(p))
+  const order = [...speakers].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || (b.host ? 1 : 0) - (a.host ? 1 : 0) || (call.speaking.get(b.id) || 0) - (call.speaking.get(a.id) || 0))
+  const tiles = order.slice(0, limit), hidden = order.length - tiles.length
+  const hands = all.filter((p) => !p.me && p.st.hand).sort((a, b) => a.st.hand - b.st.hand)
+  const weak = all.some((p) => p.link === 'weak')
+
+  const run = async (fn, msg) => { try { await fn() } catch (e) { toast(msg || (e && e.message) || 'That didn’t work.') } }
+  const toggleMic = () => run(() => call.setMic(!st.mic), 'Your microphone couldn’t start. Check the browser’s permission.')
+  const toggleCam = () => run(() => call.setCam(!st.cam), 'Your camera couldn’t start. Check the browser’s permission.')
+  const toggleShare = () => run(() => call.setScreen(!st.screen), 'Screen sharing didn’t start.')
+  const toggleSaver = () => { const v = !saver; setSaver(v); call.setSaver(v); toast(v ? 'Data saver on: you get voices and shared screens, no cameras.' : 'Data saver off.') }
+  const toggleHand = () => call.setHand(!st.hand)
+  const react = (e) => { if (Date.now() - lastReact.current < 700) return; lastReact.current = Date.now(); call.react(e); float(e, 'You'); setPop(null) }
+  const sendChat = (text) => { const ok = call.chat(text); if (ok) setMessages((m) => [...m.slice(-199), { id: Math.random(), who: me.id, name: 'You', text: String(text).trim().slice(0, 1000) }]); return ok }
+  const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.') } catch { toast(link) } }
+  const leave = () => { setLeaving(false); call.leave('left') }
+  const endForAll = async () => {
+    setLeaving(false)
+    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'end' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Couldn’t end the meeting. Try again.'); return }
+    call.leave('ended')
+  }
+  const hostDo = (what, p) => {
+    if (what === 'mute') { call.hostMute(p.id); toast(`Asked ${p.name}’s device to mute.`) }
+    else if (what === 'allow-speak') call.hostSpeak(p.id, true)
+    else if (what === 'stop-speak') call.hostSpeak(p.id, false)
+    else if (what === 'remove') { call.hostRemove(p.id); toast(`${p.name} was removed. They can’t come back to this meeting.`) }
+  }
+
+  return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
+    <header className="mt-top">
+      <div className="mt-title"><span className="mt-brand3" aria-label="Olexweb Meet"><img src="/meet/logo-96.png" alt="" width="28" height="28" /><span>Olexweb <b>Meet</b></span></span><b>{title}</b><Elapsed from={startedAt} /><DataMeter roomRef={callRef} bytesOf={bytesOf} />
+        <span className="mt-recbadge mt-notesbadge" role="status" title="Voices and video go straight between devices, locked with a key only the devices in this call hold">{call.secured ? '🔒 Encrypted' : 'Securing…'}</span>
+        <span className="mt-recbadge" role="status" title="This is a test of Olexweb’s new peer-to-peer calls">Test call</span></div>
+      <div className="mt-top-end">
+        <span className="mt-count" title="People in the meeting">{I.people}{all.length}</span>
+        <button className="mt-btn mt-sm" onClick={copyLink}>{I.link}<span>Copy link</span></button>
+      </div>
+    </header>
+
+    {!call.wsUp && Date.now() - startedAt > 3000 ? <p className="mt-banner" role="status">Reconnecting… Your call keeps going: voices travel straight between devices.</p>
+      : weak ? <p className="mt-banner mt-warn" role="status">{I.weak}Someone’s connection is weak.{!saver ? <> <button className="mt-link" onClick={toggleSaver}>Turn on Data saver</button> to keep voices clear.</> : ' Voices come first.'}</p> : null}
+    {host && all.length >= (info.full || 50) ? <p className="mt-banner mt-warn" role="status">This test call is full ({all.length} people), so new people can’t get in.</p> : null}
+    {blocked ? <p className="mt-banner" role="status">Sound is off in this browser. <button className="mt-link" onClick={() => { document.querySelectorAll('audio').forEach((a) => a.play().catch(() => {})); for (const p of call.people.values()) if (p.audio) p.audio.play().catch(() => {}); setBlocked(false) }}>Turn on sound</button></p> : null}
+
+    <div className="mt-body">
+      <main className={'mt-stage' + (share ? ' mt-sharing' : '')} aria-label="People in the meeting">
+        <div className="mt-floats" aria-hidden="true">{floats.map((f) => <span key={f.id} className="mt-float" style={{ left: f.x + '%' }}><b>{f.e}</b><small>{f.who}</small></span>)}</div>
+        {share ? <div className="mt-share"><Vid track={share.screen} /><span className="mt-name">{share.me ? 'You are sharing your screen' : `${share.name || 'Someone'} is sharing`}</span></div> : null}
+        <div className="mt-grid" data-n={Math.min(tiles.length + (hidden > 0 || listeners.length ? 1 : 0), limit)}>
+          {tiles.map((p) => <Tile key={p.id} p={p} speaking={call.isSpeaking(p.id)} saver={saver} ui={ui} />)}
+          {hidden > 0 || listeners.length ? <button data-id="more" className="mt-tile mt-more" onClick={() => setPanel('people')}>
+            {hidden > 0 ? <b>{hidden} more on stage</b> : null}{listeners.length ? <span>{listeners.length} listening</span> : null}</button> : null}
+        </div>
+      </main>
+      {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : 'People'}>
+        <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
+        {panel === 'chat' ? <Chat messages={messages} send={sendChat} myId={me.id} />
+          : <>{host ? <div className="mt-muteall"><span>{all.filter((p) => !p.me && p.st.mic).length ? `${all.filter((p) => !p.me && p.st.mic).length} mics on` : 'Everyone else is muted'}</span>
+            <button className="mt-btn mt-sm mt-mutebtn" onClick={() => { call.hostMuteAll(); toast('Everyone else was muted.') }} disabled={!all.some((p) => !p.me && p.st.mic)}>{I.micOff}Mute everyone</button></div> : null}
+          <ul className="mt-people">
+            {[...hands, ...all.filter((p) => !hands.includes(p))].map((p) => { const speaks = p.host || p.st.speak
+              return <li key={p.id}>
+                <span className="mt-av mt-av-sm" style={{ background: tone(p.id) }}>{initials(p.name)}</span>
+                <span className="mt-who"><b>{p.name || 'Guest'}{p.me ? ' (you)' : ''}</b><small>{p.host ? 'Host' : speaks ? 'Can speak' : 'Listening'}{p.st.hand ? ', hand raised' : ''}{p.link === 'joining' ? ', connecting' : p.link === 'weak' ? ', weak connection' : ''}</small></span>
+                {p.st.hand ? <span className="mt-hand-sm" aria-hidden="true">{I.hand}</span> : null}
+                {speaks ? <span className={'mt-mic-sm' + (p.st.mic ? '' : ' mt-off')} aria-label={p.st.mic ? 'Mic on' : 'Muted'}>{p.st.mic ? I.mic : I.micOff}</span> : null}
+                {host && !p.me && !p.host ? <span className="mt-acts">
+                  {p.st.mic ? <button className="mt-btn mt-xs mt-mutebtn" onClick={() => hostDo('mute', p)} aria-label={`Mute ${p.name || 'Guest'}`}>{I.micOff}Mute</button> : null}
+                  {speaks ? <button className="mt-btn mt-xs" onClick={() => hostDo('stop-speak', p)}>Stop speaking</button> : <button className="mt-btn mt-xs mt-go" onClick={() => hostDo('allow-speak', p)}>Let speak</button>}
+                  <button className="mt-btn mt-xs mt-ghost" onClick={() => hostDo('remove', p)}>Remove</button>
+                </span> : null}
+              </li> })}
+          </ul></>}
+      </aside> : null}
+    </div>
+
+    <nav className="mt-bar" aria-label="Meeting controls">
+      {canSpeak ? <>
+        <button className={'mt-c' + (st.mic ? '' : ' mt-off')} aria-pressed={st.mic} onClick={toggleMic}>{st.mic ? I.mic : I.micOff}<span>{st.mic ? 'Mute' : 'Unmute'}</span></button>
+        {camOk ? <button className={'mt-c' + (st.cam ? '' : ' mt-off')} aria-pressed={st.cam} onClick={toggleCam}>{st.cam ? I.cam : I.camOff}<span>{st.cam ? 'Stop video' : 'Start video'}</span></button> : null}
+        {canShare ? <button className={'mt-c mt-wide' + (st.screen ? ' mt-on' : '')} aria-pressed={st.screen} onClick={toggleShare}>{I.share}<span>{st.screen ? 'Stop sharing' : 'Share screen'}</span></button> : null}
+      </> : null}
+      <button className={'mt-c' + (st.hand ? ' mt-on' : '')} aria-pressed={!!st.hand} onClick={toggleHand}>{I.hand}<span>{st.hand ? 'Lower hand' : 'Raise hand'}</span></button>
+      <span className="mt-popwrap">
+        <button className={'mt-c' + (pop === 'react' ? ' mt-on' : '')} aria-expanded={pop === 'react'} onClick={() => setPop((x) => (x === 'react' ? null : 'react'))}>{I.smile}<span>React</span></button>
+        {pop === 'react' ? <span className="mt-pop mt-reacts" role="group" aria-label="Send a reaction">{REACTIONS.map((e) => <button key={e} onClick={() => react(e)} aria-label={'Send ' + e}>{e}</button>)}</span> : null}
+      </span>
+      <button className={'mt-c' + (panel === 'chat' ? ' mt-on' : '')} aria-pressed={panel === 'chat'} onClick={() => setPanel((x) => (x === 'chat' ? null : 'chat'))}>{I.chat}<span>Chat</span>{unread ? <i className="mt-badge" aria-label={unread + ' new'}>{unread > 9 ? '9+' : unread}</i> : null}</button>
+      <button className={'mt-c' + (panel === 'people' ? ' mt-on' : '')} aria-pressed={panel === 'people'} onClick={() => setPanel((x) => (x === 'people' ? null : 'people'))}>{I.people}<span>People</span>{host && hands.length ? <i className="mt-badge">{hands.length}</i> : null}</button>
+      <button className={'mt-c mt-wide' + (saver ? ' mt-on' : '')} aria-pressed={saver} onClick={toggleSaver}>{I.leaf}<span>Data saver</span></button>
+      <button className="mt-c mt-leave" onClick={() => (host ? setLeaving(true) : leave())}>{I.leave}<span>Leave</span></button>
+    </nav>
+
+    {leaving ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the meeting" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
+      <div className="mt-card mt-dialog">
+        <h2 className="mt-h2">Leave or end the meeting?</h2>
+        <p className="mt-p">Ending it removes everyone and closes the link.</p>
+        <div className="mt-col">
+          <button className="mt-btn mt-danger" onClick={endForAll}>End for everyone</button>
+          <button className="mt-btn" onClick={leave}>Leave, keep it running</button>
+          <button className="mt-btn mt-ghost" onClick={() => setLeaving(false)}>Cancel</button>
+        </div>
+      </div>
+    </div> : null}
+    <div className="mt-toasts" aria-live="polite">{toasts.map((t) => <p key={t.id} className="mt-toast">{t.text}</p>)}</div>
+  </div>)
+}
