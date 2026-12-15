@@ -78,3 +78,22 @@ export async function setBlur(videoTrack, on) {
   } else if (videoTrack.getProcessor && videoTrack.getProcessor()) await videoTrack.stopProcessor()
   return on
 }
+
+// Peer-to-peer calls (no LiveKit room): the same voice chain and blur on a plain browser track. Each returns the track
+// to send, plus how to change or stop it.
+export async function voiceChain(track, clean) {
+  if (!canCleanNoise()) return null
+  const p = new VoiceProcessor(!!clean)
+  await p.init({ track })
+  return { track: p.processedTrack, setClean: (on) => p.setClean(on), stop: () => p.destroy() }
+}
+export async function blurChain(track) {
+  const [{ LocalVideoTrack }, m] = await Promise.all([import('livekit-client'), import('@livekit/track-processors')])
+  if (!m.supportsBackgroundProcessors()) throw new Error('This browser can’t blur backgrounds. Try Chrome or Edge.')
+  const lt = new LocalVideoTrack(track, undefined, true)
+  await lt.setProcessor(m.BackgroundProcessor({ mode: 'background-blur', blurRadius: 14,
+    assetPaths: { tasksVisionFileSet: '/meet/vision', modelAssetPath: '/meet/vision/selfie_segmenter.tflite' } }), false)
+  const out = lt.getProcessor() && lt.getProcessor().processedTrack
+  if (!out) { await lt.stopProcessor().catch(() => {}); throw new Error('Blur couldn’t start.') }
+  return { track: out, stop: () => lt.stopProcessor().catch(() => {}) }
+}

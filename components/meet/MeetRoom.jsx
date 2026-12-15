@@ -653,7 +653,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   }
 
   // ---------- screens other than the room ----------
-  if (phase === 'p2p' && p2p) return <P2PRoom {...p2p} code={code} title={title} link={hereLink(code)} ui={{ I, Chat, Elapsed, tone, initials, REACTIONS }}
+  if (phase === 'p2p' && p2p) return <P2PRoom {...p2p} code={code} title={title} link={hereLink(code)} ui={{ I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox }}
     onDone={(why, st) => { setP2P(null); if (why === 'moved') { setMicOn(!!(st && st.mic)); setCamOn(!!(st && st.cam)); setPhase('joining'); rejoinRef.current = true; setRejoin((n) => n + 1); return } if (why === 'full') { setPhase('lobby'); setError('This test call is full (50 people).') } else setPhase(why === 'ended' ? 'ended' : why === 'removed' ? 'removed' : 'left') }} />
   if (phase !== 'in') return (<div className="mt mt-solo">{showNotes ? <NotesPanel code={code} title={title} make who={seat()} onClose={() => setShowNotes(false)} /> : null}
     <header className="mt-top2"><BackButton home="/meet" className="mt-back" /><a className="mt-brand2" href="/meet"><img src="/meet/logo-96.png" alt="" width="30" height="30" /><span>Olexweb <b>Meet</b></span></a>

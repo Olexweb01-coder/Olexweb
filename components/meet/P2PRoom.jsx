@@ -1,10 +1,27 @@
 'use client'
 // Peer-to-peer Meet (stage 1, test group only): the call screen. Same look as the LiveKit room (MeetRoom.jsx shares its
 // icons, chat and helpers through `ui`), driven by the call engine in p2p/engine.js. Up to 50 people.
+// Also here: noise cancellation and background blur (effects.js), the mini window (pip.js), WhatsApp invite, report.
 // Not in test calls yet: recording, AI notes, captions, polls, breakout rooms, co-hosts, the quiet-meeting timer.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { P2PCall } from './p2p/engine'
 import DataMeter from './DataMeter'
+import { waText, waOpen } from './waInvite'
+import { MiniWindow, canMini, callControls, callState } from './pip'
+import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
+
+// the mini window, fed from this call instead of a LiveKit room
+const wrapped = new WeakMap()
+const asTrack = (t) => { if (!t) return null; if (!wrapped.has(t)) wrapped.set(t, { attach: (el) => { el.srcObject = new MediaStream([t]); el.play && el.play().catch(() => {}) }, detach: (el) => { if (el) el.srcObject = null } }); return wrapped.get(t) }
+class P2PMini extends MiniWindow {
+  constructor({ call, actions }) { super({ room: null, lk: null, actions }); this.call = call }
+  speaker() {
+    const c = this.call, all = c.list(), others = all.slice(1)
+    const talking = others.filter((p) => c.isSpeaking(p.id))[0]
+    const p = talking || others.find((x) => x.screen || x.cam) || others[0] || all[0]
+    return { p, track: asTrack((p && (p.screen || p.cam)) || null), name: p && p.me ? 'You' : (p && p.name) || 'Guest' }
+  }
+}
 
 const MAX_TILES = 20, PHONE_TILES = 8
 
@@ -26,7 +43,10 @@ function Tile({ p, speaking, saver, ui }) {
 }
 
 export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, onDone, link }) {
-  const { I, Chat, Elapsed, tone, initials, REACTIONS } = ui
+  const { I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox } = ui
+  const [fx, setFx] = useState({ noise: true, blur: false }), [noiseOk, setNoiseOk] = useState(false), [blurOk, setBlurOk] = useState(false), [miniOk, setMiniOk] = useState(false), [reporting, setReporting] = useState(false)
+  const miniRef = useRef(null)
+  const talkRef = useRef('')
   const callRef = useRef(null), [, setTick] = useState(0), bump = useCallback(() => setTick((t) => t + 1), [])
   const [panel, setPanel] = useState(null), [messages, setMessages] = useState([]), [unread, setUnread] = useState(0)
   const [toasts, setToasts] = useState([]), [floats, setFloats] = useState([]), [pop, setPop] = useState(null)
@@ -39,8 +59,10 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
 
   useEffect(() => {
     const ph = window.matchMedia('(max-width: 700px)').matches; setPhone(ph)
-    const call = new P2PCall({ info, dev, name, code, phone: ph, onUpdate: bump, onEvent: (t, d) => {
-      if (t === 'chat') { setMessages((m) => [...m.slice(-199), d]); if (panelRef.current !== 'chat') setUnread((n) => n + 1) }
+    const fx0 = savedFx(); setFx(fx0); setNoiseOk(canCleanNoise()); canBlur().then(setBlurOk); setMiniOk(canMini())
+    const call = new P2PCall({ info, dev, name, code, phone: ph, fx: fx0, effects: { voice: voiceChain, blur: blurChain }, onUpdate: bump, onEvent: (t, d) => {
+      if (t === 'levels') { const k = [...call.people.keys(), call.me].filter((i) => call.isSpeaking(i)).join(','); if (k !== talkRef.current) { talkRef.current = k; bump() } }
+      else if (t === 'chat') { setMessages((m) => [...m.slice(-199), d]); if (panelRef.current !== 'chat') setUnread((n) => n + 1) }
       else if (t === 'react') float(d.e, d.who)
       else if (t === 'muted-by-host') toast('The host muted your microphone.')
       else if (t === 'may-speak') toast('The host let you speak. Turn on your microphone when you’re ready.')
@@ -54,9 +76,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     call.start({ mic, cam })
     const bye = () => call.leave('left')
     window.addEventListener('pagehide', bye)
-    return () => { window.removeEventListener('pagehide', bye); call.leave('left') }
+    const actions = { mic: () => call.setMic(!call.state.mic).catch(() => {}), cam: () => call.setCam(!call.state.cam).catch(() => {}), leave: () => call.leave('left'),
+      state: () => ({ micOn: call.state.mic, camOn: call.state.cam, title }) }
+    miniRef.current = new P2PMini({ call, actions })
+    const controlsOff = callControls({ title, ...actions, mini: () => { if (miniRef.current) miniRef.current.show().catch(() => {}) } })
+    return () => { window.removeEventListener('pagehide', bye); controlsOff(); if (miniRef.current) miniRef.current.close(); call.leave('left') }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!pop) return; const k = (e) => { if (e.key === 'Escape') setPop(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pop])
+  useEffect(() => { const c = callRef.current; if (c) callState(c.state.mic, c.state.cam) })
   // the speaking ring moves 4 times a second without redrawing the whole screen
   useEffect(() => { const t = setInterval(bump, 500); return () => clearInterval(t) }, [bump])
 
@@ -85,7 +112,20 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const react = (e) => { if (Date.now() - lastReact.current < 700) return; lastReact.current = Date.now(); call.react(e); float(e, 'You'); setPop(null) }
   const sendChat = (text) => { const ok = call.chat(text); if (ok) setMessages((m) => [...m.slice(-199), { id: Math.random(), who: me.id, name: 'You', text: String(text).trim().slice(0, 1000) }]); return ok }
   const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.') } catch { toast(link) } }
-  const leave = () => { setLeaving(false); call.leave('left') }
+  const leave = () => { setLeaving(false); if (miniRef.current) miniRef.current.close(); call.leave('left') }
+  const toggleFx = (kind) => run(async () => {
+    const on = !fx[kind]
+    await (kind === 'noise' ? call.setNoise(on) : call.setBlur(on))
+    const v = { ...fx, [kind]: on }; setFx(v); rememberFx({ [kind]: on })
+    toast(kind === 'noise' ? (on ? 'Noise cancellation is on.' : 'Noise cancellation is off.') : on ? (st.cam ? 'Background blur is on.' : 'Background blur will be on when your camera starts.') : 'Background blur is off.')
+  }, kind === 'blur' ? 'Blur couldn’t start here.' : 'Noise cancellation couldn’t start here. Your voice still works.')
+  const openMini = async () => { setPop(null); try { await miniRef.current.show() } catch (e) { toast(e && e.name === 'NotAllowedError' ? 'Tap Mini window again to open it.' : 'This browser can’t open a mini window.') } }
+  const sendReport = async (reason, note) => {
+    const r = await fetch('/api/meet/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, reason, note, name }) }).catch(() => null)
+    const j = r ? await r.json().catch(() => ({})) : {}
+    if (!r || !r.ok) { toast(j.error || 'That didn’t send. Try again.'); return }
+    setReporting(false); toast('Thanks. Your report was sent to Olexweb.')
+  }
   const endForAll = async () => {
     setLeaving(false)
     try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'end' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Couldn’t end the meeting. Try again.'); return }
@@ -160,6 +200,18 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       <button className={'mt-c' + (panel === 'chat' ? ' mt-on' : '')} aria-pressed={panel === 'chat'} onClick={() => setPanel((x) => (x === 'chat' ? null : 'chat'))}>{I.chat}<span>Chat</span>{unread ? <i className="mt-badge" aria-label={unread + ' new'}>{unread > 9 ? '9+' : unread}</i> : null}</button>
       <button className={'mt-c' + (panel === 'people' ? ' mt-on' : '')} aria-pressed={panel === 'people'} onClick={() => setPanel((x) => (x === 'people' ? null : 'people'))}>{I.people}<span>People</span>{host && hands.length ? <i className="mt-badge">{hands.length}</i> : null}</button>
       <button className={'mt-c mt-wide' + (saver ? ' mt-on' : '')} aria-pressed={saver} onClick={toggleSaver}>{I.leaf}<span>Data saver</span></button>
+      <span className="mt-popwrap">
+        <button className={'mt-c' + (pop === 'more' ? ' mt-on' : '')} aria-expanded={pop === 'more'} onClick={() => setPop((x) => (x === 'more' ? null : 'more'))}>{I.dots}<span>More</span></button>
+        {pop === 'more' ? <span className="mt-pop mt-menu" role="menu">
+          {canShare ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); toggleShare() }}>{I.share}{st.screen ? 'Stop sharing' : 'Share screen'}</button> : null}
+          <button className="mt-narrow" role="menuitemcheckbox" aria-checked={saver} onClick={() => { setPop(null); toggleSaver() }}>{I.leaf}Data saver{saver ? ': on' : ''}</button>
+          <button role="menuitem" onClick={() => { setPop(null); waOpen(waText({ title, link, live: true })) }}>{I.link}Invite on WhatsApp</button>
+          {miniOk ? <button role="menuitem" onClick={openMini}>{I.mini}Mini window</button> : null}
+          {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
+          {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
+          {!host ? <button role="menuitem" onClick={() => { setPop(null); setReporting(true) }}>{I.close}Report this meeting</button> : null}
+        </span> : null}
+      </span>
       <button className="mt-c mt-leave" onClick={() => (host ? setLeaving(true) : leave())}>{I.leave}<span>Leave</span></button>
     </nav>
 
@@ -174,6 +226,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
         </div>
       </div>
     </div> : null}
+    {reporting && ReportBox ? <ReportBox onSend={sendReport} onClose={() => setReporting(false)} /> : null}
     <div className="mt-toasts" aria-live="polite">{toasts.map((t) => <p key={t.id} className="mt-toast">{t.text}</p>)}</div>
   </div>)
 }

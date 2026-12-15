@@ -43,8 +43,12 @@ const vp8First = (kind) => {
 
 export class P2PCall {
   // info: the join answer (signal, room, ticket, identity, seat, host, speaker…); dev: this device's key pair
-  constructor({ info, dev, name, code, onUpdate, onEvent, phone = false }) {
-    Object.assign(this, { info, dev, name, code, onUpdate, onEvent, phone })
+  // effects (optional): { voice(track, clean), blur(track) } from ../effects (voice leveller, noise cancellation, blur);
+  // fx: { noise, blur } as this person last chose
+  constructor({ info, dev, name, code, onUpdate, onEvent, phone = false, effects = null, fx = {} }) {
+    Object.assign(this, { info, dev, name, code, onUpdate, onEvent, phone, effects })
+    this.fx = { noise: fx.noise !== false, blur: !!fx.blur }
+    this.chain = { mic: null, cam: null }                // processed tracks (voice chain, blur), when running
     this.me = info.identity
     this.people = new Map()                // id → person (card, link, state)
     this.local = { mic: null, cam: null, screen: null }
@@ -90,6 +94,7 @@ export class P2PCall {
     const links = [...this.people.values()]
     setTimeout(() => { for (const p of links) this.dropLink(p) }, 300)   // a moment for the goodbyes to go out
     for (const k of ['mic', 'cam', 'screen']) if (this.local[k]) this.local[k].stop()
+    this.stopChain('mic'); this.stopChain('cam')
     if (this.analyser) try { this.analyser.ctx.close() } catch {}
     try { this.ws && this.ws.close(1000, 'Bye') } catch {}          // 1000 = left on purpose (others let go at once)
     window.removeEventListener('online', this.onOnline)
@@ -322,8 +327,8 @@ export class P2PCall {
   fillLanes(p) {
     const L = p.link; if (!L || !L.tx) return
     const [a, c, s] = L.tx
-    a.sender.replaceTrack(this.state.mic ? this.local.mic : null).catch(() => {})
-    c.sender.replaceTrack(this.state.cam && p.wantsMyCam && !this.saver ? this.local.cam : null).catch(() => {})
+    a.sender.replaceTrack(this.state.mic ? this.out('mic') : null).catch(() => {})
+    c.sender.replaceTrack(this.state.cam && p.wantsMyCam && !this.saver ? this.out('cam') : null).catch(() => {})
     s.sender.replaceTrack(this.state.screen && p.wantsMyScreen ? this.local.screen : null).catch(() => {})
     this.tuneVideo(p)
   }
@@ -356,19 +361,36 @@ export class P2PCall {
     if (on && !this.local.mic) {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
       this.local.mic = s.getAudioTracks()[0]; this.listenToMe()
+      if (this.effects && this.effects.voice) this.chain.mic = await this.effects.voice(this.local.mic, this.fx.noise).catch(() => null)   // the plain mic if it can't run
     }
     this.state.mic = !!on
-    if (!on && this.local.mic) { this.local.mic.stop(); this.local.mic = null }
+    if (!on && this.local.mic) { this.local.mic.stop(); this.local.mic = null; this.stopChain('mic') }
     this.fillAll(); this.sendStateAll(); this.changed()
   }
   async setCam(on) {
     if (on && !this.local.cam) {
       const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 24 }, facingMode: 'user' } })
       this.local.cam = s.getVideoTracks()[0]; try { this.local.cam.contentHint = 'motion' } catch {}
+      if (this.fx.blur && this.effects && this.effects.blur) this.chain.cam = await this.effects.blur(this.local.cam).catch((e) => { this.fx.blur = false; this.emit('error', e); return null })
     }
     this.state.cam = !!on
-    if (!on && this.local.cam) { this.local.cam.stop(); this.local.cam = null }
+    if (!on && this.local.cam) { this.local.cam.stop(); this.local.cam = null; this.stopChain('cam') }
     this.fillAll(); this.sendStateAll(); this.changed()
+  }
+  // what goes out: the processed track when an effect runs, else the plain one
+  out(kind) { return (this.chain[kind] && this.chain[kind].track) || this.local[kind] }
+  stopChain(kind) { const c = this.chain[kind]; this.chain[kind] = null; if (c) Promise.resolve(c.stop()).catch(() => {}) }
+  async setNoise(on) {
+    this.fx.noise = !!on
+    if (this.chain.mic) await this.chain.mic.setClean(!!on)
+    else if (on && this.local.mic && this.effects && this.effects.voice) { this.chain.mic = await this.effects.voice(this.local.mic, true); this.fillAll() }
+    this.changed(); return this.fx.noise
+  }
+  async setBlur(on) {
+    if (on && !(this.effects && this.effects.blur)) throw new Error('This browser can’t blur backgrounds.')
+    if (on && this.local.cam && !this.chain.cam) this.chain.cam = await this.effects.blur(this.local.cam)
+    if (!on) this.stopChain('cam')
+    this.fx.blur = !!on; this.fillAll(); this.changed(); return this.fx.blur
   }
   async setScreen(on) {
     if (on && !this.local.screen) {
@@ -585,7 +607,7 @@ export class P2PCall {
 
   // for the screen
   list() {
-    const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, st: { ...this.state }, cam: this.state.cam ? this.local.cam : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
+    const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, st: { ...this.state }, cam: this.state.cam ? this.out('cam') : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
     const others = [...this.people.values()].map((p) => {
       const L = p.link, st = L ? L.pc.connectionState : 'none'
       return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, st: p.st, cam: p.st.cam && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
