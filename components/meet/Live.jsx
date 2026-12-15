@@ -1,7 +1,8 @@
 'use client'
 // Live tools inside a meeting (Install D): polls and quizzes, and Q&A for webinars. Everything travels as small messages
 // between the people in the room (no server storage). The host's (or a co-host's) device keeps the count and sends the
-// current state to anyone who joins late. One vote per person; a quiz shows who got it right, fastest first.
+// current state to anyone who joins late (only the device that started a poll counts its votes, so a host and a co-host
+// never keep two different counts). One vote per person; a quiz shows who got it right, fastest first.
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const enc = (o) => new TextEncoder().encode(JSON.stringify(o))
@@ -29,7 +30,7 @@ export function useLive({ roomRef, boss, toast }) {
       if (m.t === 'tally' && fromBoss) setPoll((p) => (p && p.id === m.id ? { ...p, counts: m.counts } : p))
       if (m.t === 'close' && fromBoss) setPoll((p) => (p && p.id === m.id ? { ...p, counts: m.counts, closed: true, answer: m.answer, winners: m.winners || [] } : p))
       if (m.t === 'state' && fromBoss && m.poll) setPoll({ ...m.poll, mine: null })
-      if (m.t === 'vote' && bossRef.current) { const p = pollRef.current; if (p && p.id === m.id && !p.closed && Number.isInteger(m.i) && m.i >= 0 && m.i < p.opts.length && !votes.current.has(from.identity)) { votes.current.set(from.identity, { i: m.i, at: Date.now(), name: from.name }); pushTally() } }
+      if (m.t === 'vote' && bossRef.current) { const p = pollRef.current; if (p && p.own && p.id === m.id && !p.closed && Number.isInteger(m.i) && m.i >= 0 && m.i < p.opts.length && !votes.current.has(from.identity)) { votes.current.set(from.identity, { i: m.i, at: Date.now(), name: from.name }); pushTally() } }
     }
     if (topic === 'qa') {
       if (m.t === 'ask') { const text = clean(m.text, 300); if (text) setQa((l) => (l.some((x) => x.id === m.id) || l.length > 300 ? l : [...l, { id: String(m.id).slice(0, 12), text, by: clean(from.name, 40) || 'Someone', who: from.identity, up: [], done: false }])) }
@@ -42,7 +43,7 @@ export function useLive({ roomRef, boss, toast }) {
   const onJoin = useCallback((p) => {
     if (!bossRef.current || !p) return
     const pl = pollRef.current
-    if (pl) send('poll', { t: 'state', poll: { ...pl, counts: pl.closed ? pl.counts : tally(), mine: undefined } }, [p.identity])
+    if (pl && pl.own) send('poll', { t: 'state', poll: { ...pl, counts: pl.closed ? pl.counts : tally(), mine: undefined } }, [p.identity])
     if (qaRef.current.length) send('qa', { t: 'sync', list: qaRef.current.slice(-100) }, [p.identity])
   }, [send])
   // ---------- my actions ----------
@@ -54,7 +55,7 @@ export function useLive({ roomRef, boss, toast }) {
   const vote = (i) => {
     const p = pollRef.current; if (!p || p.closed || p.mine != null) return
     setPoll({ ...p, mine: i }); const r = roomRef.current
-    if (bossRef.current && r) { votes.current.set(r.localParticipant.identity, { i, at: Date.now(), name: r.localParticipant.name }); pushTally() } else send('poll', { t: 'vote', id: p.id, i })
+    if (p.own && r) { votes.current.set(r.localParticipant.identity, { i, at: Date.now(), name: r.localParticipant.name }); pushTally() } else send('poll', { t: 'vote', id: p.id, i })
   }
   const closePoll = () => {
     const p = pollRef.current; if (!p) return
@@ -78,7 +79,7 @@ export function PollCard({ live, boss }) {
       return <button key={i} type="button" className={'lv-opt' + (p.mine === i ? ' mine' : '') + (right ? ' right' : '')} disabled={p.closed || p.mine != null} onClick={() => live.vote(i)}>
         {show ? <i style={{ width: pct + '%' }} /> : null}<span>{o}</span>{show ? <small>{pct}%</small> : null}</button> })}</div>
     <small className="lv-foot">{total} vote{total === 1 ? '' : 's'}{p.closed && p.winners && p.winners.length ? ` · First right: ${p.winners.join(', ')}` : ''}</small>
-    {boss && !p.closed ? <button className="mt-btn mt-sm" onClick={live.closePoll}>{p.quiz ? 'Close and show the answer' : 'Close the poll'}</button> : null}
+    {boss && p.own && !p.closed ? <button className="mt-btn mt-sm" onClick={live.closePoll}>{p.quiz ? 'Close and show the answer' : 'Close the poll'}</button> : null}
   </div>)
 }
 // the host's form to start a poll or quiz
