@@ -21,6 +21,7 @@ const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.goo
 const MAX_WATCH = { computer: 6, phone: 4 }
 const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'key', 'need-key'])
 const now = () => Date.now()
+export const FREE_CAMERAS = 5                           // audio-first calls: at most 5 cameras (the host and co-hosts count), as on LiveKit
 
 export function p2pSupported() {
   if (typeof window === 'undefined' || !window.RTCPeerConnection || !window.crypto || !crypto.subtle || !window.Worker) return false
@@ -52,7 +53,9 @@ export class P2PCall {
     this.me = info.identity
     this.people = new Map()                // id → person (card, link, state)
     this.local = { mic: null, cam: null, screen: null }
-    this.state = { mic: false, cam: false, screen: false, hand: 0, speak: !!info.speaker, rec: '', notes: false, cc: false }
+    this.state = { mic: false, cam: false, screen: false, hand: 0, speak: !!info.speaker, rec: '', notes: false, cc: false, ask: false }
+    this.co = new Set(Array.isArray(info.cohosts) ? info.cohosts.slice(0, 5) : [])   // co-hosts (the host says who)
+    this.camSet = new Set(); this.videoOn = info.video !== false; this.banned = new Set(); this.dataFns = new Set()   // audio first: cameras the host or a co-host allowed
     this.keys = { cur: null, have: new Map(), maxEpoch: 0, rotateTimer: null, seenKeeper: null }
     this.saver = false; this.pinned = null
     this.ws = null; this.wsUp = false; this.tries = 0; this.closed = false; this.endedWhy = null
@@ -150,6 +153,7 @@ export class P2PCall {
 
   // someone is here. On hello (they were here first) this device starts the link; on a roster add they start it.
   arrive(card, iStart) {
+    if (this.banned.has(card.i)) return                  // removed by the host or a co-host: this device won't link with them again
     let p = this.people.get(card.i)
     if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false, since: now() }; this.people.set(card.i, p) }
     else { p.card = { ...card, j: Math.min(card.j, p.card.j || card.j) }; p.away = 0 }   // back: keep their first join time (the key keeper doesn't change)
@@ -181,7 +185,7 @@ export class P2PCall {
     pc.ontrack = (e) => this.gotTrack(p, e)
     const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0 })
     L.dc = dc
-    dc.onopen = () => { this.sendState(p); this.pickWatch(true); for (const x of L.dcq.splice(0)) this.ctl(p, x); this.changed() }
+    dc.onopen = () => { this.sendState(p); this.pickWatch(true); for (const x of L.dcq.splice(0)) this.ctl(p, x); this.changed(); this.emit('peer-ready', { identity: p.id }) }
     dc.onmessage = (e) => this.onCtl(p, e.data)
     dc.onclose = () => { if (p.link === L && p.away) this.depart(p.id) }
     if (offerer) {
@@ -441,7 +445,7 @@ export class P2PCall {
     if (force) this.lastPick = 0
     if (now() - (this.lastPick || 0) < 1500) return
     this.lastPick = now()
-    const cams = [...this.people.values()].filter((p) => p.st.cam)
+    const cams = [...this.people.values()].filter((p) => p.st.cam && this.camOkFor(p))
     const rank = (p) => (p.id === this.pinned ? 1e15 : 0) + (this.speaking.get(p.id) || 0) + (p.card.h ? 1e12 : 0) + (p.st.hand ? 1e9 : 0)
     const max = this.saver ? 0 : this.phone ? MAX_WATCH.phone : MAX_WATCH.computer
     const keep = new Set(cams.sort((a, b) => rank(b) - rank(a)).slice(0, max).map((p) => p.id))
@@ -454,33 +458,71 @@ export class P2PCall {
   // ---------- the control channel ----------
   ctl(p, o) { const L = p.link; if (!L || !L.dc) return; if (L.dc.readyState === 'open') { try { L.dc.send(JSON.stringify(o)) } catch {} } else if (L.dcq.length < 50) L.dcq.push(o) }
   ctlAll(o) { for (const p of this.people.values()) this.ctl(p, o) }
-  sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ...(this.info.host ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}) }) }
+  sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ask: !!this.state.ask, ...(this.boss ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}), ...(this.info.host ? { co: [...this.co], cams: [...this.camSet], video: this.videoOn } : {}) }) }
   sendStateAll() { for (const p of this.people.values()) this.sendState(p) }
   onCtl(p, raw) {
     if (typeof raw !== 'string' || raw.length > 4000) return
     let m; try { m = JSON.parse(raw) } catch { return }
-    const fromHost = !!p.card.h
+    const fromHost = !!p.card.h, fromBoss = this.isBoss(p), overMe = fromHost || !this.boss   // a co-host can't steer the host or another co-host
     if (m.t === 'bye') { this.depart(p.id); return }
-    if (m.t === 'state') { const wasCam = p.st.cam; p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ...(fromHost ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : {}) }; if (wasCam !== p.st.cam) this.pickWatch(true); this.changed() }
+    if (m.t === 'state') {
+      const wasCam = p.st.cam, wasAsk = p.st.ask
+      p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ask: !!m.ask, ...(fromBoss ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : {}) }
+      if (fromHost) this.fromHostState(m)
+      if (p.st.ask && !wasAsk && this.boss) this.emit('cam-ask', p.card.n || 'Someone')
+      if (wasCam !== p.st.cam) this.pickWatch(true); this.changed()
+    }
     else if (m.t === 'want') { p.wantsMyCam = !!m.cam; p.wantsMyScreen = m.screen !== false; this.fillLanes(p); for (const x of this.people.values()) this.tuneVideo(x) }
     else if (m.t === 'chat' && typeof m.text === 'string') this.emit('chat', { id: Math.random(), who: p.id, name: p.card.n || 'Guest', text: m.text.slice(0, 1000) })
     else if (m.t === 'cc' && typeof m.x === 'string') { const d = { id: p.id, name: p.card.n || 'Guest', text: m.x.slice(-300), final: !!m.f }; for (const f of this.ccFns || []) try { f(d) } catch {} }
     else if (m.t === 'react' && typeof m.e === 'string') this.emit('react', { e: m.e.slice(0, 8), who: p.card.n || 'Guest' })
-    else if (fromHost && m.t === 'mute') { this.setMic(false); this.emit('muted-by-host') }
-    else if (fromHost && m.t === 'speak') { this.state.speak = !!m.on; if (!m.on) { this.setMic(false); this.setCam(false); this.setScreen(false) } this.state.hand = 0; this.sendStateAll(); this.emit(m.on ? 'may-speak' : 'stop-speak'); this.changed() }
-    else if (fromHost && m.t === 'stop-share') { this.setScreen(false) }
+    else if (m.t === 'd' && typeof m.k === 'string') { for (const f of this.dataFns) try { f(m.k, m.o, { identity: p.id, name: p.card.n || 'Guest', isBoss: fromBoss }) } catch {} }
+    else if (fromBoss && m.t === 'cam' && typeof m.id === 'string') this.camMark(m.id, !!m.on, !!m.deny)
+    else if (fromBoss && m.t === 'drop' && typeof m.id === 'string' && (overMe || m.id !== this.me)) { if (m.id === this.me) this.leave('removed'); else if (!this.co.has(m.id) || fromHost) { this.banned.add(m.id); this.depart(m.id); this.changed() } }
+    else if (fromBoss && overMe && m.t === 'mute') { this.setMic(false); this.emit('muted-by-host') }
+    else if (fromBoss && overMe && m.t === 'speak') { this.state.speak = !!m.on; if (!m.on) { this.setMic(false); this.setCam(false); this.setScreen(false) } this.state.hand = 0; this.sendStateAll(); this.emit(m.on ? 'may-speak' : 'stop-speak'); this.changed() }
+    else if (fromBoss && overMe && m.t === 'stop-share') { this.setScreen(false) }
   }
   chat(text) { const t = String(text || '').trim().slice(0, 1000); if (!t) return false; this.ctlAll({ t: 'chat', text: t }); return true }
   react(e) { this.ctlAll({ t: 'react', e }) }
   onCaption(f) { (this.ccFns = this.ccFns || new Set()).add(f); return () => this.ccFns.delete(f) }
   caption(text, final) { const x = String(text || '').slice(-300); if (x) this.ctlAll({ t: 'cc', x, f: final ? 1 : 0 }) }
   // the host's marks everyone sees: recording ('' | 'on' | 'paused'), AI notes, live captions
-  setMarks(o) { if (!this.info.host) return; for (const k of ['rec', 'notes', 'cc']) if (k in o) this.state[k] = o[k]; this.sendStateAll(); this.changed() }
+  setMarks(o) { if (!this.boss) return; for (const k of ['rec', 'notes', 'cc']) if (k in o) this.state[k] = o[k]; this.sendStateAll(); this.changed() }
   // every voice in the call as this device hears it, plus its own microphone (for recording and AI notes on this device)
   audioTracks() { const out = []; const mine = this.state.mic && this.out('mic'); if (mine) out.push(mine); for (const p of this.people.values()) if (p.mic && p.mic.readyState === 'live') out.push(p.mic); return out }
   // host only (the others check that it really came from the host, whose mark comes from Olexweb's ticket)
   hostMute(id) { const p = this.people.get(id); if (p) this.ctl(p, { t: 'mute' }) }
-  hostMuteAll() { for (const p of this.people.values()) if (!p.card.h) this.ctl(p, { t: 'mute' }) }
+  hostMuteAll() { for (const p of this.people.values()) if (!this.isBoss(p)) this.ctl(p, { t: 'mute' }) }
+  // ---------- co-hosts, cameras in an audio-first call, switch to video, small messages (polls, questions) ----------
+  isBoss(p) { return !!(p && p.card && (p.card.h || this.co.has(p.id))) }
+  get boss() { return !!this.info.host || this.co.has(this.me) }
+  camOkFor(p) { return this.videoOn || this.isBoss(p) || this.camSet.has(p.id) }
+  get myCamOk() { return this.videoOn || this.boss || this.camSet.has(this.me) }
+  fromHostState(m) {                                     // only the host's word counts for who's a co-host, whose camera is allowed, video for all
+    const wasBoss = this.boss, wasCam = this.myCamOk
+    if (Array.isArray(m.co)) this.co = new Set(m.co.filter((x) => typeof x === 'string').slice(0, 5))
+    if (Array.isArray(m.cams)) this.camSet = new Set(m.cams.filter((x) => typeof x === 'string').slice(0, 50))
+    if (m.video && !this.videoOn) { this.videoOn = true; this.emit('video-on') }
+    if (wasBoss !== this.boss) { this.emit('cohost', this.boss); this.sendStateAll() }
+    if (wasCam !== this.myCamOk) this.camChanged(wasCam)
+    this.pickWatch(true)
+  }
+  camMark(id, on, deny) {
+    const wasCam = this.myCamOk
+    if (on) this.camSet.add(id); else this.camSet.delete(id)
+    if (id === this.me) { if (this.state.ask) { this.state.ask = false; this.sendStateAll() } if (deny) this.emit('cam-denied'); else if (wasCam !== this.myCamOk) this.camChanged(wasCam) }
+    this.pickWatch(true); this.changed()
+  }
+  camChanged(was) { if (!was && this.myCamOk) this.emit('cam-allowed'); else if (was && !this.myCamOk) { if (this.state.cam) this.setCam(false).catch(() => {}); this.emit('cam-stopped') } }
+  camsUsed(but) { return [...this.people.values()].filter((p) => p.id !== but && (this.isBoss(p) || this.camSet.has(p.id))).length + (this.boss ? 1 : 0) }   // the host and co-hosts count
+  askCam(on) { this.state.ask = !!on; this.sendStateAll(); this.changed() }
+  bossCam(id, on, deny = false) { if (!this.boss) return false; if (on && !this.videoOn && this.camsUsed(id) >= FREE_CAMERAS) return false; this.camMark(id, on, deny); this.ctlAll({ t: 'cam', id, on, deny }); if (this.info.host) this.sendStateAll(); return true }
+  setCohost(id, on) { if (!this.info.host) return; if (on) this.co.add(id); else this.co.delete(id); this.camSet.delete(id); this.sendStateAll(); this.pickWatch(true); this.changed() }
+  setVideoOn() { if (!this.info.host) return; this.videoOn = true; this.sendStateAll(); this.pickWatch(true); this.changed() }
+  bossRemove(id) { if (!this.boss) return; if (this.info.host) this.hostRemove(id); this.ctlAll({ t: 'drop', id }); this.banned.add(id); this.depart(id); this.changed() }
+  data(k, o, to) { const msg = { t: 'd', k, o }; if (to && to.length) { for (const id of to) { const p = this.people.get(id); if (p) this.ctl(p, msg) } } else this.ctlAll(msg) }
+  onData(f) { this.dataFns.add(f); return () => this.dataFns.delete(f) }
   hostSpeak(id, on) { const p = this.people.get(id); if (p) this.ctl(p, { t: 'speak', on }) }
   hostRemove(id) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'kick', i: id })) }
 
@@ -614,10 +656,10 @@ export class P2PCall {
 
   // for the screen
   list() {
-    const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, st: { ...this.state }, cam: this.state.cam ? this.out('cam') : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
+    const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, co: this.co.has(this.me), camOk: this.myCamOk, st: { ...this.state }, cam: this.state.cam ? this.out('cam') : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
     const others = [...this.people.values()].map((p) => {
       const L = p.link, st = L ? L.pc.connectionState : 'none'
-      return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, st: p.st, cam: p.st.cam && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
+      return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, co: this.co.has(p.id), camOk: this.camOkFor(p), st: p.st, cam: p.st.cam && this.camOkFor(p) && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
     })
     return [meP, ...others]
   }

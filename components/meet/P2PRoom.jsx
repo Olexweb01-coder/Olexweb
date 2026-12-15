@@ -3,14 +3,17 @@
 // icons, chat and helpers through `ui`), driven by the call engine in p2p/engine.js. Up to 50 people.
 // Also here: noise cancellation and background blur (effects.js), the mini window (pip.js), WhatsApp invite, report.
 // Step 2: recording and AI notes on the host's device (recorder.js, fed this call's sound), live captions made on each
-// speaker's own device (P2PCaptions.jsx). Not in test calls yet: polls, breakout rooms, co-hosts, the quiet-meeting timer.
+// speaker's own device (P2PCaptions.jsx). Step 3: polls and quizzes, questions (Live.jsx), co-hosts, camera requests in
+// audio-first calls (at most 5 cameras), switch to video, the watermark (Pro). Not yet: breakout rooms, the quiet-meeting timer.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { P2PCall } from './p2p/engine'
+import { P2PCall, FREE_CAMERAS } from './p2p/engine'
 import DataMeter from './DataMeter'
 import { waText, waOpen } from './waInvite'
 import { MiniWindow, canMini, callControls, callState } from './pip'
 import { MeetRecorder, canRecord, canMp3 } from './recorder'
 import P2PCaptions from './P2PCaptions'
+import { useLive, PollCard, PollMaker, QAPanel } from './Live'
+import { MarkLayer } from './Mark'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
 
 // the mini window, fed from this call instead of a LiveKit room
@@ -39,7 +42,7 @@ function Tile({ p, speaking, saver, ui }) {
   return (<div data-id={p.id} className={'mt-tile' + (speaking ? ' mt-speaking' : '') + (p.cam ? ' mt-has-video' : '')} data-host={p.host ? '1' : undefined} data-name={(p.name || 'Guest') + (p.me ? ' (you)' : '')} data-tone={tone(p.id)} data-initials={initials(p.name)}>
     {p.cam ? <Vid track={p.cam} mirror={p.me} /> : p.pic ? <img className="mt-av mt-pic" src={p.pic} alt="" referrerPolicy="no-referrer" /> : <span className="mt-av" style={{ background: tone(p.id) }}>{initials(p.name)}</span>}
     {!p.cam && p.camOn && saver && !p.me ? <span className="mt-saved">Video paused (Data saver)</span> : null}
-    <span className="mt-name">{!p.st.mic ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}{p.name || 'Guest'}{p.me ? ' (you)' : ''}{p.host ? <em>Host</em> : null}</span>
+    <span className="mt-name">{!p.st.mic ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}{p.name || 'Guest'}{p.me ? ' (you)' : ''}{p.host ? <em>Host</em> : p.co ? <em>Co-host</em> : null}</span>
     {p.st.hand ? <span className="mt-hand" aria-label="Hand raised">{I.hand}</span> : null}
     {p.link === 'joining' ? <span className="mt-away">Connecting…</span> : p.link === 'weak' ? <span className="mt-weak" title="Weak connection" aria-label="Weak connection">{I.weak}</span> : null}
   </div>)
@@ -61,6 +64,9 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const panelRef = useRef(null), lastReact = useRef(0)
   useEffect(() => { panelRef.current = panel; if (panel === 'chat') setUnread(0) }, [panel])
   const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
+  const liveRoom = useRef(null), [pollMake, setPollMake] = useState(false)
+  const live = useLive({ roomRef: liveRoom, boss: !!(callRef.current && callRef.current.boss), toast }), liveRef = useRef(live)
+  liveRef.current = live
   const float = useCallback((e, who) => { const id = Math.random(); setFloats((f) => [...f.slice(-11), { id, e, who, x: 8 + Math.random() * 30 }]); setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 3200) }, [])
 
   useEffect(() => {
@@ -73,6 +79,13 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'muted-by-host') toast('The host muted your microphone.')
       else if (t === 'may-speak') toast('The host let you speak. Turn on your microphone when you’re ready.')
       else if (t === 'stop-speak') toast('The host stopped you speaking.')
+      else if (t === 'cohost') toast(d ? 'The host made you a co-host. You can now mute, remove, record and take AI notes.' : 'You’re no longer a co-host.')
+      else if (t === 'cam-allowed') toast('The host allowed your camera. Tap Start video when you’re ready.')
+      else if (t === 'cam-denied') toast('The host didn’t allow your camera this time.')
+      else if (t === 'cam-stopped') toast('Your camera is off now. This meeting is audio first.')
+      else if (t === 'cam-ask') toast(`${d} asks to use their camera. Open People to allow it.`)
+      else if (t === 'video-on') toast('Video is on. Everyone can turn on their camera now.')
+      else if (t === 'peer-ready') liveRef.current.onJoin(d)
       else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
       else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
@@ -80,6 +93,9 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
         stopAllRef.current().catch(() => false).then((notes) => onDone(why, { ...call.state, notes: !!notes || hadNotes.current })) }   // a recording is saved first
     } })
     callRef.current = call
+    // polls and questions travel over the call's own links (Live.jsx expects a LiveKit-like room: this stands in for it)
+    liveRoom.current = { localParticipant: { identity: call.me, name, publishData: (bytes, o = {}) => { try { call.data(o.topic, JSON.parse(new TextDecoder().decode(bytes)), o.destinationIdentities) } catch {} return Promise.resolve() } } }
+    call.onData((k, o, from) => { if (k === 'poll' || k === 'qa') liveRef.current.onData(k, o, from) })
     call.start({ mic, cam })
     const bye = () => call.leave('left')
     window.addEventListener('pagehide', bye)
@@ -98,19 +114,20 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const bytesOf = useCallback(() => (callRef.current ? callRef.current.bytes.now || 0 : null), [])
   if (!call) return <div className="mt mt-in-room" />
   const all = call.list(), me = all[0], st = call.state
-  const host = !!info.host, canSpeak = st.speak || host
-  const camOk = canSpeak && (host || info.video !== false)
+  const host = !!info.host, boss = call.boss, canSpeak = st.speak || boss
+  const audioFirst = !call.videoOn, camOk = canSpeak && call.myCamOk, canAsk = canSpeak && !camOk && audioFirst
+  const proNow = info.pro != null ? !!info.pro : pro
   const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices && !phone
   const share = all.find((p) => p.screen)
   const limit = phone ? PHONE_TILES : MAX_TILES
-  const speakers = all.filter((p) => p.host || p.st.speak || p.me && canSpeak)
+  const speakers = all.filter((p) => p.host || p.co || p.st.speak || p.me && canSpeak)
   const listeners = all.filter((p) => !speakers.includes(p))
   const order = [...speakers].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || (b.host ? 1 : 0) - (a.host ? 1 : 0) || (call.speaking.get(b.id) || 0) - (call.speaking.get(a.id) || 0))
   const tiles = order.slice(0, limit), hidden = order.length - tiles.length
   const hands = all.filter((p) => !p.me && p.st.hand).sort((a, b) => a.st.hand - b.st.hand)
   const weak = all.some((p) => p.link === 'weak')
-  const hostP = all.find((p) => p.host), marks = host ? st : (hostP && hostP.st) || {}
-  const recording = !!rec || !!marks.rec, recPaused = rec ? !!rec.pausedAt : marks.rec === 'paused', notesOn = noting || !!marks.notes, ccOn = !!marks.cc
+  const bosses = all.filter((p) => p.host || p.co), markOf = (k) => bosses.map((p) => p.st[k]).find(Boolean)
+  const recording = !!rec || !!markOf('rec'), recPaused = rec ? !!rec.pausedAt : markOf('rec') === 'paused' && !bosses.some((p) => p.st.rec === 'on'), notesOn = noting || !!markOf('notes'), ccOn = !!markOf('cc')
 
   const run = async (fn, msg) => { try { await fn() } catch (e) { toast(msg || (e && e.message) || 'That didn’t work.') } }
   const toggleMic = () => run(() => call.setMic(!st.mic), 'Your microphone couldn’t start. Check the browser’s permission.')
@@ -141,7 +158,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const stopRec = async (quiet) => {
     const r = recRef.current; if (!r) return false
     recRef.current = null; setRec(null); call.setMarks({ rec: '' })
-    try { const f = await r.stop(); if (!quiet) toast(f ? 'Recording saved to this device: ' + f.name : 'Nothing was recorded.'); if (f && f.notes && canNotes) { (hadNotes.current = true, setNotesReady(true)); return true } }
+    try { const f = await r.stop(); if (!quiet) toast(f ? 'Recording saved to this device: ' + f.name : 'Nothing was recorded.'); if (f && f.notes && (canNotes || call.co.has(call.me))) { (hadNotes.current = true, setNotesReady(true)); return true } }
     catch { toast('The recording couldn’t be saved. Reopen this page to try again.') }
     return false
   }
@@ -153,7 +170,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   }
   const toggleCaptions = () => {
     const on = !st.cc
-    if (on && !pro) { toast('Live captions are part of Pro for this meeting.'); return }
+    if (on && !proNow) { toast('Live captions are part of Pro for this meeting.'); return }
     call.setMarks({ cc: on }); toast(on ? 'Live captions are on for everyone. Speech is captioned on each speaker’s own device, so the call stays private.' : 'Live captions are off.')
   }
   async function stopAll() { const a = await stopRec(true); const b = notesRef.current ? await toggleNotes() : false; return a || b }
@@ -176,12 +193,27 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'end' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Couldn’t end the meeting. Try again.'); return }
     await stopAll(); call.leave('ended')
   }
-  const hostDo = (what, p) => {
+  const hostDo = async (what, p) => {
     if (what === 'mute') { call.hostMute(p.id); toast(`Asked ${p.name}’s device to mute.`) }
     else if (what === 'allow-speak') call.hostSpeak(p.id, true)
-    else if (what === 'stop-speak') call.hostSpeak(p.id, false)
-    else if (what === 'remove') { call.hostRemove(p.id); toast(`${p.name} was removed. They can’t come back to this meeting.`) }
+    else if (what === 'stop-speak') { call.hostSpeak(p.id, false); if (p.camOk && !p.co) call.bossCam(p.id, false) }
+    else if (what === 'remove') { if (!window.confirm(`Remove ${p.name || 'this person'} from the meeting?`)) return; call.bossRemove(p.id); toast(`${p.name} was removed. They can’t come back to this meeting.`) }
+    else if (what === 'allow-cam') toast(call.bossCam(p.id, true) ? `${p.name || 'They'} can use their camera now.` : `${FREE_CAMERAS} people can already use their camera, the most a meeting allows for now. Stop someone’s camera first.`)
+    else if (what === 'deny-cam') { call.bossCam(p.id, false, true); toast(`You said no to ${p.name || 'their'} camera.`) }
+    else if (what === 'stop-cam') { call.bossCam(p.id, false); toast(`${p.name || 'Their'} camera is off.`) }
+    else if (what === 'make-cohost' || what === 'unmake-cohost') {
+      const make = what === 'make-cohost'
+      try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: what, identity: p.id }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'That didn’t work. Try again.'); return }
+      call.setCohost(p.id, make); toast(make ? `${p.name || 'They'} is a co-host now.` : `${p.name || 'They'} is no longer a co-host.`)
+    }
   }
+  const switchToVideo = async () => {
+    if (!info.videoSwitch) { toast('Video for everyone is a paid option that’s coming soon. For now, up to 5 people can use their camera: allow them from People.'); return }
+    if (!window.confirm('Switch this call to video? Everyone can then turn on their camera. It started as an audio call, so only its sound can be recorded.')) return
+    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'video-on' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Video couldn’t turn on. Try again.'); return }
+    call.setVideoOn(); toast('Video is on. Everyone can turn on their camera now.')
+  }
+  const askCam = () => { const on = !st.ask; call.askCam(on); toast(on ? 'You asked to use your camera. The host will see it.' : 'You took back your camera request.') }
 
   return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
     <header className="mt-top">
@@ -198,7 +230,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     {!call.wsUp && Date.now() - startedAt > 3000 ? <p className="mt-banner" role="status">Reconnecting… Your call keeps going: voices travel straight between devices.</p>
       : weak ? <p className="mt-banner mt-warn" role="status">{I.weak}Someone’s connection is weak.{!saver ? <> <button className="mt-link" onClick={toggleSaver}>Turn on Data saver</button> to keep voices clear.</> : ' Voices come first.'}</p> : null}
     {host && all.length >= (info.full || 50) ? <p className="mt-banner mt-warn" role="status">This test call is full ({all.length} people), so new people can’t get in.</p> : null}
-    {host && notesReady && NotesPanel ? <p className="mt-banner" role="status">Your recording is ready for AI notes. <button className="mt-link" onClick={() => setShowNotes(true)}>Make AI notes</button><button className="mt-x mt-x-sm" onClick={() => setNotesReady(false)} aria-label="Hide">{I.close}</button></p> : null}
+    {boss && notesReady && NotesPanel ? <p className="mt-banner" role="status">Your recording is ready for AI notes. <button className="mt-link" onClick={() => setShowNotes(true)}>Make AI notes</button><button className="mt-x mt-x-sm" onClick={() => setNotesReady(false)} aria-label="Hide">{I.close}</button></p> : null}
     {blocked ? <p className="mt-banner" role="status">Sound is off in this browser. <button className="mt-link" onClick={() => { document.querySelectorAll('audio').forEach((a) => a.play().catch(() => {})); for (const p of call.people.values()) if (p.audio) p.audio.play().catch(() => {}); setBlocked(false) }}>Turn on sound</button></p> : null}
 
     <div className="mt-body">
@@ -210,24 +242,29 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {hidden > 0 || listeners.length ? <button data-id="more" className="mt-tile mt-more" onClick={() => setPanel('people')}>
             {hidden > 0 ? <b>{hidden} more on stage</b> : null}{listeners.length ? <span>{listeners.length} listening</span> : null}</button> : null}
         </div>
+        <PollCard live={live} boss={boss} />
+        <MarkLayer mark={info.mark} />
         <P2PCaptions call={call} on={ccOn} talk={canSpeak && st.mic} hidden={ccHide} />
       </main>
-      {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : 'People'}>
-        <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
-        {panel === 'chat' ? <Chat messages={messages} send={sendChat} myId={me.id} />
-          : <>{host ? <div className="mt-muteall"><span>{all.filter((p) => !p.me && p.st.mic).length ? `${all.filter((p) => !p.me && p.st.mic).length} mics on` : 'Everyone else is muted'}</span>
+      {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : 'People'}>
+        <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
+        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.id} /> : panel === 'chat' ? <Chat messages={messages} send={sendChat} myId={me.id} />
+          : <>{boss ? <div className="mt-muteall"><span>{all.filter((p) => !p.me && p.st.mic).length ? `${all.filter((p) => !p.me && p.st.mic).length} mics on` : 'Everyone else is muted'}</span>
             <button className="mt-btn mt-sm mt-mutebtn" onClick={() => { call.hostMuteAll(); toast('Everyone else was muted.') }} disabled={!all.some((p) => !p.me && p.st.mic)}>{I.micOff}Mute everyone</button></div> : null}
           <ul className="mt-people">
-            {[...hands, ...all.filter((p) => !hands.includes(p))].map((p) => { const speaks = p.host || p.st.speak
+            {[...hands, ...all.filter((p) => !hands.includes(p))].map((p) => { const speaks = p.host || p.co || p.st.speak, canSteer = boss && !p.me && !p.host && (host || !p.co)
               return <li key={p.id}>
                 <span className="mt-av mt-av-sm" style={{ background: tone(p.id) }}>{initials(p.name)}</span>
-                <span className="mt-who"><b>{p.name || 'Guest'}{p.me ? ' (you)' : ''}</b><small>{p.host ? 'Host' : speaks ? 'Can speak' : 'Listening'}{p.st.hand ? ', hand raised' : ''}{p.link === 'joining' ? ', connecting' : p.link === 'weak' ? ', weak connection' : ''}</small></span>
+                <span className="mt-who"><b>{p.name || 'Guest'}{p.me ? ' (you)' : ''}</b><small>{p.host ? 'Host' : p.co ? 'Co-host' : speaks ? 'Can speak' : 'Listening'}{p.st.hand ? ', hand raised' : ''}{audioFirst && !p.host && !p.co ? (p.st.ask && !p.camOk ? ', asks to use their camera' : p.camOk && speaks ? ', camera allowed' : '') : ''}{p.link === 'joining' ? ', connecting' : p.link === 'weak' ? ', weak connection' : ''}</small></span>
                 {p.st.hand ? <span className="mt-hand-sm" aria-hidden="true">{I.hand}</span> : null}
                 {speaks ? <span className={'mt-mic-sm' + (p.st.mic ? '' : ' mt-off')} aria-label={p.st.mic ? 'Mic on' : 'Muted'}>{p.st.mic ? I.mic : I.micOff}</span> : null}
-                {host && !p.me && !p.host ? <span className="mt-acts">
-                  {p.st.mic ? <button className="mt-btn mt-xs mt-mutebtn" onClick={() => hostDo('mute', p)} aria-label={`Mute ${p.name || 'Guest'}`}>{I.micOff}Mute</button> : null}
+                {canSteer || (host && !p.me) ? <span className="mt-acts">
+                  {canSteer && audioFirst && !p.co && speaks && p.st.ask && !p.camOk ? <><button className="mt-btn mt-xs mt-go" onClick={() => hostDo('allow-cam', p)}>Allow camera</button><button className="mt-btn mt-xs mt-ghost" onClick={() => hostDo('deny-cam', p)}>Say no</button></>
+                    : canSteer && audioFirst && !p.co && speaks && p.camOk ? <button className="mt-btn mt-xs" onClick={() => hostDo('stop-cam', p)}>Stop camera</button> : null}
+                  {canSteer ? <>{p.st.mic ? <button className="mt-btn mt-xs mt-mutebtn" onClick={() => hostDo('mute', p)} aria-label={`Mute ${p.name || 'Guest'}`}>{I.micOff}Mute</button> : null}
                   {speaks ? <button className="mt-btn mt-xs" onClick={() => hostDo('stop-speak', p)}>Stop speaking</button> : <button className="mt-btn mt-xs mt-go" onClick={() => hostDo('allow-speak', p)}>Let speak</button>}
-                  <button className="mt-btn mt-xs mt-ghost" onClick={() => hostDo('remove', p)}>Remove</button>
+                  <button className="mt-btn mt-xs mt-ghost" onClick={() => hostDo('remove', p)}>Remove</button></> : null}
+                  {host && !p.me ? <button className="mt-btn mt-xs" onClick={() => hostDo(p.co ? 'unmake-cohost' : 'make-cohost', p)}>{p.co ? 'Remove co-host' : 'Make co-host'}</button> : null}
                 </span> : null}
               </li> })}
           </ul></>}
@@ -237,12 +274,13 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     <nav className="mt-bar" aria-label="Meeting controls">
       {canSpeak ? <>
         <button className={'mt-c' + (st.mic ? '' : ' mt-off')} aria-pressed={st.mic} onClick={toggleMic}>{st.mic ? I.mic : I.micOff}<span>{st.mic ? 'Mute' : 'Unmute'}</span></button>
-        {camOk ? <button className={'mt-c' + (st.cam ? '' : ' mt-off')} aria-pressed={st.cam} onClick={toggleCam}>{st.cam ? I.cam : I.camOff}<span>{st.cam ? 'Stop video' : 'Start video'}</span></button> : null}
+        {camOk ? <button className={'mt-c' + (st.cam ? '' : ' mt-off')} aria-pressed={st.cam} onClick={toggleCam}>{st.cam ? I.cam : I.camOff}<span>{st.cam ? 'Stop video' : 'Start video'}</span></button>
+          : canAsk ? <button className={'mt-c mt-wide mt-off' + (st.ask ? ' mt-on' : '')} aria-pressed={!!st.ask} onClick={askCam}>{I.camOff}<span>{st.ask ? 'Camera asked' : 'Ask for camera'}</span></button> : null}
         {canShare ? <button className={'mt-c mt-wide' + (st.screen ? ' mt-on' : '')} aria-pressed={st.screen} onClick={toggleShare}>{I.share}<span>{st.screen ? 'Stop sharing' : 'Share screen'}</span></button> : null}
       </> : null}
-      {host && canRecord() ? <button className={'mt-c' + (rec ? ' mt-recording' : '')} aria-pressed={!!rec} onClick={() => (rec ? stopRec() : setAskRec(true))}>{rec ? I.stop : I.rec}<span>{rec && RecTime ? <RecTime from={rec.at} paused={rec.pausedAt} pausedTotal={rec.pausedTotal} /> : rec ? 'Stop' : 'Record'}</span></button> : null}
-      {host && rec ? <button className={'mt-c' + (rec.pausedAt ? ' mt-on' : '')} aria-pressed={!!rec.pausedAt} onClick={pauseRec}>{rec.pausedAt ? I.rec : I.pause}<span>{rec.pausedAt ? 'Resume' : 'Pause'}</span></button> : null}
-      {host && canRecord() ? <button className={'mt-c mt-wide' + (noting ? ' mt-on' : '')} aria-pressed={noting} onClick={toggleNotes}>{I.notes}<span>{noting ? 'Stop notes' : 'AI notes'}</span></button> : null}
+      {boss && canRecord() ? <button className={'mt-c' + (rec ? ' mt-recording' : '')} aria-pressed={!!rec} onClick={() => (rec ? stopRec() : setAskRec(true))}>{rec ? I.stop : I.rec}<span>{rec && RecTime ? <RecTime from={rec.at} paused={rec.pausedAt} pausedTotal={rec.pausedTotal} /> : rec ? 'Stop' : 'Record'}</span></button> : null}
+      {boss && rec ? <button className={'mt-c' + (rec.pausedAt ? ' mt-on' : '')} aria-pressed={!!rec.pausedAt} onClick={pauseRec}>{rec.pausedAt ? I.rec : I.pause}<span>{rec.pausedAt ? 'Resume' : 'Pause'}</span></button> : null}
+      {boss && canRecord() ? <button className={'mt-c mt-wide' + (noting ? ' mt-on' : '')} aria-pressed={noting} onClick={toggleNotes}>{I.notes}<span>{noting ? 'Stop notes' : 'AI notes'}</span></button> : null}
       <button className={'mt-c' + (st.hand ? ' mt-on' : '')} aria-pressed={!!st.hand} onClick={toggleHand}>{I.hand}<span>{st.hand ? 'Lower hand' : 'Raise hand'}</span></button>
       <span className="mt-popwrap">
         <button className={'mt-c' + (pop === 'react' ? ' mt-on' : '')} aria-expanded={pop === 'react'} onClick={() => setPop((x) => (x === 'react' ? null : 'react'))}>{I.smile}<span>React</span></button>
@@ -260,7 +298,10 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {miniOk ? <button role="menuitem" onClick={openMini}>{I.mini}Mini window</button> : null}
           {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
-          {host ? <button role="menuitemcheckbox" aria-checked={!!st.cc} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{st.cc ? ': on' : pro ? '' : ' · Pro'}</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); setPollMake(true) }}>{I.people}Poll or quiz</button> : null}
+          {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
+          {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video</button> : null}
+          {boss ? <button role="menuitemcheckbox" aria-checked={!!st.cc} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{st.cc ? ': on' : proNow ? '' : ' · Pro'}</button> : null}
           {ccOn ? <button role="menuitemcheckbox" aria-checked={!ccHide} onClick={() => { setPop(null); setCcHide((x) => !x) }}>{I.chat}{ccHide ? 'Show captions' : 'Hide captions'}</button> : null}
           {!host ? <button role="menuitem" onClick={() => { setPop(null); setReporting(true) }}>{I.close}Report this meeting</button> : null}
         </span> : null}
@@ -284,7 +325,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
         <h2 className="mt-h2" id="mt-rec-h">Record this meeting?</h2>
         <p className="mt-p">Everyone sees that it’s being recorded. When you stop, the file saves to this device and goes nowhere else. Keep this tab open while recording.</p>
         {audioStart ? <p className="mt-hint">This meeting started as an audio call, so it records sound only, as an MP3.</p> : <div className="mt-seg" role="group" aria-label="What to record">
-          <button type="button" aria-pressed={!recAudio} onClick={() => setRecAudio(false)}>Video and audio{pro ? '' : ' · Pro'}</button>
+          <button type="button" aria-pressed={!recAudio} onClick={() => setRecAudio(false)}>Video and audio{proNow ? '' : ' · Pro'}</button>
           <button type="button" aria-pressed={recAudio} onClick={() => setRecAudio(true)}>Audio only</button>
         </div>}
         {(audioStart || recAudio) && canMp3() ? <div className="mt-recq"><span>MP3 quality</span><div className="mt-seg mt-seg-sm" role="group" aria-label="MP3 quality">
@@ -292,13 +333,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           <small>{recHigh ? '96 kbps: about 43 MB an hour' : '64 kbps: clear speech, about 29 MB an hour'}</small></div> : null}
         <p className="mt-hint">{(audioStart || recAudio) ? (canMp3() ? 'An MP3 that plays everywhere (WhatsApp, phones, computers). Best for notes later.' : 'Small file, about 30 MB an hour. Best for notes later.') : 'What you see on screen, up to about 400 MB an hour.'}</p>
         <div className="mt-col">
-          {!audioStart && !recAudio && !pro ? <p className="mt-hint">Video recording is part of Pro. MP3 (Audio only) is free.</p>
+          {!audioStart && !recAudio && !proNow ? <p className="mt-hint">Video recording is part of Pro. MP3 (Audio only) is free.</p>
             : <button className="mt-btn mt-rec-go" onClick={() => startRec(audioStart || recAudio)} autoFocus>{I.rec}Record</button>}
           <button className="mt-btn mt-ghost" onClick={() => setAskRec(false)}>Not now</button>
         </div>
       </div>
     </div> : null}
-    {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={{}} onClose={() => setShowNotes(false)} /> : null}
+    {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
+    {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
     {reporting && ReportBox ? <ReportBox onSend={sendReport} onClose={() => setReporting(false)} /> : null}
     <div className="mt-toasts" aria-live="polite">{toasts.map((t) => <p key={t.id} className="mt-toast">{t.text}</p>)}</div>
   </div>)
