@@ -1,0 +1,14 @@
+# Olexweb Meet's meeting point on Cloudflare's free Workers plan. Deploy from this folder: npx wrangler deploy
+name = "olexweb-meet-signal"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "MeetRoom"
+
+# Free plan: only SQLite-backed Durable Objects are allowed
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MeetRoom"]

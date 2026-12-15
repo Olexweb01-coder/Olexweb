@@ -1,0 +1,14 @@
+{
+  "name": "olexweb-meet-signal",
+  "private": true,
+  "type": "module",
+  "description": "Olexweb Meet's meeting point (signalling). Runs on Cloudflare's free Workers plan or on your own Node.js server.",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "start": "node src/node.js",
+    "test": "node test/run.mjs"
+  },
+  "dependencies": { "ws": "8.18.3" },
+  "devDependencies": { "wrangler": "4.171.1" }
+}
