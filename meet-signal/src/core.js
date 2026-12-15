@@ -77,6 +77,9 @@ export class Room {
   put(ws, a) { this.io.set(ws, a); if (!a.gone) this.here().set(a.i, { ws, a }) }
   card(a) { return { i: a.i, n: a.n, h: a.h, m: a.m || null } }
 
+  // checked before a connection is accepted, so a full meeting says so plainly (HTTP 409) instead of a dropped line
+  isFull(claims) { const idx = this.here(); return idx.size >= this.L.maxPeople && !idx.has(claims.i) }
+
   open(ws, claims) {
     const now = this.io.now(), idx = this.here()
     // the same person again (a new tab, or back after losing signal): the older connection gives way quietly

@@ -11,9 +11,14 @@ import { spawn } from 'node:child_process'
 const args = process.argv.slice(2), arg = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null }
 const SECRET = process.env.SIGNAL_SECRET || 'test-secret-only-for-tests-0123456789'
 const quick = args.includes('--quick')
+// --lag 250: pretend every note takes this long each way (like Lagos to Cloudflare), to prove the checks don't depend on a fast line
+const LAG = Number(arg('--lag')) || 0
+const later = (fn) => (LAG ? setTimeout(fn, LAG) : fn())
 let BASE = arg('--url'), local = null
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const results = []
+// wait until something is true (checked every 50 ms), up to `ms`; real networks are slower than a sandbox
+const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await sleep(50) } return !!fn() }
 function check(name, ok, detail = '') { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`) }
 const pct = (arr, p) => { if (!arr.length) return 0; const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] }
 
@@ -26,7 +31,7 @@ class Device {
       const ws = this.ws = new WebSocket(`${BASE}/room/${this.room}?t=${encodeURIComponent(t)}`)
       let done = false
       const fin = (v) => { if (!done) { done = true; resolve(v) } }
-      ws.on('message', (raw) => {
+      ws.on('message', (raw) => later(() => {
         const s = raw.toString(); if (s === 'pong') { this.pong = true; return }
         const m = JSON.parse(s)
         if (m.t === 'hello') { for (const p of m.peers) this.peers.set(p.i, p); this.count = m.count; this.hello = m; if (this.onHello) this.onHello(); fin(true) }
@@ -34,14 +39,14 @@ class Device {
         else if (m.t === 'from') { this.got.push(m); if (m.d && m.d.at) this.lat.push(Date.now() - m.d.at); if (m.d && m.d.kind === 'offer' && !m.all) this.send({ t: 'to', to: m.f, d: { kind: 'answer', sdp: 'x'.repeat(2500), at: Date.now() } }) }
         else if (m.t === 'meta') { const p = this.peers.get(m.i); if (p) p.m = m.d }
         else if (m.t === 'err') this.errs.push(m)
-      })
-      ws.on('close', (code) => { this.closedCode = code; fin(false) })
-      ws.on('error', () => fin(false))
+      }))
+      ws.on('close', (code) => later(() => { this.closedCode = code; fin(false) }))
+      ws.on('error', () => later(() => fin(false)))
       ws.on('unexpected-response', (_, res) => { this.refused = res.statusCode; fin(false) })
     })
   }
-  send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(typeof o === 'string' ? o : JSON.stringify(o)) }
-  drop() { try { this.ws.terminate() } catch {} }            // signal lost: no goodbye
+  send(o) { const t = typeof o === 'string' ? o : JSON.stringify(o); later(() => { if (this.ws && this.ws.readyState === 1) this.ws.send(t) }) }
+  drop() { later(() => { try { this.ws.terminate() } catch {} }) }            // signal lost: no goodbye
   bye() { this.send({ t: 'bye' }) }
   offerTo(ids) { for (const i of ids) this.send({ t: 'to', to: i, d: { kind: 'offer', sdp: 'x'.repeat(4000), at: Date.now() } }) }
 }
@@ -51,15 +56,15 @@ async function functional() {
   const R = 'm_func_' + Date.now()
   const a = new Device(R, 'h_a', { host: 1 }), b = new Device(R, 'g_b')
   check('a device with a good ticket joins', await a.connect())
-  await b.connect(); await sleep(400)
+  await b.connect(); await until(() => a.peers.has('g_b') && a.count === 2)
   check('the first device is told who joined', a.peers.has('g_b') && a.count === 2, `count ${a.count}`)
   check('the new device gets the list of who is here', b.peers.has('h_a'))
-  b.send({ t: 'to', to: 'h_a', d: { kind: 'offer', sdp: 'x', at: Date.now() } }); await sleep(300)
+  b.send({ t: 'to', to: 'h_a', d: { kind: 'offer', sdp: 'x', at: Date.now() } }); await until(() => b.got.some((m) => m.f === 'h_a' && m.d.kind === 'answer'))
   check('a note reaches one person', a.got.some((m) => m.f === 'g_b' && m.d.kind === 'offer'))
   check('the answer comes back', b.got.some((m) => m.f === 'h_a' && m.d.kind === 'answer'))
-  a.send({ t: 'meta', d: { wifi: 1, score: 90 } }); await sleep(300)
+  a.send({ t: 'meta', d: { wifi: 1, score: 90 } }); await until(() => b.peers.get('h_a') && b.peers.get('h_a').m)
   check('details updates reach others', b.peers.get('h_a') && b.peers.get('h_a').m && b.peers.get('h_a').m.score === 90)
-  b.send('ping'); await sleep(300)
+  b.send('ping'); await until(() => b.pong)
   check('keep-alive ping is answered', !!b.pong)
   const bad = new Device(R, 'x_bad'); const forged = (await makeTicket('wrong-secret', { r: R, i: 'x_bad', n: 'x', h: 1, e: Math.floor(Date.now() / 1000) + 60 }))
   check('a forged ticket is refused', !(await bad.connect(forged)))
@@ -68,24 +73,24 @@ async function functional() {
   const old = new Device(R, 'x_old'); const expired = await makeTicket(SECRET, { r: R, i: 'x_old', n: 'x', h: 0, e: Math.floor(Date.now() / 1000) - 5 })
   check('an expired ticket is refused', !(await old.connect(expired)))
   // the same person again (network switch): the old connection gives way, others see no "left"
-  const b2 = new Device(R, 'g_b'); await b2.connect(); await sleep(500)
+  const b2 = new Device(R, 'g_b'); await b2.connect(); await until(() => b.closedCode != null); await sleep(500 + 2 * LAG)
   check('rejoining replaces the old connection', b.closedCode === 4001, `old closed with ${b.closedCode}`)
   check('others still see them (no false "left")', a.peers.has('g_b') && a.count === 2, `count ${a.count}`)
-  b2.send({ t: 'to', to: 'nobody', d: 1 }); await sleep(200)
+  b2.send({ t: 'to', to: 'nobody', d: 1 }); await until(() => b2.errs.some((e) => e.c === 'gone'))
   check('a note to someone who left says so', b2.errs.some((e) => e.c === 'gone'))
-  b2.send('{"t":"all","d":"' + 'x'.repeat(LIMITS.noteBytes + 10) + '"}'); await sleep(300)
+  b2.send('{"t":"all","d":"' + 'x'.repeat(LIMITS.noteBytes + 10) + '"}'); await until(() => b2.errs.some((e) => e.c === 'big')); await sleep(300)
   check('an oversized note is refused, connection kept', b2.errs.some((e) => e.c === 'big') && b2.ws.readyState === 1)
-  for (let i = 0; i < LIMITS.burst + 50; i++) b2.send({ t: 'all', d: i }); await sleep(400)
+  for (let i = 0; i < LIMITS.burst + 50; i++) b2.send({ t: 'all', d: i }); await until(() => b2.errs.some((e) => e.c === 'slow')); await sleep(1500 + 2 * LAG)
   check('a flood is slowed, not passed on', b2.errs.some((e) => e.c === 'slow') && a.got.filter((m) => m.all).length <= LIMITS.burst + 5, `${a.got.filter((m) => m.all).length} passed`)
-  b2.drop(); await sleep(600)
+  b2.drop(); await until(() => !a.peers.has('g_b') && a.count === 1, 15000)
   // a full meeting turns the next person away clearly
   const F = 'm_full_' + Date.now(), fill = []; for (let i = 0; i < LIMITS.maxPeople; i++) fill.push(new Device(F, 'g_' + i))
   await join(fill, 2000)
-  const extra = new Device(F, 'g_extra'); await extra.connect(); await sleep(300)
-  check(`a meeting of ${LIMITS.maxPeople} turns the next person away with "full"`, extra.errs.some((e) => e.c === 'full') && extra.closedCode === 4009, `code ${extra.closedCode}`)
+  const extra = new Device(F, 'g_extra'); await extra.connect()
+  check(`a meeting of ${LIMITS.maxPeople} turns the next person away with "full"`, extra.refused === 409 || (extra.errs.some((e) => e.c === 'full') && extra.closedCode === 4009), `answer ${extra.refused || extra.closedCode}`)
   for (const d of fill) d.drop()
   check('signal lost: others are told they left', !a.peers.has('g_b') && a.count === 1, `count ${a.count}`)
-  a.bye(); await sleep(1500)
+  a.bye(); await until(() => a.closedCode != null)
   check('saying goodbye closes cleanly', a.closedCode === 1000, `code ${a.closedCode}`)
 }
 
@@ -109,7 +114,7 @@ async function crowd(label, { rooms, size, spread, links, churn = 0.1 }) {
   const answered = all.reduce((n, d) => n + d.got.filter((m) => m.d && m.d.kind === 'answer').length, 0)
   const lat = all.flatMap((d) => d.lat)
   check(`${label}: every connection note answered`, answered >= sent * 0.999, `${answered}/${sent}`)
-  check(`${label}: notes arrive fast`, pct(lat, 95) < 500, `p50 ${pct(lat, 50)} ms, p95 ${pct(lat, 95)} ms, p99 ${pct(lat, 99)} ms`)
+  check(`${label}: notes arrive fast`, pct(lat, 95) < 500 + 2 * LAG, `p50 ${pct(lat, 50)} ms, p95 ${pct(lat, 95)} ms, p99 ${pct(lat, 99)} ms`)
   // churn: some lose signal, some come back on a new network, some leave properly
   const n = Math.max(1, Math.floor(all.length * churn)), shuffled = [...all].sort(() => Math.random() - 0.5)
   const dropped = shuffled.slice(0, n), back = dropped.slice(0, Math.floor(n / 2)), leavers = shuffled.slice(n, n + Math.floor(n / 2))

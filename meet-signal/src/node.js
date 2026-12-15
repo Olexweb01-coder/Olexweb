@@ -7,7 +7,7 @@ import http from 'node:http'
 import { WebSocketServer } from 'ws'
 import { Room, readTicket, validRoom, LIMITS } from './core.js'
 
-export const VERSION = 'stage0-1'
+export const VERSION = 'stage0-2'
 
 export function startServer({ port = 8787, secret = process.env.SIGNAL_SECRET, limits = LIMITS, quiet = false } = {}) {
   if (!secret) throw new Error('SIGNAL_SECRET is not set.')
@@ -37,6 +37,7 @@ export function startServer({ port = 8787, secret = process.env.SIGNAL_SECRET, l
     const url = new URL(req.url, 'http://x'), m = url.pathname.match(/^\/room\/([^/]+)$/)
     const claims = m && validRoom(m[1]) ? await readTicket(secret, url.searchParams.get('t')) : null
     if (!claims || claims.r !== m[1]) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return }
+    if (roomFor(m[1]).room.isFull(claims)) { socket.write('HTTP/1.1 409 Conflict\r\n\r\n'); socket.destroy(); return }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const r = roomFor(m[1])
       r.sockets.add(ws); stats.opened++

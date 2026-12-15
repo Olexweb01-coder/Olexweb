@@ -14,7 +14,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Room, readTicket, validRoom } from './core.js'
 
-const VERSION = 'stage0-1'
+const VERSION = 'stage0-2'
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export default {
@@ -53,6 +53,7 @@ export class MeetRoom extends DurableObject {
     const url = new URL(request.url)
     const claims = await readTicket(this.env.SIGNAL_SECRET, url.searchParams.get('t'))
     if (!claims) return json({ error: 'Ticket refused.' }, 403)
+    if (this.room.isFull(claims)) return json({ error: 'This meeting is full.', c: 'full' }, 409)
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
     this.room.open(server, claims)
