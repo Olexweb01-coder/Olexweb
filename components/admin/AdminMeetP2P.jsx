@@ -1,0 +1,59 @@
+'use client'
+// Admin → Meetings → Usage: peer-to-peer calls (stage 0). Shows whether the free meeting point on Cloudflare is set up
+// and answering, today's use of Cloudflare's free daily budget, where a new meeting would go and why, and the test
+// group. Nothing here changes any meeting yet: every meeting still uses LiveKit. The guard itself: lib/meet/p2p.js.
+import { useEffect, useState } from 'react'
+import { toast } from './ui'
+
+const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+const lagosTime = (iso) => { const d = new Date(new Date(iso).getTime() + 3600e3); return `${d.getUTCHours() % 12 || 12}${d.getUTCHours() < 12 ? ' AM' : ' PM'} Lagos` }
+const WHY = {
+  'not-set-up': 'the meeting point isn’t set up yet (MEET_SIGNAL_URL and MEET_SIGNAL_SECRET on the server)',
+  'not-answering': 'the meeting point isn’t answering right now',
+  'free-budget': 'today’s free Cloudflare budget is over 80% used',
+  ok: 'the meeting point is answering and the free budget has room',
+}
+
+export default function AdminMeetP2P() {
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [list, setList] = useState(''), [busy, setBusy] = useState(false)
+  const call = (body) => fetch('/admin/api/meetings', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const load = async () => {
+    const r = await call({ action: 'p2p' }).catch(() => null), j = r ? await r.json().catch(() => null) : null
+    if (!r || !r.ok || !j) { setErr((j && j.error) || 'Couldn’t load.'); return }
+    setErr(''); setD(j); setList((j.testers || []).join('\n'))
+  }
+  useEffect(() => { load() }, [])
+  async function save() {
+    setBusy(true)
+    const r = await call({ action: 'p2p-testers', testers: list }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}
+    setBusy(false)
+    if (!r || !r.ok) { toast(j.error || 'That didn’t save.'); return }
+    toast('Test group saved.'); load()
+  }
+  const b = d && d.budget, lvl = !b ? 'ok' : b.pct >= 80 ? 'stop' : b.pct >= 50 ? 'warn' : 'ok'
+  return (<section className={'mg-box p2'} id="p2p">
+    <h2>Peer-to-peer calls <span className="p2-tag">Stage 0: getting ready</span></h2>
+    <p className="p2-dim">Calls will run between people’s own devices, with a free meeting point on Cloudflare introducing them. <b>Every meeting still uses LiveKit</b> until stage 1 is switched on for the test group.</p>
+    {err ? <p className="p2-dim">{err}</p> : !d ? <p className="p2-dim">Loading…</p> : <>
+      <p className="p2-line"><span className={'p2-dot ' + (d.answering ? 'p2-ok' : d.configured ? 'p2-down' : '')} />Meeting point: <b>{d.answering ? 'Working' : d.configured ? 'Not answering' : 'Not set up yet'}</b>{d.version ? <span className="p2-dim"> · version {d.version}</span> : null}</p>
+      <div className={'p2-stat p2-' + lvl}>
+        <span>Cloudflare free budget today</span>
+        <b>{b.pct}% <small>used</small></b>
+        <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label="Free budget used today"><i style={{ width: Math.min(100, b.pct) + '%' }} /><em style={{ left: d.guard * 100 + '%' }} /></div>
+        <small>{num(b.joins)} joins today · about {num(b.joinsLeft)} more before the 80% line, where new meetings go to LiveKit. Resets {lagosTime(b.resetsAt)}. {b.real ? 'Uses Cloudflare’s own count.' : 'Estimated (Cloudflare’s own count shows once its optional read-only token is added).'} Free plan: it never bills, it only refuses.</small>
+      </div>
+      <p className="p2-line">If peer to peer were on, a new meeting would use: <b>{d.verdict.use === 'p2p' ? 'peer to peer' : 'LiveKit'}</b>, because {WHY[d.verdict.why] || d.verdict.why}.</p>
+      <details className="p2-test">
+        <summary>Test group ({(d.testers || []).length})</summary>
+        <p className="p2-dim">Meet account emails, one per line. These people try each stage first. Aim for 5 to 10 on different networks (MTN, Airtel, Glo, home Wi‑Fi), with at least one iPhone.</p>
+        <textarea className="input" rows={5} value={list} onChange={(e) => setList(e.target.value)} aria-label="Test group emails" />
+        <button className="btn btn-green" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save test group'}</button>
+      </details>
+    </>}
+    <style dangerouslySetInnerHTML={{ __html: `.p2 h2{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.p2-tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+.p2-dim{color:var(--dim);font-size:14px;line-height:1.55}.p2-line{margin:10px 0;font-size:14.5px}.p2-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:#888}.p2-dot.p2-ok{background:var(--green)}.p2-dot.p2-down{background:#e5484d}
+.p2-stat{display:grid;gap:4px;padding:14px;border-radius:14px;border:1px solid var(--line);margin:10px 0}.p2-stat>span{font-size:13px;font-weight:600;color:var(--dim)}.p2-stat b{font-size:24px;font-weight:800}.p2-stat b small{font-size:14px;color:var(--dim)}.p2-stat>small{font-size:13px;color:var(--dim);line-height:1.5}
+.p2-bar{position:relative;height:10px;border-radius:999px;background:rgba(242,239,233,.08);overflow:hidden;margin:4px 0}.p2-bar i{display:block;height:100%;border-radius:999px;background:var(--green)}.p2-bar em{position:absolute;top:0;bottom:0;width:2px;background:#ef7a6a}
+.p2-warn .p2-bar i{background:#f0b35e}.p2-stop .p2-bar i{background:#ef7a6a}.p2-test{margin-top:10px}.p2-test summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}.p2-test textarea{width:100%;font-size:16px;margin:8px 0}` }} />
+  </section>)
+}
