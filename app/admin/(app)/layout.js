@@ -19,6 +19,7 @@ export default async function AppLayout({ children }) {
   const G = (id, label, ic, items) => { const list = items.filter(Boolean); return list.length ? { group: id, label, ic, items: list } : null }
   const nav = [
     ['/admin/overview', 'home', 'Overview'],
+    owner && ['/admin/analytics', 'chart', 'Analytics'],                            // every section's numbers in one place
     G('ai', 'Olex AI', 'assistant', [owner && ['/admin/assistant', 'assistant', 'Olex Assistant'], owner && ['/admin/memory', 'memory', 'Memory']]),
     G('content', 'Content & automation', 'youtube', [
       owner && ['/admin/automation', 'today', 'Automation today', 0, [], ['/admin/automation/facebook']],
