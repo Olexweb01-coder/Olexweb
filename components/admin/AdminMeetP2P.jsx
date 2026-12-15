@@ -59,7 +59,7 @@ export default function AdminMeetP2P() {
       </div>
       {d.relay ? (() => { const r = d.relay, gb = (x) => (x < 1e10 ? (x / 1e9).toFixed(2) : num(x / 1e9)), rl = r.pct >= 100 ? 'stop' : r.pct >= 70 ? 'warn' : 'ok'
         const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
-        const per = r.period || {}, how = per.from === 'cloudflare' ? 'billing month read from Cloudflare' : per.from === 'admin' ? 'billing month from the day set below' : 'the last 31 days (billing day not known yet, safe whatever it is)'
+        const per = r.period || {}, how = per.from === 'cloudflare' ? 'your Cloudflare billing month (read from Cloudflare)' : per.from === 'admin' ? 'your Cloudflare billing month (the day set below)' : 'your Cloudflare billing month (from the day Realtime was turned on; Cloudflare shows the date once there is usage)'
         return <div className={'p2-stat p2-' + rl}>
           <span>Relay (for networks that block direct links)</span>
           {r.configured ? <><b>{gb(r.bytes)} GB <small>of {gb(r.stop)} GB</small></b>
