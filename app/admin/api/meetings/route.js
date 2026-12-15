@@ -27,6 +27,7 @@ export async function POST(request) {
     if (b.action === 'usage') return { usage: await U.usageNow(), databases: await U.databases(), presets: U.PRESETS, aws: await U.awsCredit().catch(() => null) }
     if (b.action === 'limits') return U.saveLimits({ minutes: b.minutes, people: b.people })
     if (b.action === 'p2p') return (await import('@/lib/meet/p2p')).adminStatus()                  // peer-to-peer calls, stage 0
+    if (b.action === 'p2p-engine') return (await import('@/lib/meet/p2p')).saveEngine(String(b.engine || ''))
     if (b.action === 'p2p-testers') return (await import('@/lib/meet/p2p')).saveTesters(b.testers)
     // Install B: Business (pricing, support, invoices, announcements, gifts)
     if (b.action === 'console') return D.consoleData()
