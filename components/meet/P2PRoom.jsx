@@ -45,9 +45,10 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'muted-by-host') toast('The host muted your microphone.')
       else if (t === 'may-speak') toast('The host let you speak. Turn on your microphone when you’re ready.')
       else if (t === 'stop-speak') toast('The host stopped you speaking.')
+      else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
       else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
-      else if (t === 'closed') onDone(d === 'ended' ? 'ended' : d === 'removed' ? 'removed' : d === 'full' ? 'full' : d === 'elsewhere' ? 'elsewhere' : 'left')
+      else if (t === 'closed') onDone(d === 'moved' ? 'moved' : d === 'ended' ? 'ended' : d === 'removed' ? 'removed' : d === 'full' ? 'full' : d === 'elsewhere' ? 'elsewhere' : 'left', { ...call.state })
     } })
     callRef.current = call
     call.start({ mic, cam })

@@ -66,6 +66,7 @@ export class P2PCall {
     this.worker.postMessage({ t: 'me', id: this.me })
     if (mic && this.state.speak) await this.setMic(true).catch((e) => this.emit('error', e))
     if (cam && this.state.speak) await this.setCam(true).catch((e) => this.emit('error', e))
+    this.startedAt = now()
     this.connectSignal()
     this.every(250, () => this.levels())
     this.every(1000, () => this.watchLinks())
@@ -145,7 +146,7 @@ export class P2PCall {
   // someone is here. On hello (they were here first) this device starts the link; on a roster add they start it.
   arrive(card, iStart) {
     let p = this.people.get(card.i)
-    if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false }; this.people.set(card.i, p) }
+    if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false, since: now() }; this.people.set(card.i, p) }
     else { p.card = { ...card, j: Math.min(card.j, p.card.j || card.j) }; p.away = 0 }   // back: keep their first join time (the key keeper doesn't change)
     if (iStart && (!p.link || p.link.dead)) this.makeLink(p, true)
     const held = this.early && this.early.get(card.i)
@@ -212,6 +213,7 @@ export class P2PCall {
   async onNote(from, d) {
     if (d.kind === 'key') return this.gotKey(from, d)
     if (d.kind === 'need-key') return this.giveKey(from, true)
+    if (d.kind === 'moved') return this.checkIn()                     // someone says the call moved to LiveKit: Olexweb confirms it
     let p = this.people.get(from)
     if (!p) {                                                          // their note beat the news that they arrived (lists are grouped every 250 ms): hold it
       const q = this.early || (this.early = new Map()), list = q.get(from) || []
@@ -277,8 +279,43 @@ export class P2PCall {
       if (bad > 1500 && (bad - 1500) % 4000 < 1000) this.restart(p)   // at 1.5 s, then every 4 s
       if (L.offerer && bad > 20_000) this.makeLink(p, true)           // rebuild from scratch
     }
-    for (const p of this.people.values()) if (p.link && (p.link.pc.connectionState === 'connected')) p.link.everUp = true
+    for (const p of this.people.values()) if (p.link && (p.link.pc.connectionState === 'connected')) { p.link.everUp = true; p.everUp = true }
+    this.checkStuck(t)
     this.changed()
+  }
+  // Someone this device can't reach at all (e.g. a network that blocks direct links, and no relay): while both are in
+  // the call and the meeting point is working, never linked within 25 s, or a link down for 45 s. Then the whole call
+  // moves to LiveKit (Olexweb decides; one meeting can't be split) and everyone follows.
+  checkStuck(t) {
+    if (this.moving || this.closed || !this.wsUp || (typeof navigator !== 'undefined' && navigator.onLine === false)) { this.stuckOk = t; return }
+    const okSince = this.stuckOk || this.startedAt || t
+    if (t - okSince < 10_000) return                                   // our own connection only just came back: give it a moment
+    const bad = [...this.people.values()].find((p) => {
+      if (p.away) return false
+      const L = p.link, up = L && (L.pc.connectionState === 'connected' || L.pc.iceConnectionState === 'connected' || L.pc.iceConnectionState === 'completed')
+      if (up) return false
+      if (!p.everUp) return t - Math.max(p.since || t, okSince) > 25_000
+      return L && L.badSince && t - Math.max(L.badSince, okSince) > 45_000
+    })
+    if (bad) this.moveCall()
+  }
+  async moveCall() {
+    if (this.moving || this.closed) return
+    this.moving = true
+    this.emit('moving')
+    try {
+      const r = await fetch('/api/meet/p2p', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code: this.code, as: this.me, seat: this.info.seat, move: true }) })
+      const j = await r.json().catch(() => null)
+      if (j && j.ended) return this.leave('ended')
+      if (j && j.moved) return this.movedOut(true)
+    } catch {}
+    setTimeout(() => { this.moving = false; this.stuckOk = now() }, 15_000)   // LiveKit couldn't take it: try again a little later
+  }
+  // the call is now on LiveKit: tell everyone through the meeting point (they each confirm with Olexweb), then go
+  movedOut(tell) {
+    if (this.closed) return
+    if (tell) for (const id of this.people.keys()) this.note(id, { kind: 'moved' })
+    setTimeout(() => this.leave('moved'), tell ? 150 : 0)
   }
 
   // ---------- lanes: voice, camera, screen ----------
@@ -497,6 +534,7 @@ export class P2PCall {
       .then((j) => {
         if (!j) return
         if (j.ended && !leaving) return this.leave('ended')
+        if (j.moved && !leaving) return this.movedOut(false)
         if (j.relay === false && this.relay.ok) this.useRelay(null)
         else if (j.relay && j.relay.ice) this.useRelay(j.relay)
       }).catch(() => {})

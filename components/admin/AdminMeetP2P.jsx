@@ -31,6 +31,13 @@ export default function AdminMeetP2P() {
     if (!r || !r.ok) { toast(j.error || 'That didn’t save.'); return }
     toast(engine === 'off' ? 'Peer to peer is off. New meetings use LiveKit.' : 'Peer to peer is on for the test group.'); load()
   }
+  async function saveDay(day) {
+    setBusy(true)
+    const r = await call({ action: 'p2p-billday', day: String(day || '').trim() }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}
+    setBusy(false)
+    if (!r || !r.ok) { toast(j.error || 'That didn’t save.'); return }
+    toast('Billing day saved.'); load()
+  }
   async function save() {
     setBusy(true)
     const r = await call({ action: 'p2p-testers', testers: list }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}
@@ -50,14 +57,24 @@ export default function AdminMeetP2P() {
         <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label="Free budget used today"><i style={{ width: Math.min(100, b.pct) + '%' }} /><em style={{ left: d.guard * 100 + '%' }} /></div>
         <small>{num(b.joins)} joins today · about {num(b.joinsLeft)} more before the 80% line, where new meetings go to LiveKit. Resets {lagosTime(b.resetsAt)}. {b.real ? 'Uses Cloudflare’s own count.' : 'Estimated (Cloudflare’s own count shows once its optional read-only token is added).'} Free plan: it never bills, it only refuses.</small>
       </div>
-      {d.relay ? (() => { const r = d.relay, gb = (x) => (x / 1e9).toFixed(x < 1e10 ? 2 : 0), rl = r.pct >= 100 ? 'stop' : r.pct >= 70 ? 'warn' : 'ok'
+      {d.relay ? (() => { const r = d.relay, gb = (x) => (x < 1e10 ? (x / 1e9).toFixed(2) : num(x / 1e9)), rl = r.pct >= 100 ? 'stop' : r.pct >= 70 ? 'warn' : 'ok'
+        const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+        const per = r.period || {}, how = per.from === 'cloudflare' ? 'billing month read from Cloudflare' : per.from === 'admin' ? 'billing month from the day set below' : 'the last 31 days (billing day not known yet, safe whatever it is)'
         return <div className={'p2-stat p2-' + rl}>
-          <span>Relay this month (for networks that block direct links)</span>
+          <span>Relay (for networks that block direct links)</span>
           {r.configured ? <><b>{gb(r.bytes)} GB <small>of {gb(r.stop)} GB</small></b>
-            <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, r.pct)} aria-label="Relay used this month"><i style={{ width: Math.min(100, r.pct) + '%' }} /></div>
-            <small>{r.open ? 'On.' : 'Stopped for this month: calls connect directly only, until the 1st (1 AM Lagos).'} Cloudflare’s free relay allowance is {gb(r.free)} GB a month; Olexweb stops using it at {gb(r.stop)} GB, so it never reaches the paid part. Most calls go direct and use none. {num(r.passes)} passes given this month.</small></>
-            : <small>Not set up yet. Calls still work on most networks; a few strict mobile networks may stay on “Connecting…” until it’s added.</small>}
+            <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, r.pct)} aria-label="Relay used this billing month"><i style={{ width: Math.min(100, r.pct) + '%' }} /></div>
+            <small>{per.start ? <>Counting {day(per.start)}{per.end ? <> to {day(per.end)}</> : <> to now</>}: {how}. </> : null}
+              {r.reads ? <>Cloudflare’s relay count: <b>{r.cloudflare == null ? 'not readable right now' : gb(r.cloudflare) + ' GB'}</b> · Cloudflare’s bill (all Realtime): <b>{r.billed == null ? 'not readable right now' : gb(r.billed) + ' GB'}</b> · </> : <>Cloudflare’s own counts: <b>not connected (read-only key not added)</b> · </>}devices’ count: <b>{gb(r.ours)} GB</b>. The highest is used.{r.cloudflareError ? <> ({r.cloudflareError})</> : null}{' '}
+              {r.open ? 'On.' : 'Stopped until the next billing month: passes are cancelled and calls connect directly only.'} Free allowance {gb(r.free)} GB a month, shared by the relay, SFU and MoQ (Olexweb uses only the relay); Olexweb stops at {gb(r.stop)} GB. {num(r.passes)} passes this period.</small>
+            <form className="p2-bill" onSubmit={(e) => { e.preventDefault(); saveDay(e.currentTarget.day.value) }}>
+              <label>Cloudflare billing day <small>(only if Cloudflare’s date is different: Manage Account → Billing; leave empty to use Cloudflare’s)</small>
+                <input className="input" name="day" type="number" min={1} max={31} inputMode="numeric" defaultValue={per.from === 'admin' ? per.day : ''} placeholder={per.day ? String(per.day) : '—'} /></label>
+              <button className="btn" disabled={busy}>Save</button>
+            </form></>
+            : <small>Not set up yet. Calls still work on most networks; anyone who can’t connect is moved to LiveKit with everyone in their call.</small>}
         </div> })() : null}
+      {d.moves ? <p className="p2-dim">{num(d.moves)} test {d.moves === 1 ? 'call' : 'calls'} moved to LiveKit this month because someone couldn’t connect.</p> : null}
       <div className="p2-switch" role="group" aria-label="Peer-to-peer calls">
         <button className={'btn' + (d.engine === 'off' ? ' btn-green' : '')} aria-pressed={d.engine === 'off'} disabled={busy} onClick={() => setEngine('off')}>Off</button>
         <button className={'btn' + (d.engine === 'testers' ? ' btn-green' : '')} aria-pressed={d.engine === 'testers'} disabled={busy || !(d.testers || []).length} onClick={() => setEngine('testers')}>On for the test group</button>
@@ -73,8 +90,8 @@ export default function AdminMeetP2P() {
     </>}
     <style dangerouslySetInnerHTML={{ __html: `.p2 h2{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.p2-tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
 .p2-dim{color:var(--dim);font-size:14px;line-height:1.55}.p2-line{margin:10px 0;font-size:14.5px}.p2-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:#888}.p2-dot.p2-ok{background:var(--green)}.p2-dot.p2-down{background:#e5484d}
-.p2-stat{display:grid;gap:4px;padding:14px;border-radius:14px;border:1px solid var(--line);margin:10px 0}.p2-stat>span{font-size:13px;font-weight:600;color:var(--dim)}.p2-stat b{font-size:24px;font-weight:800}.p2-stat b small{font-size:14px;color:var(--dim)}.p2-stat>small{font-size:13px;color:var(--dim);line-height:1.5}
+.p2-stat{display:grid;gap:4px;padding:14px;border-radius:14px;border:1px solid var(--line);margin:10px 0}.p2-stat>span{font-size:13px;font-weight:600;color:var(--dim)}.p2-stat b{font-size:24px;font-weight:800}.p2-stat b small{font-size:14px;color:var(--dim)}.p2-stat>small{font-size:13px;color:var(--dim);line-height:1.5}.p2-stat small b{font-size:inherit;font-weight:700;color:var(--text,inherit)}
 .p2-bar{position:relative;height:10px;border-radius:999px;background:rgba(242,239,233,.08);overflow:hidden;margin:4px 0}.p2-bar i{display:block;height:100%;border-radius:999px;background:var(--green)}.p2-bar em{position:absolute;top:0;bottom:0;width:2px;background:#ef7a6a}
-.p2-warn .p2-bar i{background:#f0b35e}.p2-stop .p2-bar i{background:#ef7a6a}.p2-switch{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}.p2-switch .btn{min-height:44px}.p2-test{margin-top:10px}.p2-test summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}.p2-test textarea{width:100%;font-size:16px;margin:8px 0}` }} />
+.p2-warn .p2-bar i{background:#f0b35e}.p2-stop .p2-bar i{background:#ef7a6a}.p2-switch{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}.p2-switch .btn{min-height:44px}.p2-test{margin-top:10px}.p2-test summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}.p2-test textarea{width:100%;font-size:16px;margin:8px 0}.p2-bill{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-top:8px}.p2-bill label{display:grid;gap:4px;font-size:13px;font-weight:600}.p2-bill input{width:90px;font-size:16px;min-height:44px}.p2-bill .btn{min-height:44px}` }} />
   </section>)
 }

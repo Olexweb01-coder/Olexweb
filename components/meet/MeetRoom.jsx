@@ -89,6 +89,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const idleRef = useRef({ endAt: 0, sent: 0, ending: 0 }), [idleLeft, setIdleLeft] = useState(null)   // Install 61: the quiet-meeting clock
   const [picBroken, setPicBroken] = useState(false)   // Install 60: their photo in the lobby (letters if it won't load)
   const [p2p, setP2P] = useState(null)                                       // a peer-to-peer test call (lib/meet/p2p.js decides)
+  const [rejoin, setRejoin] = useState(0), rejoinRef = useRef(false)        // a peer-to-peer call that moved to LiveKit: join again, mic and camera as they were (no new-meeting prompts)
   const [phase, setPhase] = useState(initialState === 'ended' ? 'ended' : initialState === 'unavailable' ? 'unavailable' : 'lobby')
   const [name, setName] = useState(hostName || ''), [micOn, setMicOn] = useState(false), [camOn, setCamOn] = useState(false), [saver, setSaver] = useState(false)
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [toasts, setToasts] = useState([])
@@ -196,9 +197,11 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         if (previewTrack.current) { previewTrack.current.stop(); previewTrack.current = null }
         joinInfo.current = j; setHost(!!j.host); setStartedAt(Date.now()); setP2P({ info: j, dev, name: n, mic: micOn, cam: camOn }); setPhase('p2p'); return
       }
+      if (rejoinRef.current) { j.moved = true; rejoinRef.current = false }
       joinInfo.current = j; setHost(!!j.host); setVideoOk(j.video !== false); setProNow(j.pro !== false); setExtraOk(!!j.extraOk); await connect(j)
     } catch (err) { setPhase('lobby'); setError(err.message || 'Couldn’t join. Check your connection and try again.') }
   }
+  useEffect(() => { if (rejoin) { toast('Someone couldn’t connect directly, so this call moved to Olexweb’s servers. Reconnecting…'); join() } }, [rejoin]) // eslint-disable-line react-hooks/exhaustive-deps
   // the waiting screen asks every 10 seconds whether the host has started (Install 75: was 5; skipped while the tab is hidden)
   useEffect(() => {
     if (phase !== 'waiting') return
@@ -651,7 +654,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
 
   // ---------- screens other than the room ----------
   if (phase === 'p2p' && p2p) return <P2PRoom {...p2p} code={code} title={title} link={hereLink(code)} ui={{ I, Chat, Elapsed, tone, initials, REACTIONS }}
-    onDone={(why) => { setP2P(null); if (why === 'full') { setPhase('lobby'); setError('This test call is full (50 people).') } else setPhase(why === 'ended' ? 'ended' : why === 'removed' ? 'removed' : 'left') }} />
+    onDone={(why, st) => { setP2P(null); if (why === 'moved') { setMicOn(!!(st && st.mic)); setCamOn(!!(st && st.cam)); setPhase('joining'); rejoinRef.current = true; setRejoin((n) => n + 1); return } if (why === 'full') { setPhase('lobby'); setError('This test call is full (50 people).') } else setPhase(why === 'ended' ? 'ended' : why === 'removed' ? 'removed' : 'left') }} />
   if (phase !== 'in') return (<div className="mt mt-solo">{showNotes ? <NotesPanel code={code} title={title} make who={seat()} onClose={() => setShowNotes(false)} /> : null}
     <header className="mt-top2"><BackButton home="/meet" className="mt-back" /><a className="mt-brand2" href="/meet"><img src="/meet/logo-96.png" alt="" width="30" height="30" /><span>Olexweb <b>Meet</b></span></a>
       <span className="mt-sp" />{code ? <button type="button" className="mt-code2" onClick={() => { try { navigator.clipboard.writeText(location.href.split('?')[0]) } catch {} setCopied(true); setTimeout(() => setCopied(false), 1800) }} title="Copy the meeting link">{I.link || null}<span>{copied ? 'Link copied' : code}</span></button> : null}</header>

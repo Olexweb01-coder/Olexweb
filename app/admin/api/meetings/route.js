@@ -29,6 +29,7 @@ export async function POST(request) {
     if (b.action === 'p2p') return (await import('@/lib/meet/p2p')).adminStatus()                  // peer-to-peer calls, stage 0
     if (b.action === 'p2p-engine') return (await import('@/lib/meet/p2p')).saveEngine(String(b.engine || ''))
     if (b.action === 'p2p-testers') return (await import('@/lib/meet/p2p')).saveTesters(b.testers)
+    if (b.action === 'p2p-billday') return (await import('@/lib/meet/p2p')).saveBillDay(b.day)
     // Install B: Business (pricing, support, invoices, announcements, gifts)
     if (b.action === 'console') return D.consoleData()
     if (b.action === 'biz') return D.bizData()
