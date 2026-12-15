@@ -16,6 +16,8 @@
 import { deviceKey, sealFor, openFrom, keeper, kidFor, epochOf, newMeetingKey } from './keys.js'
 
 const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }]
+// The relay (Cloudflare TURN) is added only when Olexweb hands out a pass. The browser still tries direct routes first and
+// uses the relay only for a link that can't go direct; what comes in through the relay is counted and reported.
 const MAX_WATCH = { computer: 6, phone: 4 }
 const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'key', 'need-key'])
 const now = () => Date.now()
@@ -51,6 +53,8 @@ export class P2PCall {
     this.saver = false; this.pinned = null
     this.ws = null; this.wsUp = false; this.tries = 0; this.closed = false; this.endedWhy = null
     this.bytes = { now: 0, closed: 0 }
+    this.relay = { ok: !!(info.relay && info.relay.ice), until: (info.relay && info.relay.until) || 0, unsent: 0, total: 0, links: 0, asking: false }
+    this.ice = this.relay.ok ? [...ICE, ...info.relay.ice.filter((x) => [].concat(x.urls).some((u) => /^turns?:/.test(u)))] : ICE
     this.timers = []
     this.myJ = 0
     this.speaking = new Map()              // id → last time heard
@@ -164,7 +168,7 @@ export class P2PCall {
   // ---------- links between two devices ----------
   makeLink(p, offerer, s = Math.random().toString(36).slice(2, 10)) {
     if (p.link) this.dropLink(p)
-    const pc = new RTCPeerConnection({ iceServers: ICE, bundlePolicy: 'max-bundle', ...(window.RTCRtpScriptTransform ? {} : { encodedInsertableStreams: true }) })
+    const pc = new RTCPeerConnection({ iceServers: this.ice, bundlePolicy: 'max-bundle', ...(window.RTCRtpScriptTransform ? {} : { encodedInsertableStreams: true }) })
     const L = p.link = { pc, s, offerer, cands: [], out: [], outTimer: null, badSince: 0, made: now(), restarts: 0, dead: false, tx: null, dc: null, dcq: [] }
     pc.onicecandidate = (e) => { if (e.candidate) { L.out.push(e.candidate.toJSON()); if (!L.outTimer) L.outTimer = setTimeout(() => { L.outTimer = null; if (L.out.length && !L.dead) this.note(p.id, { kind: 'cands', s: L.s, c: L.out.splice(0) }) }, 80) } }
     pc.onconnectionstatechange = () => this.changed()
@@ -237,6 +241,8 @@ export class P2PCall {
       for (const c of d.c || []) { if (L.pc.remoteDescription) await L.pc.addIceCandidate(c).catch(() => {}); else L.cands.push(c) }
     } else if (d.kind === 'restart') {
       const L = p.link; if (L && L.offerer && L.s === d.s) this.restart(p)
+    } else if (d.kind === 'rebuild') {                                 // they must stop using the relay: a fresh link, direct only
+      const L = p.link; if (L && L.offerer && L.s === d.s) this.makeLink(p, true)
     }
   }
   restart(p) {
@@ -483,18 +489,54 @@ export class P2PCall {
 
   // ---------- minutes, data used ----------
   checkIn(leaving = false) {
-    const body = JSON.stringify({ code: this.code, as: this.me, seat: this.info.seat, name: this.name, ...(leaving ? { leaving: true } : {}) })
+    const sent = Math.floor(this.relay.unsent)
+    const renew = !leaving && this.relay.ok && this.relay.until - Date.now() < 45 * 60_000      // a fresh pass well before this one ends
+    const body = JSON.stringify({ code: this.code, as: this.me, seat: this.info.seat, name: this.name, ...(leaving ? { leaving: true } : {}), ...(sent > 0 ? { relay: sent } : {}), ...(renew ? { renew: true } : {}) })
     fetch('/api/meet/p2p', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body, keepalive: true })
-      .then((r) => r.json()).then((j) => { if (j && j.ended && !leaving) this.leave('ended') }).catch(() => {})
+      .then((r) => { if (r.ok) this.relay.unsent = Math.max(0, this.relay.unsent - sent); return r.json() })   // not counted twice, never lost
+      .then((j) => {
+        if (!j) return
+        if (j.ended && !leaving) return this.leave('ended')
+        if (j.relay === false && this.relay.ok) this.useRelay(null)
+        else if (j.relay && j.relay.ice) this.useRelay(j.relay)
+      }).catch(() => {})
+  }
+  // a fresh relay pass (renewal), or none: the monthly stop, when links through the relay must move to a direct route or wait
+  useRelay(pass) {
+    this.relay.ok = !!pass; this.relay.until = pass ? pass.until : 0
+    this.ice = pass ? [...ICE, ...pass.ice.filter((x) => [].concat(x.urls).some((u) => /^turns?:/.test(u)))] : ICE
+    for (const p of this.people.values()) {
+      const L = p.link; if (!L || L.dead) continue
+      try { L.pc.setConfiguration({ ...L.pc.getConfiguration(), iceServers: this.ice }) } catch {}
+      if (pass || !L.relayed) continue
+      // a link on the relay keeps it until the link is replaced: replace it now (a moment's gap; on a network that
+      // allows direct links it comes straight back, on a strict one it waits, using no relay)
+      if (L.offerer) this.makeLink(p, true)
+      else {
+        this.note(p.id, { kind: 'rebuild', s: L.s })
+        setTimeout(() => { if (p.link === L && !L.dead && L.relayed && !this.relay.ok) this.dropLink(p) }, 8000)
+      }
+    }
+    this.emit('relay', this.relay.ok)
   }
   async measure() {
     let sum = 0
     for (const p of this.people.values()) {
       const L = p.link; if (!L) continue
       try {
-        let n = 0
+        let n = 0, inn = 0, relayed = false
         const rep = await L.pc.getStats()
-        rep.forEach((s) => { if (s.type === 'transport') n += (s.bytesSent || 0) + (s.bytesReceived || 0) })
+        rep.forEach((s) => {
+          if (s.type !== 'transport') return
+          n += (s.bytesSent || 0) + (s.bytesReceived || 0); inn += s.bytesReceived || 0
+          const pair = s.selectedCandidatePairId && rep.get(s.selectedCandidatePairId)
+          const lc = pair && rep.get(pair.localCandidateId), rc = pair && rep.get(pair.remoteCandidateId)
+          if ((lc && lc.candidateType === 'relay') || (rc && rc.candidateType === 'relay')) relayed = true
+        })
+        // what came in while the link went through the relay (either end's relay: both are Cloudflare's to send)
+        const d = Math.max(0, inn - (L.inn || 0)); L.inn = inn
+        if (relayed) { this.relay.unsent += d; this.relay.total += d }
+        L.relayed = relayed
         L.bytes = n; sum += n
       } catch {}
     }

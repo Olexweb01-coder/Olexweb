@@ -50,6 +50,14 @@ export default function AdminMeetP2P() {
         <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label="Free budget used today"><i style={{ width: Math.min(100, b.pct) + '%' }} /><em style={{ left: d.guard * 100 + '%' }} /></div>
         <small>{num(b.joins)} joins today · about {num(b.joinsLeft)} more before the 80% line, where new meetings go to LiveKit. Resets {lagosTime(b.resetsAt)}. {b.real ? 'Uses Cloudflare’s own count.' : 'Estimated (Cloudflare’s own count shows once its optional read-only token is added).'} Free plan: it never bills, it only refuses.</small>
       </div>
+      {d.relay ? (() => { const r = d.relay, gb = (x) => (x / 1e9).toFixed(x < 1e10 ? 2 : 0), rl = r.pct >= 100 ? 'stop' : r.pct >= 70 ? 'warn' : 'ok'
+        return <div className={'p2-stat p2-' + rl}>
+          <span>Relay this month (for networks that block direct links)</span>
+          {r.configured ? <><b>{gb(r.bytes)} GB <small>of {gb(r.stop)} GB</small></b>
+            <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, r.pct)} aria-label="Relay used this month"><i style={{ width: Math.min(100, r.pct) + '%' }} /></div>
+            <small>{r.open ? 'On.' : 'Stopped for this month: calls connect directly only, until the 1st (1 AM Lagos).'} Cloudflare’s free relay allowance is {gb(r.free)} GB a month; Olexweb stops using it at {gb(r.stop)} GB, so it never reaches the paid part. Most calls go direct and use none. {num(r.passes)} passes given this month.</small></>
+            : <small>Not set up yet. Calls still work on most networks; a few strict mobile networks may stay on “Connecting…” until it’s added.</small>}
+        </div> })() : null}
       <div className="p2-switch" role="group" aria-label="Peer-to-peer calls">
         <button className={'btn' + (d.engine === 'off' ? ' btn-green' : '')} aria-pressed={d.engine === 'off'} disabled={busy} onClick={() => setEngine('off')}>Off</button>
         <button className={'btn' + (d.engine === 'testers' ? ' btn-green' : '')} aria-pressed={d.engine === 'testers'} disabled={busy || !(d.testers || []).length} onClick={() => setEngine('testers')}>On for the test group</button>

@@ -100,7 +100,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
     <header className="mt-top">
       <div className="mt-title"><span className="mt-brand3" aria-label="Olexweb Meet"><img src="/meet/logo-96.png" alt="" width="28" height="28" /><span>Olexweb <b>Meet</b></span></span><b>{title}</b><Elapsed from={startedAt} /><DataMeter roomRef={callRef} bytesOf={bytesOf} />
-        <span className="mt-recbadge mt-notesbadge" role="status" title="Voices and video go straight between devices, locked with a key only the devices in this call hold">{call.secured ? '🔒 Encrypted' : 'Securing…'}</span>
+        <span className="mt-recbadge mt-notesbadge" role="status" title="Voices and video go between devices (through a relay only when a network blocks a direct link), locked with a key only the devices in this call hold">{call.secured ? '🔒 Encrypted' : 'Securing…'}</span>
         <span className="mt-recbadge" role="status" title="This is a test of Olexweb’s new peer-to-peer calls">Test call</span></div>
       <div className="mt-top-end">
         <span className="mt-count" title="People in the meeting">{I.people}{all.length}</span>
