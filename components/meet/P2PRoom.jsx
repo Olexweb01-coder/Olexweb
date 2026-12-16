@@ -69,6 +69,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
   const liveRoom = useRef(null), [pollMake, setPollMake] = useState(false)
   const live = useLive({ roomRef: liveRoom, boss: !!(callRef.current && callRef.current.boss), toast }), liveRef = useRef(live)
+  const pollNew = live.poll && !live.poll.own && !live.poll.closed ? live.poll.id : null   // a new poll shows in chat: it counts as unread there
+  useEffect(() => { if (pollNew && panelRef.current !== 'chat') setUnread((n) => n + 1) }, [pollNew])
   liveRef.current = live
   const float = useCallback((e, who) => { const id = Math.random(); setFloats((f) => [...f.slice(-11), { id, e, who, x: 8 + Math.random() * 30 }]); setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 3200) }, [])
 
@@ -310,13 +312,13 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {hidden > 0 || listeners.length ? <button data-id="more" className="mt-tile mt-more" onClick={() => setPanel('people')}>
             {hidden > 0 ? <b>{hidden} more on stage</b> : null}{listeners.length ? <span>{listeners.length} listening</span> : null}</button> : null}
         </div>
-        <PollCard live={live} boss={boss} />
+        {panel !== 'chat' ? <PollCard live={live} boss={boss} /> : null}
         <MarkLayer mark={info.mark} />
         <P2PCaptions call={call} on={ccOn} talk={canSpeak && st.mic} hidden={ccHide} />
       </main>
       {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : 'People'}>
         <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
-        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.id} /> : panel === 'chat' ? <Chat messages={messages} send={sendChat} myId={me.id} />
+        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.id} /> : panel === 'chat' ? <><PollCard live={live} boss={boss} inChat /><Chat messages={messages} send={sendChat} myId={me.id} /></>
           : <>{boss ? <div className="mt-muteall"><span>{all.filter((p) => !p.me && p.st.mic).length ? `${all.filter((p) => !p.me && p.st.mic).length} mics on` : 'Everyone else is muted'}</span>
             <button className="mt-btn mt-sm mt-mutebtn" onClick={() => { call.hostMuteAll(); toast('Everyone else was muted.') }} disabled={!all.some((p) => !p.me && p.st.mic)}>{I.micOff}Mute everyone</button></div> : null}
           <ul className="mt-people">
@@ -367,7 +369,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
           {boss && !br && !inRoom && BreakoutMaker ? <button role="menuitem" onClick={() => { setPop(null); setBrMake(true) }}>{I.people}Breakout rooms</button> : null}
-          {boss ? <button role="menuitem" onClick={() => { setPop(null); setPollMake(true) }}>{I.people}Poll or quiz</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { toast('Polls and quizzes are part of Pro for this meeting.'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
           {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video</button> : null}
           {boss ? <button role="menuitemcheckbox" aria-checked={!!st.cc} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{st.cc ? ': on' : proNow ? '' : ' · Pro'}</button> : null}

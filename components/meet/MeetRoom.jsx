@@ -161,6 +161,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   }
   const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
   const live = useLive({ roomRef, boss, toast }), liveRef = useRef(live), [pollMake, setPollMake] = useState(false)
+  const pollNew = live.poll && !live.poll.own && !live.poll.closed ? live.poll.id : null   // a new poll shows in chat: it counts as unread there
+  useEffect(() => { if (pollNew && panelRef.current !== 'chat') setUnread((n) => n + 1) }, [pollNew])
   liveRef.current = live
   // breakout rooms (Install D): which small room I'm in (0 = the main room), and the rooms' plan from the host
   const [br, setBr] = useState(null), [inRoom, setInRoom] = useState(0), [brMake, setBrMake] = useState(false), movingRef = useRef(false), metaRef = useRef(null)
@@ -800,7 +802,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       <main ref={stageRef} className={'mt-stage' + (share ? ' mt-sharing' : '')} aria-label="People in the meeting">
         <div className="mt-floats" aria-hidden="true">{floats.map((f) => <span key={f.id} className="mt-float" style={{ left: f.x + '%' }}><b>{f.e}</b><small>{f.who}</small></span>)}</div>
         {share ? <Shared pub={share.pub} who={share.p} local={share.p === me} /> : null}
-        <PollCard live={live} boss={boss} />
+        {panel !== 'chat' ? <PollCard live={live} boss={boss} /> : null}
         <MarkLayer mark={joinInfo.current && joinInfo.current.mark} />
         <Captions room={room} lk={lk} on={ccOn} talk={canSpeak && me.isMicrophoneEnabled} hidden={ccHide} />
         <div ref={gridRef} className="mt-grid" data-n={Math.min(tiles.length + (hidden > 0 || listeners.length ? 1 : 0), limit)}>
@@ -812,7 +814,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       </main>
       {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : 'People'}>
         <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
-        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.identity} /> : panel === 'chat' ? <Chat messages={messages} send={sendChat} myId={me.identity} />
+        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.identity} /> : panel === 'chat' ? <><PollCard live={live} boss={boss} inChat /><Chat messages={messages} send={sendChat} myId={me.identity} /></>
           : <><People all={all} me={me} host={host} boss={boss} hands={[...hands, ...camAsks]} speaksNow={speaksNow} hostDo={hostDo} muteAll={muteAll} lk={lk} audioFirst={!videoOk} />{!host ? <button className="mt-report-link" onClick={() => setReporting(true)}>Report this meeting</button> : null}</>}
       </aside> : null}
     </div>
@@ -848,7 +850,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {boss && canRecord() ? <button className="mt-narrow" role="menuitemcheckbox" aria-checked={noting} onClick={() => { setPop(null); toggleNotes() }}>{I.notes}{noting ? 'Stop AI notes' : 'AI notes'}</button> : null}
           {boss ? <button role="menuitemcheckbox" aria-checked={!!(me.attributes && me.attributes.cc === '1')} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{me.attributes && me.attributes.cc === '1' ? ': on' : proNow ? '' : ' · Pro'}</button> : null}
           {ccOn ? <button role="menuitemcheckbox" aria-checked={!ccHide} onClick={() => { setPop(null); setCcHide((x) => !x) }}>{I.chat}{ccHide ? 'Show captions' : 'Hide captions'}</button> : null}
-          {boss ? <button role="menuitem" onClick={() => { setPop(null); setPollMake(true) }}>{I.people}Poll or quiz</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { toast('Polls and quizzes are part of Pro for this meeting.'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
           {host && !br ? <button role="menuitem" onClick={() => { setPop(null); setBrMake(true) }}>{I.people}Breakout rooms</button> : null}
           {speakers === 'invited' ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {boss && !videoOk ? <button role="menuitem" onClick={switchToVideo}>{I.cam}Switch to video</button> : null}

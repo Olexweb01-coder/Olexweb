@@ -69,10 +69,11 @@ export function useLive({ roomRef, boss, toast }) {
 }
 
 // the poll card everyone sees on the stage
-export function PollCard({ live, boss }) {
+// (inChat: the same card pinned at the top of the chat panel, where members vote)
+export function PollCard({ live, boss, inChat = false }) {
   const p = live.poll; if (!p) return null
   const total = p.counts.reduce((a, b) => a + b, 0), show = p.closed || p.mine != null || boss
-  return (<div className="lv-poll" role="dialog" aria-label={p.quiz ? 'Quiz' : 'Poll'}>
+  return (<div className={'lv-poll' + (inChat ? ' lv-inchat' : '')} role={inChat ? 'region' : 'dialog'} aria-label={p.quiz ? 'Quiz' : 'Poll'}>
     <div className="lv-ph"><b>{p.quiz ? 'Quiz' : 'Poll'}{p.closed ? ' · closed' : ''}</b>{boss || p.closed ? <button className="mt-x" aria-label="Hide" onClick={() => live.setPoll(null)}>×</button> : null}</div>
     <p className="lv-q">{p.q}</p>
     <div className="lv-opts">{p.opts.map((o, i) => { const pct = total ? Math.round((p.counts[i] / total) * 100) : 0, right = p.closed && p.quiz && p.answer === i

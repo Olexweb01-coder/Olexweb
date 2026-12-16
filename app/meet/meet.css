@@ -483,3 +483,5 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .mt-secbtn.mt-keybad{background:rgba(239,122,106,.32)}
 .mt-safety{margin:4px 0 6px}.mt-safety b{font-size:30px;letter-spacing:.06em;font-variant-numeric:tabular-nums;color:var(--paper)}
 .mt-keys{max-height:220px;overflow:auto;margin:8px 0}
+/* a poll pinned at the top of the chat panel, where members vote */
+.lv-poll.lv-inchat{position:static;transform:none;width:auto;margin:0 10px 8px;box-shadow:none;flex:none;max-height:45%;overflow:auto}
