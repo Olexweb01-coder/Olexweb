@@ -29,7 +29,7 @@ export default function AdminMeetP2P() {
     const r = await call({ action: 'p2p-engine', engine }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}
     setBusy(false)
     if (!r || !r.ok) { toast(j.error || 'That didn’t save.'); return }
-    toast(engine === 'off' ? 'Peer to peer is off. New meetings use LiveKit.' : 'Peer to peer is on for the test group.'); load()
+    toast(engine === 'off' ? 'Peer to peer is off. New meetings use LiveKit.' : engine === 'everyone' ? 'Peer to peer is on for everyone. New meetings use it (LiveKit when it can’t).' : 'Peer to peer is on for the test group.'); load()
   }
   async function saveDay(day) {
     setBusy(true)
@@ -47,7 +47,7 @@ export default function AdminMeetP2P() {
   }
   const b = d && d.budget, lvl = !b ? 'ok' : b.pct >= 80 ? 'stop' : b.pct >= 50 ? 'warn' : 'ok'
   return (<section className={'mg-box p2'} id="p2p">
-    <h2>Peer-to-peer calls <span className="p2-tag">Test group, up to 5,000 people</span></h2>
+    <h2>Peer-to-peer calls <span className="p2-tag">{d.engine === 'everyone' ? 'On for everyone' : 'Test group'}, up to 5,000 people</span></h2>
     <p className="p2-dim">Calls run between people’s own devices, encrypted on the devices, with a free meeting point on Cloudflare introducing them. Only meetings <b>started by someone in the test group</b> use it; everyone else stays on LiveKit.</p>
     {err ? <p className="p2-dim">{err}</p> : !d ? <p className="p2-dim">Loading…</p> : <>
       <p className="p2-line"><span className={'p2-dot ' + (d.answering ? 'p2-ok' : d.configured ? 'p2-down' : '')} />Meeting point: <b>{d.answering ? 'Working' : d.configured ? 'Not answering' : 'Not set up yet'}</b>{d.version ? <span className="p2-dim"> · version {d.version}</span> : null}</p>
@@ -78,9 +78,10 @@ export default function AdminMeetP2P() {
       <div className="p2-switch" role="group" aria-label="Peer-to-peer calls">
         <button className={'btn' + (d.engine === 'off' ? ' btn-green' : '')} aria-pressed={d.engine === 'off'} disabled={busy} onClick={() => setEngine('off')}>Off</button>
         <button className={'btn' + (d.engine === 'testers' ? ' btn-green' : '')} aria-pressed={d.engine === 'testers'} disabled={busy || !(d.testers || []).length} onClick={() => setEngine('testers')}>On for the test group</button>
+        <button className={'btn' + (d.engine === 'everyone' ? ' btn-green' : '')} aria-pressed={d.engine === 'everyone'} disabled={busy} onClick={() => setEngine('everyone')}>On for everyone</button>
       </div>
-      {d.engine === 'testers' ? <p className="p2-dim">On: meetings started by the test group use peer to peer. Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : !(d.testers || []).length ? <p className="p2-dim">Add the test group below first.</p> : null}
-      <p className="p2-line">A test group meeting starting now would use: <b>{d.verdict.use === 'p2p' ? 'peer to peer' : 'LiveKit'}</b>, because {WHY[d.verdict.why] || d.verdict.why}.</p>
+      {d.engine === 'everyone' ? <p className="p2-dim">On for everyone: every meeting starting now uses peer to peer while the free budget allows (LiveKit otherwise, and for any call where someone can’t connect). Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : d.engine === 'testers' ? <p className="p2-dim">On: meetings started by the test group use peer to peer. Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : !(d.testers || []).length ? <p className="p2-dim">Add the test group below first.</p> : null}
+      <p className="p2-line">{d.engine === 'everyone' ? 'A meeting' : 'A test group meeting'} starting now would use: <b>{d.verdict.use === 'p2p' ? 'peer to peer' : 'LiveKit'}</b>, because {WHY[d.verdict.why] || d.verdict.why}.</p>
       <details className="p2-test">
         <summary>Test group ({(d.testers || []).length})</summary>
         <p className="p2-dim">Meet account emails, one per line. These people try each stage first. Aim for 5 to 10 on different networks (MTN, Airtel, Glo, home Wi‑Fi), with at least one iPhone.</p>
