@@ -4,7 +4,8 @@
 // Also here: noise cancellation and background blur (effects.js), the mini window (pip.js), WhatsApp invite, report.
 // Step 2: recording and AI notes on the host's device (recorder.js, fed this call's sound), live captions made on each
 // speaker's own device (P2PCaptions.jsx). Step 3: polls and quizzes, questions (Live.jsx), co-hosts, camera requests in
-// audio-first calls (at most 5 cameras), switch to video, the watermark (Pro). Not yet: breakout rooms, the quiet-meeting timer.
+// audio-first calls (at most 5 cameras), switch to video, the watermark (Pro). Step 4: breakout rooms (each small room is
+// its own meeting point room with its own key; moving = this screen again, for the other room). Not yet: the quiet-meeting timer.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { P2PCall, FREE_CAMERAS } from './p2p/engine'
 import DataMeter from './DataMeter'
@@ -48,11 +49,12 @@ function Tile({ p, speaking, saver, ui }) {
   </div>)
 }
 
-export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, onDone, link, pro = true, audioStart = false, canNotes = false }) {
-  const { I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox, NotesPanel, RecTime } = ui
+export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, onDone, link, pro = true, audioStart = false, canNotes = false, inRoom = 0 }) {
+  const { I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox, NotesPanel, RecTime, BreakoutMaker } = ui
+  const [br, setBr] = useState(info.breakout || null), [brMake, setBrMake] = useState(false), movingRef = useRef(null), brSeen = useRef(info.breakout ? info.breakout.v : 0), brEnding = useRef(false), brNow = useRef(info.breakout || null)
   const [rec, setRec] = useState(null), [askRec, setAskRec] = useState(false), [recAudio, setRecAudio] = useState(false), [recHigh, setRecHigh] = useState(false)
   const [noting, setNoting] = useState(false), [notesReady, setNotesReady] = useState(false), [showNotes, setShowNotes] = useState(false), [ccHide, setCcHide] = useState(false)
-  const recRef = useRef(null), notesRef = useRef(null), stageRef = useRef(null), stopAllRef = useRef(async () => false), hadNotes = useRef(false)
+  const recRef = useRef(null), notesRef = useRef(null), stageRef = useRef(null), stopAllRef = useRef(async () => false), hadNotes = useRef(false), brRef = useRef(() => {}), moveToRef = useRef(() => {}), brEndRef = useRef(() => {})
   const [fx, setFx] = useState({ noise: true, blur: false }), [noiseOk, setNoiseOk] = useState(false), [blurOk, setBlurOk] = useState(false), [miniOk, setMiniOk] = useState(false), [reporting, setReporting] = useState(false)
   const miniRef = useRef(null)
   const talkRef = useRef('')
@@ -89,10 +91,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
       else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
+      else if (t === 'breakout') brRef.current(d)
+      else if (t === 'closed' && movingRef.current) { const mv = movingRef.current; stopAllRef.current().catch(() => false).then((notes) => onDone('room', { ...call.state, mic: mv.mic, cam: mv.cam, notes: !!notes || hadNotes.current, next: mv.next, room: mv.k })) }
+      else if (t === 'closed' && d === 'ended' && inRoom) moveToRef.current(0, true)   // a small room closed: back to the main room (or the ended page)
       else if (t === 'closed') { const why = d === 'moved' ? 'moved' : d === 'ended' ? 'ended' : d === 'removed' ? 'removed' : d === 'full' ? 'full' : d === 'elsewhere' ? 'elsewhere' : 'left'
         stopAllRef.current().catch(() => false).then((notes) => onDone(why, { ...call.state, notes: !!notes || hadNotes.current })) }   // a recording is saved first
     } })
     callRef.current = call
+    if (info.back) setTimeout(() => toast('You’re back in the main room.'), 300)
     // polls and questions travel over the call's own links (Live.jsx expects a LiveKit-like room: this stands in for it)
     liveRoom.current = { localParticipant: { identity: call.me, name, publishData: (bytes, o = {}) => { try { call.data(o.topic, JSON.parse(new TextDecoder().decode(bytes)), o.destinationIdentities) } catch {} return Promise.resolve() } } }
     call.onData((k, o, from) => { if (k === 'poll' || k === 'qa') liveRef.current.onData(k, o, from) })
@@ -109,6 +115,16 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   useEffect(() => { const c = callRef.current; if (c) callState(c.state.mic, c.state.cam) })
   // the speaking ring moves 4 times a second without redrawing the whole screen
   useEffect(() => { const t = setInterval(bump, 500); return () => clearInterval(t) }, [bump])
+  // breakout rooms' time: the host's device closes them when time's up; anyone still in a small room 20 s later goes back
+  useEffect(() => {
+    if (!br) return
+    const t = setInterval(() => {
+      const left = br.until - Date.now()
+      if (left < 0 && info.host && !inRoom && !brEnding.current) { brEnding.current = true; brEndRef.current() }
+      else if (left < -20_000 && inRoom) { clearInterval(t); moveToRef.current(0) }
+    }, 1000)
+    return () => clearInterval(t)
+  }, [br, inRoom]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const call = callRef.current
   const bytesOf = useCallback(() => (callRef.current ? callRef.current.bytes.now || 0 : null), [])
@@ -213,6 +229,46 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'video-on' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Video couldn’t turn on. Try again.'); return }
     call.setVideoOn(); toast('Video is on. Everyone can turn on their camera now.')
   }
+  // breakout rooms: Olexweb gives a ticket for the other room; this call ends and the screen starts again in that room
+  const moveTo = async (k, fromEnded = false) => {
+    if (movingRef.current || (k === inRoom && !fromEnded)) return
+    try {
+      const r = await fetch('/api/meet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, name, room: k, as: info.identity, seat: info.seat, key: dev && dev.pub }) })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || j.engine !== 'p2p') throw new Error(j.error || 'Couldn’t move rooms. Try again.')
+      movingRef.current = { k, mic: call.state.mic, cam: call.state.cam, next: { ...info, ...j, room: j.room, speaker: j.speaker || info.speaker, cohosts: [...call.co], breakout: brNow.current, back: !k && !!inRoom } }
+      if (fromEnded) { const mv = movingRef.current; stopAll().catch(() => false).then((notes) => onDone('room', { ...call.state, mic: mv.mic, cam: mv.cam, notes: !!notes || hadNotes.current, next: mv.next, room: k })) }
+      else call.leave('left')
+    } catch (e) {
+      if (fromEnded) { stopAll().catch(() => false).then((notes) => onDone('ended', { ...call.state, notes: !!notes || hadNotes.current })); return }   // the whole meeting ended
+      toast((e && e.message) || 'Couldn’t move rooms. Try again.')
+    }
+  }
+  moveToRef.current = moveTo
+  brNow.current = br
+  brRef.current = (b) => {                                                  // the plan arrived (from the host's device or a check-in)
+    if (!b) { brNow.current = null; if (br) setBr(null); if (inRoom && !movingRef.current) { toast('Breakout rooms are closed. Back to the main room.'); moveTo(0) } return }
+    setBr(b); brNow.current = b
+    if (b.v === brSeen.current) return
+    brSeen.current = b.v
+    const k = Number(b.assign && b.assign[info.identity]) || 0
+    if (k && !inRoom) { toast(`Breakout rooms are open. Taking you to Room ${k}.`); setTimeout(() => moveTo(k), 1500) }
+  }
+  const breakout = async (rooms, minutes) => {
+    try {
+      const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'breakout', rooms, minutes, ...(host ? {} : { as: info.identity, seat: info.seat }) }) })
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error)
+      setBrMake(false); brSeen.current = j.breakout.v; setBr(j.breakout); brNow.current = j.breakout; call.sendBreakout(j.breakout); toast(`${j.people} people are going into ${j.rooms} rooms.`)
+    } catch (e) { toast((e && e.message) || 'Breakout rooms couldn’t open. Try again.') }
+  }
+  const breakoutEnd = async () => {
+    try {
+      const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'breakout-end', ...(host ? {} : { as: info.identity, seat: info.seat }) }) })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error)
+      setBr(null); brNow.current = null; call.sendBreakout(null); if (inRoom) moveTo(0)
+    } catch (e) { toast((e && e.message) || 'Couldn’t bring everyone back. Try again.') }
+  }
+  brEndRef.current = breakoutEnd
   const askCam = () => { const on = !st.ask; call.askCam(on); toast(on ? 'You asked to use your camera. The host will see it.' : 'You took back your camera request.') }
 
   return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
@@ -229,6 +285,10 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
 
     {!call.wsUp && Date.now() - startedAt > 3000 ? <p className="mt-banner" role="status">Reconnecting… Your call keeps going: voices travel straight between devices.</p>
       : weak ? <p className="mt-banner mt-warn" role="status">{I.weak}Someone’s connection is weak.{!saver ? <> <button className="mt-link" onClick={toggleSaver}>Turn on Data saver</button> to keep voices clear.</> : ' Voices come first.'}</p> : null}
+    {br || inRoom ? <div className="mt-banner mt-brbar" role="status">
+      <span>{inRoom ? <b>Room {inRoom}</b> : <b>Breakout rooms are open</b>}{br ? ` · ${Math.max(0, Math.floor((br.until - Date.now()) / 60000))}:${String(Math.max(0, Math.floor((br.until - Date.now()) / 1000) % 60)).padStart(2, '0')} left` : ''}</span>
+      {boss && br ? <span className="mt-brrooms">{inRoom ? <button className="mt-link" onClick={() => moveTo(0)}>Main room</button> : null}{Array.from({ length: br.n }, (_, i) => i + 1).filter((k) => k !== inRoom).map((k) => <button key={k} className="mt-link" onClick={() => moveTo(k)}>Room {k}</button>)}
+        {host ? <button className="mt-link" onClick={breakoutEnd}>Bring everyone back</button> : null}</span> : null}</div> : null}
     {host && all.length >= (info.full || 50) ? <p className="mt-banner mt-warn" role="status">This test call is full ({all.length} people), so new people can’t get in.</p> : null}
     {boss && notesReady && NotesPanel ? <p className="mt-banner" role="status">Your recording is ready for AI notes. <button className="mt-link" onClick={() => setShowNotes(true)}>Make AI notes</button><button className="mt-x mt-x-sm" onClick={() => setNotesReady(false)} aria-label="Hide">{I.close}</button></p> : null}
     {blocked ? <p className="mt-banner" role="status">Sound is off in this browser. <button className="mt-link" onClick={() => { document.querySelectorAll('audio').forEach((a) => a.play().catch(() => {})); for (const p of call.people.values()) if (p.audio) p.audio.play().catch(() => {}); setBlocked(false) }}>Turn on sound</button></p> : null}
@@ -298,6 +358,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {miniOk ? <button role="menuitem" onClick={openMini}>{I.mini}Mini window</button> : null}
           {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
+          {boss && !br && !inRoom && BreakoutMaker ? <button role="menuitem" onClick={() => { setPop(null); setBrMake(true) }}>{I.people}Breakout rooms</button> : null}
           {boss ? <button role="menuitem" onClick={() => { setPop(null); setPollMake(true) }}>{I.people}Poll or quiz</button> : null}
           {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video</button> : null}
@@ -339,6 +400,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
         </div>
       </div>
     </div> : null}
+    {brMake && BreakoutMaker ? <BreakoutMaker count={all.length - 1} onStart={breakout} onClose={() => setBrMake(false)} /> : null}
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
     {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
     {reporting && ReportBox ? <ReportBox onSend={sendReport} onClose={() => setReporting(false)} /> : null}

@@ -477,6 +477,7 @@ export class P2PCall {
     else if (m.t === 'cc' && typeof m.x === 'string') { const d = { id: p.id, name: p.card.n || 'Guest', text: m.x.slice(-300), final: !!m.f }; for (const f of this.ccFns || []) try { f(d) } catch {} }
     else if (m.t === 'react' && typeof m.e === 'string') this.emit('react', { e: m.e.slice(0, 8), who: p.card.n || 'Guest' })
     else if (m.t === 'd' && typeof m.k === 'string') { for (const f of this.dataFns) try { f(m.k, m.o, { identity: p.id, name: p.card.n || 'Guest', isBoss: fromBoss }) } catch {} }
+    else if (fromBoss && m.t === 'br' && (m.b === null || (m.b && typeof m.b === 'object'))) this.emit('breakout', m.b)
     else if (fromBoss && m.t === 'cam' && typeof m.id === 'string') this.camMark(m.id, !!m.on, !!m.deny)
     else if (fromBoss && m.t === 'drop' && typeof m.id === 'string' && (overMe || m.id !== this.me)) { if (m.id === this.me) this.leave('removed'); else if (!this.co.has(m.id) || fromHost) { this.banned.add(m.id); this.depart(m.id); this.changed() } }
     else if (fromBoss && overMe && m.t === 'mute') { this.setMic(false); this.emit('muted-by-host') }
@@ -522,6 +523,7 @@ export class P2PCall {
   setVideoOn() { if (!this.info.host) return; this.videoOn = true; this.sendStateAll(); this.pickWatch(true); this.changed() }
   bossRemove(id) { if (!this.boss) return; if (this.info.host) this.hostRemove(id); this.ctlAll({ t: 'drop', id }); this.banned.add(id); this.depart(id); this.changed() }
   data(k, o, to) { const msg = { t: 'd', k, o }; if (to && to.length) { for (const id of to) { const p = this.people.get(id); if (p) this.ctl(p, msg) } } else this.ctlAll(msg) }
+  sendBreakout(b) { if (this.boss) this.ctlAll({ t: 'br', b }) }       // breakout rooms opened (the plan) or closed (null)
   onData(f) { this.dataFns.add(f); return () => this.dataFns.delete(f) }
   hostSpeak(id, on) { const p = this.people.get(id); if (p) this.ctl(p, { t: 'speak', on }) }
   hostRemove(id) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'kick', i: id })) }
@@ -606,6 +608,7 @@ export class P2PCall {
         if (!j) return
         if (j.ended && !leaving) return this.leave('ended')
         if (j.moved && !leaving) return this.movedOut(false)
+        if ('breakout' in j && !leaving) this.emit('breakout', j.breakout)
         if (j.relay === false && this.relay.ok) this.useRelay(null)
         else if (j.relay && j.relay.ice) this.useRelay(j.relay)
       }).catch(() => {})
