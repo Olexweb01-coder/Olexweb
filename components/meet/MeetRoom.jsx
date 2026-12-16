@@ -134,6 +134,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const [proNow, setProNow] = useState(true), [extraOk, setExtraOk] = useState(false), [paying, setPaying] = useState('')   // Install B (pricing on only)
   const [ccHide, setCcHide] = useState(false)                               // live captions hidden on this device only
   useEffect(() => setIosTip(onApple()), [])
+  useEffect(() => { if (onMeetApp() && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}) }, [])   // meeting links can install the app too
   const [noiseOk, setNoiseOk] = useState(false)                             // decided in the browser (the server can't know), so the page matches
   useEffect(() => { const v = savedFx(); setFx(v); fxRef.current = v; setNoiseOk(canCleanNoise()); canBlur().then(setBlurOk) }, [])
   const lastReact = useRef(0), closing = useRef(false)
