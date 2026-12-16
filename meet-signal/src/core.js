@@ -28,7 +28,7 @@ export const LIMITS = {
   burst: 100,             // …with this much room for a quick burst (joining a 50-person meeting sends many at once).
                           // Both grow with the meeting (×2 per person present), because a hub answers many people at once.
   dropsBeforeClose: 1000, // a device that keeps flooding is disconnected
-  fullList: 200,          // up to this many people, everyone gets the full list; above, a sample
+  fullList: 500,          // up to this many people, everyone gets the full list (devices work out the call's tree from it); above, a sample
   sample: 60,             // the sample: hosts first, then the most recent
   batchMs: 250,           // joins and leaves are grouped this long, so a crowd joining at once isn't a flood
   maxPeople: 1000,        // per meeting room. Bigger meetings (stage 3) are split over several linked rooms, because one

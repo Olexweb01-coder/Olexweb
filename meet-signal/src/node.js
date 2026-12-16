@@ -7,7 +7,7 @@ import http from 'node:http'
 import { WebSocketServer } from 'ws'
 import { Room, readTicket, validRoom, LIMITS } from './core.js'
 
-export const VERSION = 'stage1-1'
+export const VERSION = 'bigrooms-1'
 
 export function startServer({ port = 8787, secret = process.env.SIGNAL_SECRET, limits = LIMITS, quiet = false } = {}) {
   if (!secret) throw new Error('SIGNAL_SECRET is not set.')

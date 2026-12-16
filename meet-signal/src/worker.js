@@ -15,7 +15,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Room, readTicket, validRoom } from './core.js'
 
-const VERSION = 'stage1-1'
+const VERSION = 'bigrooms-1'
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export default {
