@@ -14,12 +14,16 @@
 // flow device to device). A link that falters restarts its route (ICE restart) within about a second and a half; if a
 // link can't recover in 20 s it is rebuilt from scratch. When the phone changes network, every link restarts at once.
 import { deviceKey, sealFor, openFrom, keeper, kidFor, epochOf, newMeetingKey } from './keys.js'
+import { roles, linked, slotted, forwarderFor, place, FWD_AUDIO, FWD_VIDEO } from './hub.js'
 
 const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }]
 // The relay (Cloudflare TURN) is added only when Olexweb hands out a pass. The browser still tries direct routes first and
 // uses the relay only for a link that can't go direct; what comes in through the relay is counted and reported.
 const MAX_WATCH = { computer: 6, phone: 4 }
-const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'key', 'need-key'])
+const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'rebuild', 'key', 'need-key', 'moved', 'cmd'])
+// hubs (hub.js): what a hub passes on between people who aren't linked, and what only a sealed note may carry
+const RELAYED = new Set(['state', 'chat', 'react', 'cc', 'd', 'bye'])
+const AUTH = new Set(['state', 'd', 'br', 'cam', 'drop', 'mute', 'speak', 'stop-share'])
 const now = () => Date.now()
 export const FREE_CAMERAS = 5                           // audio-first calls: at most 5 cameras (the host and co-hosts count), as on LiveKit
 
@@ -39,6 +43,20 @@ function tuneOpus(sdp, kbps) {
   const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`)
   if (re.test(sdp)) return sdp.replace(re, (_, p) => `a=fmtp:${pt} ` + [...p.split(';').filter((x) => !/^(useinbandfec|usedtx|stereo|sprop-stereo|maxaveragebitrate)=/.test(x.trim())), want].filter(Boolean).join(';'))
   return sdp.replace(`a=rtpmap:${pt} opus/48000/2`, `a=rtpmap:${pt} opus/48000/2\r\na=fmtp:${pt} ${want}`)
+}
+// a connection offer with a hub's extra lanes is ~20 KB, over the meeting point's 16 KB note limit: big ones go squeezed
+// (deflate, ~2 KB). Small ones go as they are, as before.
+const b64 = (u8) => { let x = ''; for (let i = 0; i < u8.length; i += 8192) x += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(x) }
+async function packSdp(sdp) {
+  if (sdp.length < 9000 || typeof CompressionStream === 'undefined') return { sdp }
+  return { z: b64(new Uint8Array(await new Response(new Blob([sdp]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())) }
+}
+async function unpackSdp(d) {
+  if (typeof d.sdp === 'string') return d.sdp
+  if (typeof d.z !== 'string' || d.z.length > 16_000) return null
+  const bytes = Uint8Array.from(atob(d.z), (c) => c.charCodeAt(0))
+  const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
+  return text.length < 200_000 ? text : null
 }
 const vp8First = (kind) => {
   try { const c = RTCRtpReceiver.getCapabilities(kind).codecs; return kind === 'video' ? [...c.filter((x) => /vp8/i.test(x.mimeType)), ...c.filter((x) => !/vp8/i.test(x.mimeType))] : null } catch { return null }
@@ -67,6 +85,7 @@ export class P2PCall {
     this.timers = []
     this.myJ = 0
     this.speaking = new Map()              // id → last time heard
+    this.R = roles([]); this.metas = new Map(); this.fwd = new Map(); this.cmdAt = new Map()   // hubs: roles, people's details, what comes passed on
   }
 
   // ---------- start and stop ----------
@@ -114,7 +133,7 @@ export class P2PCall {
     if (this.closed) return
     const ws = this.ws = new WebSocket(`${this.info.signal}/room/${this.info.room}?t=${encodeURIComponent(this.info.ticket)}`)
     let opened = false, ping = null
-    ws.onopen = () => { opened = true; this.tries = 0; ping = setInterval(() => { try { ws.send('ping') } catch {} }, 25_000) }
+    ws.onopen = () => { opened = true; this.tries = 0; this.sendMeta(ws); ping = setInterval(() => { try { ws.send('ping') } catch {} }, 25_000) }
     ws.onmessage = (e) => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data) } catch { return } this.signal(m) }
     ws.onclose = (e) => {
       clearInterval(ping); if (this.ws === ws) this.wsUp = false
@@ -134,6 +153,9 @@ export class P2PCall {
     if (r && r.state === 'ended') this.leave('ended')
   }
   note(to, d) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'to', to, d })) }
+  // my small public details: can this device carry phones (a computer, not on Data saver)?
+  get cls() { return this.phone || this.saver ? 's' : 'h' }
+  sendMeta(ws = this.ws) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'meta', d: { c: this.cls } })) } catch {} }
 
   signal(m) {
     if (m.t === 'hello') {
@@ -141,12 +163,16 @@ export class P2PCall {
       const seen = new Set(m.peers.map((p) => p.i))
       for (const c of m.peers) if (c.i !== this.me) this.arrive(c, true)
       for (const p of [...this.people.values()]) if (!seen.has(p.id)) this.missing(p)     // not at the meeting point (yet)
-      this.keysChanged(); this.changed()
+      this.reroute(); this.keysChanged(); this.changed()
     } else if (m.t === 'roster') {
       for (const c of m.add) if (c.i !== this.me) this.arrive(c, false)
       const gone = new Set(m.gone || [])                               // left on purpose or removed by the host: let go at once
       for (const id of m.del) if (id !== this.me && this.people.has(id)) { if (gone.has(id)) this.depart(id); else this.missing(this.people.get(id)) }
-      this.keysChanged(); this.changed()
+      this.reroute(); this.keysChanged(); this.changed()
+    } else if (m.t === 'meta' && typeof m.i === 'string' && m.i !== this.me) {
+      const d = m.d && typeof m.d === 'object' ? m.d : null
+      this.metas.set(m.i, d); const p = this.people.get(m.i); if (p) p.card = { ...p.card, m: d }
+      this.reroute(); this.changed()
     } else if (m.t === 'from' && m.d && NOTE_KINDS.has(m.d.kind)) {
       this.onNote(m.f, m.d)
     } else if (m.t === 'err') {
@@ -158,9 +184,10 @@ export class P2PCall {
   arrive(card, iStart) {
     if (this.banned.has(card.i)) return                  // removed by the host or a co-host: this device won't link with them again
     let p = this.people.get(card.i)
-    if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false, since: now() }; this.people.set(card.i, p) }
+    if (card.m) this.metas.set(card.i, card.m); else if (this.metas.has(card.i)) card = { ...card, m: this.metas.get(card.i) }   // a re-join's card comes before their details
+    if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false, since: now(), need: true, fwdWant: [] }; this.people.set(card.i, p) }
     else { if (p.card.k && card.k && p.card.k !== card.k) { p.keyChanged = true; p.keyOk = null; this.emit('key-changed', card.n || 'Someone') } p.card = { ...card, j: Math.min(card.j, p.card.j || card.j) }; p.away = 0 }   // back: keep their first join time (the key keeper doesn't change)
-    if (iStart && (!p.link || p.link.dead)) this.makeLink(p, true)
+    p.iStart = iStart
     this.checkKeysSoon()
     const held = this.early && this.early.get(card.i)
     if (held) { this.early.delete(card.i); for (const x of held) if (now() - x.at < 10_000) this.onNote(card.i, x.d) }
@@ -170,18 +197,132 @@ export class P2PCall {
   // who really leaves says goodbye on the link itself, so they go at once.
   missing(p) {
     const L = p.link, up = L && L.pc.connectionState === 'connected' && L.dc && L.dc.readyState === 'open'   // their control line closing = their page closed
-    if (up) { if (!p.away) p.away = now() } else this.depart(p.id)
+    if (up || (!p.need && !L)) { if (!p.away) p.away = now() } else this.depart(p.id)   // someone reached through a hub: their goodbye comes through it
   }
   depart(id) {
     const p = this.people.get(id); if (!p) return
-    this.dropLink(p); this.people.delete(id); this.speaking.delete(id)
+    this.dropLink(p); this.people.delete(id); this.speaking.delete(id); this.fwd.delete(id)
     if (this.pinned === id) this.pinned = null
     this.emit('left', p); this.keysChanged(); this.changed()
+  }
+
+  // ---------- hubs (9 to 50 people; hub.js) ----------
+  // who links with whom, worked out again whenever someone comes, goes or changes device details
+  reroute() {
+    if (this.closed) return
+    const was = this.R
+    this.R = roles(this.view())
+    if (was.on !== this.R.on) this.emit('debug', 'hubs ' + (this.R.on ? 'on' : 'off'))
+    const t = now()
+    for (const p of this.people.values()) {
+      p.need = linked(this.R, this.me, p.id)
+      const L = p.link
+      if (p.need) {
+        if (L) L.unneeded = 0
+        if (p.iStart && (!L || L.dead)) this.makeLink(p, true)
+        else if (L && L.offerer && !L.slots && slotted(this.R, this.me, p.id)) this.addSlots(p)
+      } else {
+        if (L && !L.unneeded) L.unneeded = t                         // let go once the new route is working (watchLinks)
+        if (this.boss && !p.authSent) { p.authSent = true; this.sendState(p) }   // my host marks reach them as a sealed note
+      }
+    }
+    this.pickWatch(true); this.forward(); this.mapFwd()
+  }
+  get myHub() { const h = this.R.hubOf.get(this.me); return h === undefined ? null : this.people.get(h) || null }
+  isMySpoke(id) { return this.R.hubOf.get(id) === this.me }
+  linkUp(p) { const L = p && p.link; return !!(L && !L.dead && L.dc && L.dc.readyState === 'open') }
+  // the extra lanes for passed-on voices and pictures, added to a working link (only whoever started it offers)
+  addSlots(p) {
+    const L = p.link; if (!L || !L.offerer || L.slots || L.dead) return
+    L.slots = true
+    for (let k = 0; k < FWD_AUDIO + FWD_VIDEO; k++) { const kind = k < FWD_AUDIO ? 'audio' : 'video'; L.tx.push(this.prepTx(L.pc.addTransceiver(kind, { direction: 'sendrecv' }), kind, p.id)) }
+    this.offer(p); this.forward()
+  }
+  // what goes into the extra lanes of each of my links, when this device is a hub
+  forward() {
+    if (this.closed) return
+    const hub = this.R.on && this.R.hubs.has(this.me)
+    const t = now()
+    for (const T of this.people.values()) {
+      const L = T.link; if (!L || L.dead || !L.tx || L.tx.length < 3 + FWD_AUDIO + FWD_VIDEO) continue
+      let voices = [], pics = []
+      if (hub) {
+        const toSpoke = this.isMySpoke(T.id)
+        const from = [...this.people.values()].filter((O) => O.id !== T.id && (toSpoke || this.isMySpoke(O.id)))
+        voices = from.filter((O) => O.st.mic && this.srcAudio(O)).sort((a, b) => (this.speaking.get(b.id) || 0) - (this.speaking.get(a.id) || 0) || (a.card.j || 0) - (b.card.j || 0)).map((O) => O.id)
+        const ok = new Set(from.map((O) => O.id))
+        pics = (T.fwdWant || []).filter((x) => ok.has(x.split(':')[0]) && this.srcVideo(x)).sort((a, b) => (b.endsWith(':s') ? 1 : 0) - (a.endsWith(':s') ? 1 : 0))
+      }
+      const old = L.fmap || { a: [], v: [] }
+      const a = place(old.a, voices, FWD_AUDIO), v = place(old.v, pics, FWD_VIDEO)
+      for (let k = 0; k < FWD_AUDIO; k++) { const tr = a[k] ? this.srcAudio(this.people.get(a[k])) : null; const tx = L.tx[3 + k]; if (tx.sender.track !== tr) tx.sender.replaceTrack(tr).catch(() => {}) }
+      for (let k = 0; k < FWD_VIDEO; k++) {
+        const tr = v[k] ? this.srcVideo(v[k]) : null, tx = L.tx[3 + FWD_AUDIO + k]
+        if (tx.sender.track !== tr) { tx.sender.replaceTrack(tr).catch(() => {}); try { const q = tx.sender.getParameters(); if (q.encodings && q.encodings[0]) { q.encodings[0].maxBitrate = v[k] && v[k].endsWith(':s') ? 300_000 : 220_000; q.encodings[0].maxFramerate = v[k] && v[k].endsWith(':s') ? 8 : 20; tx.sender.setParameters(q).catch(() => {}) } } catch {} }
+      }
+      if (String(a) !== String(old.a) || String(v) !== String(old.v) || !L.fsent || t - L.fsent > 10_000) { L.fmap = { a, v }; L.fsent = t; this.ctl(T, { t: 'slots', a, v }) }
+    }
+  }
+  // a voice or picture this device has (straight from the person, or passed on to it)
+  srcAudio(O) { if (!O) return null; if (this.linkUp(O) && O.link.tx && O.link.tx[0]) { const tr = O.link.tx[0].receiver.track; return tr && tr.readyState === 'live' ? tr : null } const f = this.fwd.get(O.id); return f && f.mic || null }
+  srcVideo(item) {
+    const [id, s] = item.split(':'), O = this.people.get(id); if (!O) return null
+    if (this.linkUp(O)) { const tr = s ? O.screen : O.cam; return tr && tr.readyState === 'live' ? tr : null }
+    const f = this.fwd.get(id); return (f && (s ? f.screen : f.cam)) || null
+  }
+  // what comes passed on to this device, by person (from the lane maps the hubs send)
+  mapFwd() {
+    const m = new Map()
+    for (const X of this.people.values()) {
+      const L = X.link; if (!L || L.dead || !L.rmap || !L.tx) continue
+      L.rmap.a.forEach((id, k) => { const tx = L.tx[3 + k]; if (!id || !tx) return; const e = m.get(id) || {}; e.mic = tx.receiver.track; e.recv = tx.receiver; e.via = X.id; m.set(id, e) })
+      L.rmap.v.forEach((it, k) => { const tx = L.tx[3 + FWD_AUDIO + k]; if (!it || !tx) return; const [id, s] = it.split(':'); const e = m.get(id) || {}; e[s ? 'screen' : 'cam'] = tx.receiver.track; e.via = e.via || X.id; m.set(id, e) })
+    }
+    this.fwd = m
+    for (const p of this.people.values()) {
+      if (p.link && !p.link.dead) continue                            // linked: their own lanes
+      const f = m.get(p.id) || {}
+      p.mic = f.mic || null; p.cam = f.cam || null; p.screen = f.screen || null
+    }
+    // a voice heard straight from the person is never played a second time through a hub
+    for (const X of this.people.values()) { const L = X.link; if (!L || !L.slotAudio) continue; L.slotAudio.forEach((el, k) => { const id = L.rmap && L.rmap.a[k - 3]; if (el) el.muted = !id || this.linkUp(this.people.get(id)) }) }
+    this.changed()
+  }
+  // the cameras and screens this device wants from someone it isn't linked to go to whoever passes them on
+  askForward(keep) {
+    const per = new Map()
+    const add = (fw, x) => { if (!fw) return; const l = per.get(fw) || []; if (!l.includes(x)) l.push(x); per.set(fw, l) }
+    const need = new Set()
+    for (const T of this.people.values()) for (const x of T.fwdWant || []) need.add(x)       // a hub also asks for what its links asked for
+    for (const p of this.people.values()) {
+      if (this.linkUp(p)) continue
+      const fw = forwarderFor(this.R, this.me, p.id)
+      if (p.st.cam && (keep.has(p.id) || need.has(p.id))) add(fw, p.id)
+      if (p.st.screen && (!this.saver || need.has(p.id + ':s'))) add(fw, p.id + ':s')
+    }
+    for (const X of this.people.values()) {
+      if (!this.linkUp(X)) continue
+      const w = (per.get(X.id) || []).slice(0, 12)
+      if (String(w) !== String(X.wantSent || '')) { X.wantSent = w; this.ctl(X, { t: 'want-fwd', w }) }
+    }
+  }
+  // a host's (or co-host's) word to someone this device isn't linked to: a sealed note, so a hub can't make one up
+  async sealCmd(p, o) {
+    if (!p.card.k) return
+    try { this.note(p.id, { kind: 'cmd', sealed: await sealFor(this.dev, p.card.k, { room: this.info.room, from: this.me, to: p.id }, { cmd: o, at: now() }) }) } catch {}
+  }
+  async gotCmd(from, d) {
+    const p = this.people.get(from); if (!p || !p.card.k) return
+    const got = await openFrom(this.dev, p.card.k, { room: this.info.room, from, to: this.me }, d.sealed)
+    if (!got || !got.cmd || typeof got.cmd !== 'object' || !(got.at > (this.cmdAt.get(from) || 0))) return   // never the same one twice
+    this.cmdAt.set(from, got.at)
+    this.onCtl(p, JSON.stringify(got.cmd), { sealed: true })
   }
 
   // ---------- links between two devices ----------
   makeLink(p, offerer, s = Math.random().toString(36).slice(2, 10)) {
     if (p.link) this.dropLink(p)
+    p.sentWant = undefined; p.iWatchScreen = undefined; p.wantSent = undefined     // a new link: say again what I watch
     const pc = new RTCPeerConnection({ iceServers: this.ice, bundlePolicy: 'max-bundle', ...(window.RTCRtpScriptTransform ? {} : { encodedInsertableStreams: true }) })
     const L = p.link = { pc, s, offerer, cands: [], out: [], outTimer: null, badSince: 0, made: now(), restarts: 0, dead: false, tx: null, dc: null, dcq: [] }
     pc.onicecandidate = (e) => { if (e.candidate) { L.out.push(e.candidate.toJSON()); if (!L.outTimer) L.outTimer = setTimeout(() => { L.outTimer = null; if (L.out.length && !L.dead) this.note(p.id, { kind: 'cands', s: L.s, c: L.out.splice(0) }) }, 80) } }
@@ -189,11 +330,13 @@ export class P2PCall {
     pc.ontrack = (e) => this.gotTrack(p, e)
     const dc = pc.createDataChannel('ctl', { negotiated: true, id: 0 })
     L.dc = dc
-    dc.onopen = () => { this.sendState(p); this.pickWatch(true); for (const x of L.dcq.splice(0)) this.ctl(p, x); this.changed(); this.emit('peer-ready', { identity: p.id }) }
+    dc.onopen = () => { this.sendState(p); this.replay(p); this.pickWatch(true); this.forward(); for (const x of L.dcq.splice(0)) this.ctl(p, x); this.changed(); this.emit('peer-ready', { identity: p.id }) }
     dc.onmessage = (e) => this.onCtl(p, e.data)
     dc.onclose = () => { if (p.link === L && p.away) this.depart(p.id) }
     if (offerer) {
-      L.tx = ['audio', 'video', 'video'].map((kind) => this.prepTx(pc.addTransceiver(kind, { direction: 'sendrecv' }), kind, p.id))
+      L.slots = slotted(this.R, this.me, p.id)                        // a link with a hub: extra lanes for what it passes on
+      const kinds = ['audio', 'video', 'video', ...(L.slots ? [...Array(FWD_AUDIO).fill('audio'), ...Array(FWD_VIDEO).fill('video')] : [])]
+      L.tx = kinds.map((kind) => this.prepTx(pc.addTransceiver(kind, { direction: 'sendrecv' }), kind, p.id))
       this.fillLanes(p)
       this.offer(p)
     }
@@ -220,7 +363,7 @@ export class P2PCall {
       const o = await L.pc.createOffer(restart ? { iceRestart: true } : {})
       o.sdp = tuneOpus(o.sdp, this.voiceKbps())
       await L.pc.setLocalDescription(o)
-      this.note(p.id, { kind: 'offer', s: L.s, sdp: L.pc.localDescription.sdp })
+      this.note(p.id, { kind: 'offer', s: L.s, ...(await packSdp(L.pc.localDescription.sdp)) })
     } catch (e) { this.emit('debug', 'offer ' + e) }
   }
   async onNote(from, d) {
@@ -232,25 +375,27 @@ export class P2PCall {
       const q = this.early || (this.early = new Map()), list = q.get(from) || []
       if (list.length < 40) list.push({ d, at: now() }); q.set(from, list); return
     }
+    if (d.kind === 'cmd') return this.gotCmd(from, d)
     if (d.kind === 'offer') {
       if (!p.link || p.link.s !== d.s || p.link.dead) this.makeLink(p, false, d.s)   // a new link from them (or after they rebuilt it)
       const L = p.link
       if (L.offerer) return                                            // never happens: only the later person offers
       try {
-        await L.pc.setRemoteDescription({ type: 'offer', sdp: d.sdp })
-        if (!L.tx) {
-          const all = L.pc.getTransceivers()
-          L.tx = all.slice(0, 3).map((tx, i) => { tx.direction = 'sendrecv'; return this.prepTx(tx, i === 0 ? 'audio' : 'video', p.id) })
-          this.fillLanes(p)
+        await L.pc.setRemoteDescription({ type: 'offer', sdp: await unpackSdp(d) })
+        const all = L.pc.getTransceivers(), had = L.tx ? L.tx.length : 0
+        if (all.length > had) {                                        // the first offer, or extra lanes added for a hub
+          L.tx = (L.tx || []).concat(all.slice(had).map((tx, k) => { const i = had + k; tx.direction = 'sendrecv'; return this.prepTx(tx, i === 0 || (i >= 3 && i < 3 + FWD_AUDIO) ? 'audio' : 'video', p.id) }))
+          L.slots = L.tx.length >= 3 + FWD_AUDIO + FWD_VIDEO
+          if (!had) this.fillLanes(p); else this.forward()
         }
         for (const c of L.cands.splice(0)) await L.pc.addIceCandidate(c).catch(() => {})
         const a = await L.pc.createAnswer(); a.sdp = tuneOpus(a.sdp, this.voiceKbps())
         await L.pc.setLocalDescription(a)
-        this.note(p.id, { kind: 'answer', s: L.s, sdp: L.pc.localDescription.sdp })
+        this.note(p.id, { kind: 'answer', s: L.s, ...(await packSdp(L.pc.localDescription.sdp)) })
       } catch (e) { this.emit('debug', 'answer ' + e) }
     } else if (d.kind === 'answer') {
       const L = p.link; if (!L || L.s !== d.s || !L.offerer || L.pc.signalingState !== 'have-local-offer') return
-      try { await L.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }); for (const c of L.cands.splice(0)) await L.pc.addIceCandidate(c).catch(() => {}) } catch (e) { this.emit('debug', 'set answer ' + e) }
+      try { await L.pc.setRemoteDescription({ type: 'answer', sdp: await unpackSdp(d) }); for (const c of L.cands.splice(0)) await L.pc.addIceCandidate(c).catch(() => {}) } catch (e) { this.emit('debug', 'set answer ' + e) }
     } else if (d.kind === 'cands') {
       const L = p.link; if (!L || L.s !== d.s) return
       for (const c of d.c || []) { if (L.pc.remoteDescription) await L.pc.addIceCandidate(c).catch(() => {}); else L.cands.push(c) }
@@ -275,14 +420,17 @@ export class P2PCall {
     p.link = null
     for (const t of p.stream.getTracks()) p.stream.removeTrack(t)
     p.cam = null; p.screen = null
+    if (L.slotAudio) for (const a of L.slotAudio) if (a) try { a.srcObject = null } catch {}
+    if (!this.closed) this.mapFwd()
   }
   // every second: links that falter get a route restart quickly; ones that can't recover are rebuilt by whoever started them
   watchLinks() {
     const t = now()
     for (const p of [...this.people.values()]) {
       const L = p.link
-      if (p.away && (t - p.away > 30_000 || (L && L.badSince && t - L.badSince > 4000) || !L)) { this.depart(p.id); continue }
+      if (p.away && (t - p.away > 30_000 || (L && L.badSince && t - L.badSince > 4000) || (!L && p.need))) { this.depart(p.id); continue }
       if (!L) continue
+      if (!p.need) { if (L.unneeded && t - L.unneeded > 4000) this.dropLink(p); continue }   // reached through a hub now
       const st = L.pc.connectionState, ice = L.pc.iceConnectionState
       const ok = st === 'connected' || ice === 'connected' || ice === 'completed'
       if (ok) { L.badSince = 0; continue }
@@ -293,6 +441,7 @@ export class P2PCall {
       if (L.offerer && bad > 20_000) this.makeLink(p, true)           // rebuild from scratch
     }
     for (const p of this.people.values()) if (p.link && (p.link.pc.connectionState === 'connected')) { p.link.everUp = true; p.everUp = true }
+    if (this.R.on) this.forward()
     this.checkStuck(t)
     this.changed()
   }
@@ -304,7 +453,7 @@ export class P2PCall {
     const okSince = this.stuckOk || this.startedAt || t
     if (t - okSince < 10_000) return                                   // our own connection only just came back: give it a moment
     const bad = [...this.people.values()].find((p) => {
-      if (p.away) return false
+      if (p.away || !p.need) return false                              // someone reached through a hub: the hub's link is the one that counts
       const L = p.link, up = L && (L.pc.connectionState === 'connected' || L.pc.iceConnectionState === 'connected' || L.pc.iceConnectionState === 'completed')
       if (up) return false
       if (!p.everUp) return t - Math.max(p.since || t, okSince) > 25_000
@@ -354,8 +503,13 @@ export class P2PCall {
   gotTrack(p, e) {
     const L = p.link; if (!L) return
     const idx = L.pc.getTransceivers().indexOf(e.transceiver)
-    const kind = idx === 0 ? 'audio' : 'video'
+    const kind = idx === 0 || (idx >= 3 && idx < 3 + FWD_AUDIO) ? 'audio' : 'video'
     this.secure(e.receiver, 'recv', kind, p.id)
+    if (idx >= 3) {                                                      // a lane a hub passes voices or pictures on
+      if (kind === 'audio') { const a = (L.slotAudio = L.slotAudio || [])[idx] || (L.slotAudio[idx] = new Audio()); a.autoplay = true; a.srcObject = new MediaStream([e.track]); a.play().catch(() => this.emit('audio-blocked')) }
+      try { e.receiver.jitterBufferTarget = kind === 'audio' ? 0 : null } catch {}
+      this.mapFwd(); return
+    }
     if (idx === 0) { p.mic = e.track; if (!p.audio) { p.audio = new Audio(); p.audio.autoplay = true } p.audio.srcObject = new MediaStream([e.track]); p.audio.play().catch(() => this.emit('audio-blocked')) }
     else if (idx === 1) p.cam = e.track
     else if (idx === 2) p.screen = e.track
@@ -410,7 +564,7 @@ export class P2PCall {
     if (!on && this.local.screen) { this.local.screen.stop(); this.local.screen = null }
     this.fillAll(); this.sendStateAll(); this.changed()
   }
-  setSaver(on) { this.saver = !!on; this.pickWatch(true); this.fillAll(); this.changed() }
+  setSaver(on) { const was = this.cls; this.saver = !!on; if (was !== this.cls) { this.sendMeta(); this.reroute() } this.pickWatch(true); this.fillAll(); this.changed() }
   setHand(up) { this.state.hand = up ? now() : 0; this.sendStateAll(); this.changed() }
   pin(id) { this.pinned = this.pinned === id ? null : id; this.pickWatch(true); this.changed() }
 
@@ -426,7 +580,7 @@ export class P2PCall {
   levels() {
     const t = now(); let moved = false
     for (const p of this.people.values()) {
-      const L = p.link, r = L && L.tx && L.tx[0] && L.tx[0].receiver
+      const L = p.link, f = !L && this.fwd.get(p.id), r = L ? L.tx && L.tx[0] && L.tx[0].receiver : f && f.recv
       let lvl = 0
       try { const s = r && r.getSynchronizationSources(); if (s && s[0] && t - s[0].timestamp < 1000) lvl = s[0].audioLevel || 0 } catch {}
       p.level = lvl
@@ -438,7 +592,7 @@ export class P2PCall {
       this.myLevel = peak / 128
       if (this.myLevel > 0.06) this.speaking.set(this.me, t)
     } else this.myLevel = 0
-    if (moved) this.pickWatch()
+    if (moved) { this.pickWatch(); if (this.R.on) this.forward() }
     this.emit('levels')
   }
   isSpeaking(id) { const t = this.speaking.get(id); return !!t && now() - t < 900 }
@@ -453,25 +607,68 @@ export class P2PCall {
     const rank = (p) => (p.id === this.pinned ? 1e15 : 0) + (this.speaking.get(p.id) || 0) + (p.card.h ? 1e12 : 0) + (p.st.hand ? 1e9 : 0)
     const max = this.saver ? 0 : this.phone ? MAX_WATCH.phone : MAX_WATCH.computer
     const keep = new Set(cams.sort((a, b) => rank(b) - rank(a)).slice(0, max).map((p) => p.id))
+    const need = new Set(); for (const T of this.people.values()) for (const x of T.fwdWant || []) need.add(x)   // what my phones (or other computers) asked me to pass on
     for (const p of this.people.values()) {
       const want = keep.has(p.id), screen = !this.saver || p.st.screen
-      if (want !== p.iWatch || screen !== p.iWatchScreen) { p.iWatch = want; p.iWatchScreen = screen; this.ctl(p, { t: 'want', cam: want, screen }) }
+      p.iWatch = want
+      if (!p.link) continue
+      const send = want || need.has(p.id), sendScreen = screen || need.has(p.id + ':s')
+      if (send !== p.sentWant || sendScreen !== p.iWatchScreen) { p.sentWant = send; p.iWatchScreen = sendScreen; this.ctl(p, { t: 'want', cam: send, screen: sendScreen }) }
     }
+    if (this.R.on) this.askForward(keep)
   }
 
   // ---------- the control channel ----------
-  ctl(p, o) { const L = p.link; if (!L || !L.dc) return; if (L.dc.readyState === 'open') { try { L.dc.send(JSON.stringify(o)) } catch {} } else if (L.dcq.length < 50) L.dcq.push(o) }
-  ctlAll(o) { for (const p of this.people.values()) this.ctl(p, o) }
+  // to one person: straight over our link; someone this device isn't linked to (hubs): a host's word goes as a sealed
+  // note, anything else through the hub that passes things on between us
+  ctl(p, o) {
+    const L = p.link
+    if (!L || (!p.need && !this.linkUp(p))) {
+      if (!p.need && o.t !== 'want' && o.t !== 'slots' && o.t !== 'want-fwd') {
+        if (this.boss && AUTH.has(o.t)) this.sealCmd(p, o)
+        else if (!RELAYED.has(o.t) || o.t === 'd') { const fw = this.people.get(forwarderFor(this.R, this.me, p.id)); if (fw && fw.link) this.ctl(fw, { t: 'via', f: this.me, to: p.id, m: o }) }
+      }
+      if (!L || !L.dc) return
+    }
+    if (L.dc.readyState === 'open') { try { L.dc.send(JSON.stringify(o)) } catch {} } else if (L.dcq.length < 50) L.dcq.push(o)
+  }
+  // to everyone: over my links (a hub passes it on to the rest); a host's word also as a sealed note to the rest
+  ctlAll(o) {
+    for (const p of this.people.values()) {
+      if (p.link && (p.need || this.linkUp(p))) this.ctl(p, o)
+      else if (!p.need && this.boss && AUTH.has(o.t)) this.sealCmd(p, o)
+    }
+  }
+  // a hub passes on what one of its links said to everyone: from one of my phones to all my other links, from anyone
+  // else to my phones only (so nothing goes round in circles)
+  passOn(X, O, m, via) {
+    if (!this.R.on || !this.R.hubs.has(this.me) || !RELAYED.has(m.t)) return
+    if (m.t === 'd' && this.isBoss(this.people.get(O))) return         // a host's poll goes sealed to everyone already
+    const fromMine = !via && this.isMySpoke(X.id)
+    for (const T of this.people.values()) {
+      if (T.id === X.id || T.id === O || !this.linkUp(T)) continue
+      if (fromMine || this.isMySpoke(T.id)) this.ctl(T, { t: 'via', f: O, m })
+    }
+  }
   sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ask: !!this.state.ask, ...(this.boss ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}), ...(this.info.host ? { co: [...this.co], cams: [...this.camSet], video: this.videoOn } : {}) }) }
-  sendStateAll() { for (const p of this.people.values()) this.sendState(p) }
-  onCtl(p, raw) {
-    if (typeof raw !== 'string' || raw.length > 4000) return
-    let m; try { m = JSON.parse(raw) } catch { return }
-    const fromHost = !!p.card.h, fromBoss = this.isBoss(p), overMe = fromHost || !this.boss   // a co-host can't steer the host or another co-host
+  sendStateAll() { for (const p of this.people.values()) if (p.need || this.linkUp(p) || this.boss) this.sendState(p) }
+  // opt.via: passed on by a hub (never counts as the host's word); opt.sealed: a sealed note, so surely from them
+  onCtl(p, raw, opt = {}) {
+    let m = raw
+    if (typeof raw === 'string') { if (raw.length > 6000) return; try { m = JSON.parse(raw) } catch { return } }
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return
+    const direct = !opt.via && !opt.sealed
+    if (m.t === 'via') { if (direct) this.onVia(p, m); return }
+    if (m.t === 'slots' || m.t === 'want-fwd') { if (direct) this.onHubCtl(p, m); return }
+    if (opt.via && !RELAYED.has(m.t)) return
+    const fromHost = !opt.via && !!p.card.h, fromBoss = !opt.via && this.isBoss(p), overMe = fromHost || !this.boss   // a co-host can't steer the host or another co-host
+    if (direct && !m.one) this.passOn(p, p.id, m, false)                  // a hub passes it on to those not linked with them
     if (m.t === 'bye') { this.depart(p.id); return }
     if (m.t === 'state') {
       const wasCam = p.st.cam, wasAsk = p.st.ask
-      p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ask: !!m.ask, ...(fromBoss ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : {}) }
+      p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ask: !!m.ask, ...(fromBoss ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : opt.via ? { rec: p.st.rec, notes: p.st.notes, cc: p.st.cc } : {}) }
+      if (direct) p.lastState = m
+      else if (opt.via) p.lastState = { ...m, rec: undefined, notes: undefined, cc: undefined, co: undefined, cams: undefined, video: undefined }
       if (fromHost) this.fromHostState(m)
       if (p.st.ask && !wasAsk && this.boss) this.emit('cam-ask', p.card.n || 'Someone')
       if (wasCam !== p.st.cam) this.pickWatch(true); this.changed()
@@ -487,6 +684,37 @@ export class P2PCall {
     else if (fromBoss && overMe && m.t === 'mute') { this.setMic(false); this.emit('muted-by-host') }
     else if (fromBoss && overMe && m.t === 'speak') { this.state.speak = !!m.on; if (!m.on) { this.setMic(false); this.setCam(false); this.setScreen(false) } this.state.hand = 0; this.sendStateAll(); this.emit(m.on ? 'may-speak' : 'stop-speak'); this.changed() }
     else if (fromBoss && overMe && m.t === 'stop-share') { this.setScreen(false) }
+  }
+  // something a hub passed on: { t: 'via', f: who said it, to?: for one person, m: what they said }
+  onVia(X, v) {
+    if (typeof v.f !== 'string' || !v.m || typeof v.m !== 'object' || v.f === this.me) return
+    const fromMine = this.isMySpoke(X.id)
+    if (fromMine ? v.f !== X.id : !(v.f === X.id || this.R.hubOf.get(v.f) === X.id || this.R.hubOf.get(this.me) === X.id)) return   // only what they could truly be passing on
+    if (typeof v.to === 'string' && v.to !== this.me) {                  // for someone else: one more step at most
+      const T = this.people.get(v.to)
+      if (T && this.linkUp(T) && T !== X) this.ctl(T, { t: 'via', f: v.f, to: v.to, m: v.m })
+      else if (!v.h) { const fw = this.people.get(forwarderFor(this.R, this.me, v.to)); if (fw && fw !== X && this.linkUp(fw)) this.ctl(fw, { t: 'via', f: v.f, to: v.to, m: v.m, h: 1 }) }
+      return
+    }
+    const O = this.people.get(v.f); if (!O) return
+    if (!v.to) this.passOn(X, v.f, v.m, true)
+    this.onCtl(O, v.m, { via: true })
+  }
+  onHubCtl(p, m) {
+    const L = p.link; if (!L) return
+    if (m.t === 'slots') {
+      const ids = (x, n) => Array.from({ length: n }, (_, k) => (Array.isArray(x) && typeof x[k] === 'string' ? x[k].slice(0, 80) : null))
+      L.rmap = { a: ids(m.a, FWD_AUDIO), v: ids(m.v, FWD_VIDEO) }; this.mapFwd()
+    } else {
+      const w = Array.isArray(m.w) ? m.w.filter((x) => typeof x === 'string' && this.people.has(x.split(':')[0])).slice(0, 12) : []
+      if (String(w) !== String(p.fwdWant)) { p.fwdWant = w; this.pickWatch(true); this.forward() }
+    }
+  }
+  // a hub tells a new link what everyone it passes on is doing (their last state), so a phone sees the whole call at once
+  replay(T) {
+    if (!this.R.on || !this.R.hubs.has(this.me)) return
+    const toSpoke = this.isMySpoke(T.id)
+    for (const O of this.people.values()) if (O.id !== T.id && O.lastState && (toSpoke || this.isMySpoke(O.id))) this.ctl(T, { t: 'via', f: O.id, m: O.lastState })
   }
   chat(text) { const t = String(text || '').trim().slice(0, 1000); if (!t) return false; this.ctlAll({ t: 'chat', text: t }); return true }
   react(e) { this.ctlAll({ t: 'react', e }) }
@@ -526,7 +754,7 @@ export class P2PCall {
   setCohost(id, on) { if (!this.info.host) return; if (on) this.co.add(id); else this.co.delete(id); this.camSet.delete(id); this.sendStateAll(); this.pickWatch(true); this.changed() }
   setVideoOn() { if (!this.info.host) return; this.videoOn = true; this.sendStateAll(); this.pickWatch(true); this.changed() }
   bossRemove(id) { if (!this.boss) return; if (this.info.host) this.hostRemove(id); this.ctlAll({ t: 'drop', id }); this.banned.add(id); this.depart(id); this.changed() }
-  data(k, o, to) { const msg = { t: 'd', k, o }; if (to && to.length) { for (const id of to) { const p = this.people.get(id); if (p) this.ctl(p, msg) } } else this.ctlAll(msg) }
+  data(k, o, to) { if (to && to.length) { const msg = { t: 'd', k, o, one: 1 }; for (const id of to) { const p = this.people.get(id); if (p) this.ctl(p, msg) } } else this.ctlAll({ t: 'd', k, o }) }
   sendBreakout(b) { if (this.boss) this.ctlAll({ t: 'br', b }) }       // breakout rooms opened (the plan) or closed (null)
   // ---------- the safety check ----------
   // 1) every key the meeting point showed is checked against Olexweb's key log (a key Olexweb never vouched for = warning)
@@ -560,7 +788,7 @@ export class P2PCall {
   hostRemove(id) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'kick', i: id })) }
 
   // ---------- the meeting key ----------
-  view() { return [{ i: this.me, j: this.myJ, k: this.dev.pub }, ...[...this.people.values()].map((p) => p.card)] }
+  view() { return [{ i: this.me, j: this.myJ, k: this.dev.pub, m: { c: this.cls } }, ...[...this.people.values()].map((p) => p.card)] }
   keysChanged() {
     const kp = keeper(this.view()), K = this.keys
     if (!kp) return
@@ -692,7 +920,7 @@ export class P2PCall {
   list() {
     const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, co: this.co.has(this.me), camOk: this.myCamOk, st: { ...this.state }, cam: this.state.cam ? this.out('cam') : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
     const others = [...this.people.values()].map((p) => {
-      const L = p.link, st = L ? L.pc.connectionState : 'none'
+      const fw = !p.need && this.people.get(forwarderFor(this.R, this.me, p.id)), L = p.link || (fw && fw.link), st = L ? L.pc.connectionState : 'none'   // through a hub: its link
       return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, co: this.co.has(p.id), camOk: this.camOkFor(p), keyOk: p.keyOk, keyChanged: !!p.keyChanged, st: p.st, cam: p.st.cam && this.camOkFor(p) && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
     })
     return [meP, ...others]
