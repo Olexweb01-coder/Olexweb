@@ -134,7 +134,7 @@ function Notifications({ h, onClose, nav }) {
     <h3>Notifications <button className="lnk" onClick={onClose}>Close</button></h3>
     {h.nudges.map((n, i) => <div key={'n' + i} className="nt new"><span className={'ni ' + (icon[n.kind] || ['spark', 'bg-b'])[1]}><I n={(icon[n.kind] || ['spark'])[0]} /></span><div><b>{n.title}</b><span>{n.body}</span>
       {n.code ? <div className="acts"><a className="btn go sm" href={pathFor(n.code)}>Open room</a><button className="btn sm" onClick={() => navigator.clipboard && navigator.clipboard.writeText(linkFor(n.code))}>Copy link</button></div> : null}
-      {n.kind === 'public' ? <div className="acts"><button className="btn sm" onClick={() => { onClose(); nav('profile') }}>Edit profile</button></div> : null}<small>Reminder</small></div></div>)}
+      {n.kind === 'public' || n.kind === 'public-auto' ? <div className="acts"><button className="btn sm" onClick={() => { onClose(); nav('profile') }}>Edit profile</button></div> : null}<small>Reminder</small></div></div>)}
     {h.dash.notices.map((n) => <div key={n.id} className={'nt' + (n.read ? '' : ' new')}><span className="ni bg-b"><I n="bell" /></span><div><b>{n.title}</b>{n.body ? <span>{n.body}</span> : null}
       {n.link ? <div className="acts"><a className="btn sm" href={n.link}>Open</a></div> : null}<small>{new Date(n.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small></div></div>)}
     {!h.nudges.length && !h.dash.notices.length ? <p className="dim" style={{ padding: 12 }}>Nothing yet.</p> : null}

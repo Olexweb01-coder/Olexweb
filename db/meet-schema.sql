@@ -113,7 +113,7 @@ alter table meet_payments add column if not exists provider text not null defaul
 create table if not exists meet_limits (k text not null, win bigint not null, n int not null default 1, primary key (k, win));   -- request limits (stops floods)
 alter table meet_users add column if not exists handle text;                 -- their public profile address: /meet/h/<handle>
 alter table meet_users add column if not exists bio text;
-alter table meet_users add column if not exists public boolean not null default false;   -- profile and leaderboard: only when they agree
+alter table meet_users add column if not exists public boolean not null default false;   -- profile and leaderboard (public by default since 2026-12-16: lib/meet/community.js ensurePublicDefault)
 alter table meet_users add column if not exists ref_code text;               -- their invite link
 alter table meet_users add column if not exists referred_by int;
 alter table meet_users add column if not exists ref_done boolean not null default false;
