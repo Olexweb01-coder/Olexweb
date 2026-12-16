@@ -2,7 +2,7 @@
 // Admin → Meetings → Usage: peer-to-peer calls. Shows whether the free meeting point on Cloudflare is set up and
 // answering, today's use of Cloudflare's free daily budget, where a new meeting would go and why, the test group, and
 // (stage 1) the switch: Off = every meeting uses LiveKit; Test group = meetings STARTED by someone in the test group run
-// peer to peer (up to 500 people) while the guard allows. The guard itself: lib/meet/p2p.js.
+// peer to peer (up to 5,000 people) while the guard allows. The guard itself: lib/meet/p2p.js.
 import { useEffect, useState } from 'react'
 import { toast } from './ui'
 
@@ -47,7 +47,7 @@ export default function AdminMeetP2P() {
   }
   const b = d && d.budget, lvl = !b ? 'ok' : b.pct >= 80 ? 'stop' : b.pct >= 50 ? 'warn' : 'ok'
   return (<section className={'mg-box p2'} id="p2p">
-    <h2>Peer-to-peer calls <span className="p2-tag">Test group, up to 500 people</span></h2>
+    <h2>Peer-to-peer calls <span className="p2-tag">Test group, up to 5,000 people</span></h2>
     <p className="p2-dim">Calls run between people’s own devices, encrypted on the devices, with a free meeting point on Cloudflare introducing them. Only meetings <b>started by someone in the test group</b> use it; everyone else stays on LiveKit.</p>
     {err ? <p className="p2-dim">{err}</p> : !d ? <p className="p2-dim">Loading…</p> : <>
       <p className="p2-line"><span className={'p2-dot ' + (d.answering ? 'p2-ok' : d.configured ? 'p2-down' : '')} />Meeting point: <b>{d.answering ? 'Working' : d.configured ? 'Not answering' : 'Not set up yet'}</b>{d.version ? <span className="p2-dim"> · version {d.version}</span> : null}</p>
