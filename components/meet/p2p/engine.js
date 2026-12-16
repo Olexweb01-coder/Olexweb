@@ -141,7 +141,7 @@ export class P2PCall {
     const ws = this.ws = new WebSocket(`${this.info.signal}/room/${this.info.room}?t=${encodeURIComponent(this.info.ticket)}`)
     let opened = false, ping = null
     ws.onopen = () => { opened = true; this.tries = 0; this.sendMeta(ws); ping = setInterval(() => { try { ws.send('ping') } catch {} }, 25_000) }
-    ws.onmessage = (e) => { if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data) } catch { return } this.signal(m) }
+    ws.onmessage = (e) => { if (e.data === 'pong') { this.pongAt = Date.now(); return } let m; try { m = JSON.parse(e.data) } catch { return } this.signal(m) }
     ws.onclose = (e) => {
       clearInterval(ping); if (this.ws === ws) this.wsUp = false
       this.changed()
@@ -561,7 +561,25 @@ export class P2PCall {
     this.fillAll(); this.sendStateAll(); this.changed()
   }
   // what goes out: the processed track when an effect runs, else the plain one
-  out(kind) { return (this.chain[kind] && this.chain[kind].track) || this.local[kind] }
+  out(kind) { return (!(kind === 'mic' && this.bg) && this.chain[kind] && this.chain[kind].track) || this.local[kind] }
+  // the screen went off / came back (keepalive.js). Phones: while hidden the voice goes out as the plain microphone,
+  // because some phones pause sound processing in the background (the voice went silent). Back: everything is checked.
+  background(on) {
+    if (this.closed) return
+    const was = this.bg; this.bg = !!on
+    if (was !== this.bg && this.chain.mic) this.fillAll()
+    if (on) return
+    if (this.analyser && this.analyser.ctx.state !== 'running') this.analyser.ctx.resume().catch(() => {})
+    const replay = (a) => { if (a && a.srcObject && a.paused) a.play().catch(() => this.emit('audio-blocked')) }
+    for (const p of this.people.values()) { replay(p.audio); const L = p.link; if (L && L.slotAudio) L.slotAudio.forEach(replay) }
+    const m = this.local.mic
+    if (this.state.mic && (!m || m.readyState === 'ended' || m.muted)) {     // the phone stopped the microphone: start it again
+      if (m) { m.stop(); this.local.mic = null; this.stopChain('mic') }
+      this.setMic(true).catch(() => { this.state.mic = false; this.sendStateAll(); this.changed(); this.emit('mic-lost') })
+    }
+    const ws = this.ws                                                        // a link to the meeting point that died quietly while asleep
+    if (ws && ws.readyState === 1) { const asked = Date.now(); try { ws.send('ping') } catch {} setTimeout(() => { if (this.ws === ws && ws.readyState === 1 && !(this.pongAt > asked)) try { ws.close(4000, 'Asleep') } catch {} }, 6000) }
+  }
   stopChain(kind) { const c = this.chain[kind]; this.chain[kind] = null; if (c) Promise.resolve(c.stop()).catch(() => {}) }
   async setNoise(on) {
     this.fx.noise = !!on

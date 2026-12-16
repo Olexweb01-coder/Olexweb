@@ -16,6 +16,7 @@ import { MiniWindow, canMini, callControls, callState } from './pip'
 import DataMeter from './DataMeter'                                         // how much data this call has used
 import P2PRoom from './P2PRoom'                                             // stage 1: peer-to-peer test calls
 import { deviceKey, p2pSupported } from './p2p/engine'
+import { keepAlive, onPhone } from './keepalive'
 import { saved as savedFx, remember as rememberFx, setNoise, setBlur, canCleanNoise, canBlur } from './effects'
 
 const SAVED_NAME = 'olexweb-meet-name'
@@ -333,6 +334,24 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         }
       }
       document.addEventListener('visibilitychange', seen); awayOff.current = () => document.removeEventListener('visibilitychange', seen)
+    }
+    {                                                                            // screen off / back (keepalive.js)
+      const micPub = () => { const pub = room.localParticipant.getTrackPublication(lk.Track.Source.Microphone); return pub && pub.track }
+      let micWasOn = false
+      const before = awayOff.current
+      const stopAwake = keepAlive({
+        onHide: () => { micWasOn = room.localParticipant.isMicrophoneEnabled; const t = micPub(); if (onPhone() && t && t.getProcessor && t.getProcessor()) t.stopProcessor().catch(() => {}) },
+        onShow: async () => {
+          room.startAudio().catch(() => {})
+          const t = micPub(), mt = t && t.mediaStreamTrack
+          if (!onApple() && micWasOn && (!mt || mt.readyState === 'ended' || mt.muted)) {   // the phone stopped it: start it again (Apple: above)
+            try { selfMic.current = Date.now(); await room.localParticipant.setMicrophoneEnabled(false); await room.localParticipant.setMicrophoneEnabled(true); setMicOn(true) } catch { setMicOn(false); toast('Tap the mic to turn it back on.') }
+            return
+          }
+          if (t && canCleanNoise() && !(t.getProcessor && t.getProcessor())) setNoise(t, fxRef.current.noise).catch(() => {})   // the voice chain again
+        } })
+      awayOff.current = () => { before(); stopAwake() }
+      room.once(lk.RoomEvent.Disconnected, stopAwake)                          // the call ended: the screen may sleep again
     }
     setStartedAt(Date.now()); setPhase('in'); setConn({ reconnecting: false, weak: false, audioBlocked: !room.canPlaybackAudio })
     if (saverRef.current) applySaver(true)

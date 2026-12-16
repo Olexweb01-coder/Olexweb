@@ -15,6 +15,7 @@ import { MeetRecorder, canRecord, canMp3 } from './recorder'
 import P2PCaptions from './P2PCaptions'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'
 import { MarkLayer } from './Mark'
+import { keepAlive, onPhone } from './keepalive'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
 
 // the mini window, fed from this call instead of a LiveKit room
@@ -92,6 +93,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'peer-ready') liveRef.current.onJoin(d)
       else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
+      else if (t === 'mic-lost') toast('Your phone stopped the microphone. Tap Unmute to talk again.')
       else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
       else if (t === 'breakout') brRef.current(d)
       else if (t === 'closed' && movingRef.current) { const mv = movingRef.current; stopAllRef.current().catch(() => false).then((notes) => onDone('room', { ...call.state, mic: mv.mic, cam: mv.cam, notes: !!notes || hadNotes.current, next: mv.next, room: mv.k })) }
@@ -107,11 +109,12 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     call.start({ mic, cam })
     const bye = () => call.leave('left')
     window.addEventListener('pagehide', bye)
+    const awake = keepAlive({ onHide: () => { if (onPhone()) call.background(true) }, onShow: () => call.background(false) })   // screen off / back
     const actions = { mic: () => call.setMic(!call.state.mic).catch(() => {}), cam: () => call.setCam(!call.state.cam).catch(() => {}), leave: () => call.leave('left'),
       state: () => ({ micOn: call.state.mic, camOn: call.state.cam, title }) }
     miniRef.current = new P2PMini({ call, actions })
     const controlsOff = callControls({ title, ...actions, mini: () => { if (miniRef.current) miniRef.current.show().catch(() => {}) } })
-    return () => { window.removeEventListener('pagehide', bye); controlsOff(); if (miniRef.current) miniRef.current.close(); call.leave('left') }
+    return () => { window.removeEventListener('pagehide', bye); awake(); controlsOff(); if (miniRef.current) miniRef.current.close(); call.leave('left') }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!pop) return; const k = (e) => { if (e.key === 'Escape') setPop(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pop])
   useEffect(() => { const c = callRef.current; if (c) callState(c.state.mic, c.state.cam) })
