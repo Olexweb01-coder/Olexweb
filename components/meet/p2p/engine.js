@@ -28,6 +28,8 @@ export function p2pSupported() {
   return !!(window.RTCRtpScriptTransform || (window.RTCRtpSender && 'createEncodedStreams' in RTCRtpSender.prototype))
 }
 export { deviceKey }
+// a key's fingerprint, as Olexweb's key log writes it (lib/meet/p2p.js fingerprint)
+export async function fpOf(key) { const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(key)))); let x = ''; for (const c of b) x += String.fromCharCode(c); return btoa(x).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 22) }
 
 // Opus for speech: in-band error recovery, silence nearly free, mono, a bitrate that suits the call size
 function tuneOpus(sdp, kbps) {
@@ -78,6 +80,7 @@ export class P2PCall {
     this.every(250, () => this.levels())
     this.every(1000, () => this.watchLinks())
     this.every(30_000, () => this.checkIn())
+    this.every(120_000, () => this.checkKeys())
     this.every(4000, () => this.measure())
     this.onOnline = () => this.restartAll('network')
     window.addEventListener('online', this.onOnline)
@@ -156,8 +159,9 @@ export class P2PCall {
     if (this.banned.has(card.i)) return                  // removed by the host or a co-host: this device won't link with them again
     let p = this.people.get(card.i)
     if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false, since: now() }; this.people.set(card.i, p) }
-    else { p.card = { ...card, j: Math.min(card.j, p.card.j || card.j) }; p.away = 0 }   // back: keep their first join time (the key keeper doesn't change)
+    else { if (p.card.k && card.k && p.card.k !== card.k) { p.keyChanged = true; p.keyOk = null; this.emit('key-changed', card.n || 'Someone') } p.card = { ...card, j: Math.min(card.j, p.card.j || card.j) }; p.away = 0 }   // back: keep their first join time (the key keeper doesn't change)
     if (iStart && (!p.link || p.link.dead)) this.makeLink(p, true)
+    this.checkKeysSoon()
     const held = this.early && this.early.get(card.i)
     if (held) { this.early.delete(card.i); for (const x of held) if (now() - x.at < 10_000) this.onNote(card.i, x.d) }
   }
@@ -524,6 +528,33 @@ export class P2PCall {
   bossRemove(id) { if (!this.boss) return; if (this.info.host) this.hostRemove(id); this.ctlAll({ t: 'drop', id }); this.banned.add(id); this.depart(id); this.changed() }
   data(k, o, to) { const msg = { t: 'd', k, o }; if (to && to.length) { for (const id of to) { const p = this.people.get(id); if (p) this.ctl(p, msg) } } else this.ctlAll(msg) }
   sendBreakout(b) { if (this.boss) this.ctlAll({ t: 'br', b }) }       // breakout rooms opened (the plan) or closed (null)
+  // ---------- the safety check ----------
+  // 1) every key the meeting point showed is checked against Olexweb's key log (a key Olexweb never vouched for = warning)
+  // 2) the safety code: made from everyone's keys; the same on every device when nobody is in the middle. Read it out.
+  checkKeysSoon() { clearTimeout(this.keyT); this.keyT = setTimeout(() => this.checkKeys(), 1500) }
+  async checkKeys() {
+    if (this.closed) return
+    let log = null
+    try { const r = await fetch('/api/meet/p2p', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code: this.code, as: this.me, seat: this.info.seat, keys: true }) }); if (r.ok) log = (await r.json()).keys } catch {}
+    if (!Array.isArray(log)) return
+    const has = new Set(log.map((x) => x.i + ' ' + x.f))
+    const me = (this.dev && this.dev.pub) || null
+    this.myKeyOk = me ? has.has(this.me + ' ' + await fpOf(me)) : null
+    for (const p of [...this.people.values()]) {
+      if (!p.card.k) { p.keyOk = null; continue }
+      const ok = has.has(p.id + ' ' + await fpOf(p.card.k))
+      if (!ok && p.keyOk !== false) this.emit('key-warning', p.card.n || 'Someone')
+      p.keyOk = ok
+    }
+    this.changed()
+  }
+  async safetyCode() {
+    const me = (this.dev && this.dev.pub) || null
+    const all = [[this.me, me], ...[...this.people.values()].map((p) => [p.id, p.card.k])].filter((x) => x[1]).map((x) => x[0] + ':' + x[1]).sort()
+    const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('olexweb-meet safety ' + this.info.room + '\n' + all.join('\n'))))
+    const groups = []; for (let i = 0; i < 4; i++) groups.push(String(((b[3 * i] << 16) | (b[3 * i + 1] << 8) | b[3 * i + 2]) % 100000).padStart(5, '0'))
+    return { code: groups.join(' '), people: all.length }
+  }
   onData(f) { this.dataFns.add(f); return () => this.dataFns.delete(f) }
   hostSpeak(id, on) { const p = this.people.get(id); if (p) this.ctl(p, { t: 'speak', on }) }
   hostRemove(id) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'kick', i: id })) }
@@ -662,7 +693,7 @@ export class P2PCall {
     const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, co: this.co.has(this.me), camOk: this.myCamOk, st: { ...this.state }, cam: this.state.cam ? this.out('cam') : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
     const others = [...this.people.values()].map((p) => {
       const L = p.link, st = L ? L.pc.connectionState : 'none'
-      return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, co: this.co.has(p.id), camOk: this.camOkFor(p), st: p.st, cam: p.st.cam && this.camOkFor(p) && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
+      return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, co: this.co.has(p.id), camOk: this.camOkFor(p), keyOk: p.keyOk, keyChanged: !!p.keyChanged, st: p.st, cam: p.st.cam && this.camOkFor(p) && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
     })
     return [meP, ...others]
   }

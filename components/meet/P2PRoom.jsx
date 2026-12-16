@@ -62,7 +62,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const [panel, setPanel] = useState(null), [messages, setMessages] = useState([]), [unread, setUnread] = useState(0)
   const [toasts, setToasts] = useState([]), [floats, setFloats] = useState([]), [pop, setPop] = useState(null)
   const [leaving, setLeaving] = useState(false), [saver, setSaver] = useState(false), [startedAt] = useState(Date.now()), [blocked, setBlocked] = useState(false)
-  const [phone, setPhone] = useState(false)
+  const [phone, setPhone] = useState(false), [security, setSecurity] = useState(false), [safety, setSafety] = useState(null)
   const panelRef = useRef(null), lastReact = useRef(0)
   useEffect(() => { panelRef.current = panel; if (panel === 'chat') setUnread(0) }, [panel])
   const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
@@ -87,6 +87,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'cam-stopped') toast('Your camera is off now. This meeting is audio first.')
       else if (t === 'cam-ask') toast(`${d} asks to use their camera. Open People to allow it.`)
       else if (t === 'video-on') toast('Video is on. Everyone can turn on their camera now.')
+      else if (t === 'key-warning') toast(`Warning: ${d}’s security key isn’t one Olexweb vouched for. Tap the lock at the top for the safety check before sharing anything private.`)
+      else if (t === 'key-changed') toast(`${d}’s security key changed (they may have rejoined). Compare the safety code again.`)
       else if (t === 'peer-ready') liveRef.current.onJoin(d)
       else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
@@ -113,6 +115,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!pop) return; const k = (e) => { if (e.key === 'Escape') setPop(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pop])
   useEffect(() => { const c = callRef.current; if (c) callState(c.state.mic, c.state.cam) })
+  const keySig = callRef.current ? [...callRef.current.people.values()].map((p) => p.id + (p.card.k || '')).sort().join() : ''
+  useEffect(() => { if (security && callRef.current) { callRef.current.safetyCode().then(setSafety, () => setSafety(null)); callRef.current.checkKeys() } }, [security, keySig])
   // the speaking ring moves 4 times a second without redrawing the whole screen
   useEffect(() => { const t = setInterval(bump, 500); return () => clearInterval(t) }, [bump])
   // breakout rooms' time: the host's device closes them when time's up; anyone still in a small room 20 s later goes back
@@ -142,6 +146,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const tiles = order.slice(0, limit), hidden = order.length - tiles.length
   const hands = all.filter((p) => !p.me && p.st.hand).sort((a, b) => a.st.hand - b.st.hand)
   const weak = all.some((p) => p.link === 'weak')
+  const keyBad = all.some((p) => p.keyOk === false) || call.myKeyOk === false
   const bosses = all.filter((p) => p.host || p.co), markOf = (k) => bosses.map((p) => p.st[k]).find(Boolean)
   const recording = !!rec || !!markOf('rec'), recPaused = rec ? !!rec.pausedAt : markOf('rec') === 'paused' && !bosses.some((p) => p.st.rec === 'on'), notesOn = noting || !!markOf('notes'), ccOn = !!markOf('cc')
 
@@ -275,7 +280,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     <header className="mt-top">
       <div className="mt-title"><span className="mt-brand3" aria-label="Olexweb Meet"><img src="/meet/logo-96.png" alt="" width="28" height="28" /><span>Olexweb <b>Meet</b></span></span><b>{title}</b><Elapsed from={startedAt} /><DataMeter roomRef={callRef} bytesOf={bytesOf} />
         {recording ? <span className={'mt-recbadge' + (recPaused ? ' mt-paused' : '')} role="status"><i aria-hidden="true" />{recPaused ? 'Recording paused' : 'Recording'}</span> : null}{notesOn ? <span className="mt-recbadge mt-notesbadge" role="status"><i aria-hidden="true" />AI notes</span> : null}
-        <span className="mt-recbadge mt-notesbadge" role="status" title="Voices and video go between devices (through a relay only when a network blocks a direct link), locked with a key only the devices in this call hold">{call.secured ? '🔒 Encrypted' : 'Securing…'}</span>
+        <button type="button" className={'mt-recbadge mt-notesbadge mt-secbtn' + (keyBad ? ' mt-keybad' : '')} onClick={() => setSecurity(true)} title="Voices and video go between devices (through a relay only when a network blocks a direct link), locked with a key only the devices in this call hold. Tap for the safety check.">{keyBad ? '⚠ Check security' : call.secured ? '🔒 Encrypted' : 'Securing…'}</button>
         <span className="mt-recbadge" role="status" title="This is a test of Olexweb’s new peer-to-peer calls">Test call</span></div>
       <div className="mt-top-end">
         <span className="mt-count" title="People in the meeting">{I.people}{all.length}</span>
@@ -403,6 +408,19 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     {brMake && BreakoutMaker ? <BreakoutMaker count={all.length - 1} onStart={breakout} onClose={() => setBrMake(false)} /> : null}
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
     {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
+    {security ? <div className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="mt-sec-h" onClick={(e) => { if (e.target === e.currentTarget) setSecurity(false) }}>
+      <div className="mt-card mt-dialog mt-security">
+        <h2 className="mt-h2" id="mt-sec-h">Safety check</h2>
+        <p className="mt-p">This call is locked with keys made on each device. Olexweb never has them.</p>
+        <p className="mt-lab">Safety code{safety ? ` for the ${safety.people} people here now` : ''}</p>
+        <p className="mt-safety" aria-live="polite"><b>{safety ? safety.code : '…'}</b></p>
+        <p className="mt-hint">Everyone in the call sees the same code when nobody is listening in between. Read it out loud and compare. If someone’s code is different, don’t share anything private, and start a new meeting. The code changes when people join or leave.</p>
+        <ul className="mt-people mt-keys">
+          {all.map((p) => <li key={p.id}><span className="mt-who"><b>{p.name || 'Guest'}{p.me ? ' (you)' : ''}</b><small>{(p.me ? call.myKeyOk : p.keyOk) === false ? '⚠ Key not in Olexweb’s key log' : (p.me ? call.myKeyOk : p.keyOk) ? '✓ Key matches Olexweb’s key log' : 'Checking…'}{p.keyChanged ? ' · key changed during the call' : ''}</small></span></li>)}
+        </ul>
+        <div className="mt-col"><button className="mt-btn" onClick={() => setSecurity(false)}>Close</button></div>
+      </div>
+    </div> : null}
     {reporting && ReportBox ? <ReportBox onSend={sendReport} onClose={() => setReporting(false)} /> : null}
     <div className="mt-toasts" aria-live="polite">{toasts.map((t) => <p key={t.id} className="mt-toast">{t.text}</p>)}</div>
   </div>)
