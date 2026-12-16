@@ -22,7 +22,15 @@ export async function deviceKey() {
 }
 
 // a shared secret between two devices, for one purpose (who sends to whom, in which meeting)
-async function pairKey(myPriv, theirPub, info) {
+// kept per device key (a big call's key keeper seals for hundreds of people at every change)
+const pairs = new WeakMap()
+function pairKey(myPriv, theirPub, info) {
+  let m = pairs.get(myPriv); if (!m) pairs.set(myPriv, (m = new Map()))
+  const id = info + '|' + theirPub
+  if (!m.has(id)) { if (m.size > 4000) m.clear(); m.set(id, makePairKey(myPriv, theirPub, info).catch((e) => { m.delete(id); throw e })) }
+  return m.get(id)
+}
+async function makePairKey(myPriv, theirPub, info) {
   const pub = await crypto.subtle.importKey('raw', unb64u(theirPub), EC, false, [])
   const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, myPriv, 256)
   const k = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey'])

@@ -1,6 +1,6 @@
 'use client'
 // Peer-to-peer Meet (stage 1, test group only): the call screen. Same look as the LiveKit room (MeetRoom.jsx shares its
-// icons, chat and helpers through `ui`), driven by the call engine in p2p/engine.js. Up to 50 people.
+// icons, chat and helpers through `ui`), driven by the call engine in p2p/engine.js. Up to 500 people (hubs and a tree above 8: p2p/hub.js).
 // Also here: noise cancellation and background blur (effects.js), the mini window (pip.js), WhatsApp invite, report.
 // Step 2: recording and AI notes on the host's device (recorder.js, fed this call's sound), live captions made on each
 // speaker's own device (P2PCaptions.jsx). Step 3: polls and quizzes, questions (Live.jsx), co-hosts, camera requests in
@@ -294,7 +294,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       <span>{inRoom ? <b>Room {inRoom}</b> : <b>Breakout rooms are open</b>}{br ? ` · ${Math.max(0, Math.floor((br.until - Date.now()) / 60000))}:${String(Math.max(0, Math.floor((br.until - Date.now()) / 1000) % 60)).padStart(2, '0')} left` : ''}</span>
       {boss && br ? <span className="mt-brrooms">{inRoom ? <button className="mt-link" onClick={() => moveTo(0)}>Main room</button> : null}{Array.from({ length: br.n }, (_, i) => i + 1).filter((k) => k !== inRoom).map((k) => <button key={k} className="mt-link" onClick={() => moveTo(k)}>Room {k}</button>)}
         {host ? <button className="mt-link" onClick={breakoutEnd}>Bring everyone back</button> : null}</span> : null}</div> : null}
-    {host && all.length >= (info.full || 50) ? <p className="mt-banner mt-warn" role="status">This test call is full ({all.length} people), so new people can’t get in.</p> : null}
+    {host && all.length >= (info.full || 500) ? <p className="mt-banner mt-warn" role="status">This test call is full ({all.length} people), so new people can’t get in.</p> : null}
     {boss && notesReady && NotesPanel ? <p className="mt-banner" role="status">Your recording is ready for AI notes. <button className="mt-link" onClick={() => setShowNotes(true)}>Make AI notes</button><button className="mt-x mt-x-sm" onClick={() => setNotesReady(false)} aria-label="Hide">{I.close}</button></p> : null}
     {blocked ? <p className="mt-banner" role="status">Sound is off in this browser. <button className="mt-link" onClick={() => { document.querySelectorAll('audio').forEach((a) => a.play().catch(() => {})); for (const p of call.people.values()) if (p.audio) p.audio.play().catch(() => {}); setBlocked(false) }}>Turn on sound</button></p> : null}
 

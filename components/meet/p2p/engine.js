@@ -14,7 +14,7 @@
 // flow device to device). A link that falters restarts its route (ICE restart) within about a second and a half; if a
 // link can't recover in 20 s it is rebuilt from scratch. When the phone changes network, every link restarts at once.
 import { deviceKey, sealFor, openFrom, keeper, kidFor, epochOf, newMeetingKey } from './keys.js'
-import { roles, linked, slotted, forwarderFor, place, FWD_AUDIO, FWD_VIDEO } from './hub.js'
+import { roles, linked, slotted, nextHop, isCore, place, MESH_MAX, FWD_AUDIO, FWD_VIDEO } from './hub.js'
 
 const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }]
 // The relay (Cloudflare TURN) is added only when Olexweb hands out a pass. The browser still tries direct routes first and
@@ -211,7 +211,7 @@ export class P2PCall {
   reroute() {
     if (this.closed) return
     const was = this.R
-    this.R = roles(this.view())
+    this.R = roles(this.view(), this.hubLimits)
     if (was.on !== this.R.on) this.emit('debug', 'hubs ' + (this.R.on ? 'on' : 'off'))
     const t = now()
     for (const p of this.people.values()) {
@@ -228,8 +228,13 @@ export class P2PCall {
     }
     this.pickWatch(true); this.forward(); this.mapFwd()
   }
-  get myHub() { const h = this.R.hubOf.get(this.me); return h === undefined ? null : this.people.get(h) || null }
-  isMySpoke(id) { return this.R.hubOf.get(id) === this.me }
+  // the next device towards someone this device isn't linked to (the hub, or the computers on the way in a tree)
+  hop(id) { const h = nextHop(this.R, this.me, id); return h && h !== id ? this.people.get(h) || null : null }
+  // which of my links someone's voice and messages come to me through (themselves, when we're linked)
+  cameFrom(O) { if (this.linkUp(O)) return O.id; const f = this.fwd.get(O.id); if (f && f.via) return f.via; const h = this.hop(O.id); return h ? h.id : null }
+  // do I pass what comes from X on to my link T? Never back where it came from; and between the computers at the top
+  // (linked to each other anyway) only what came up from below me
+  passTo(T, X) { if (!X || X === T) return false; if (isCore(this.R, this.me) && isCore(this.R, T)) return this.R.parent.get(X) === this.me; return true }
   linkUp(p) { const L = p && p.link; return !!(L && !L.dead && L.dc && L.dc.readyState === 'open') }
   // the extra lanes for passed-on voices and pictures, added to a working link (only whoever started it offers)
   addSlots(p) {
@@ -241,14 +246,13 @@ export class P2PCall {
   // what goes into the extra lanes of each of my links, when this device is a hub
   forward() {
     if (this.closed) return
-    const hub = this.R.on && this.R.hubs.has(this.me)
+    const hub = this.R.on
     const t = now()
     for (const T of this.people.values()) {
       const L = T.link; if (!L || L.dead || !L.tx || L.tx.length < 3 + FWD_AUDIO + FWD_VIDEO) continue
       let voices = [], pics = []
       if (hub) {
-        const toSpoke = this.isMySpoke(T.id)
-        const from = [...this.people.values()].filter((O) => O.id !== T.id && (toSpoke || this.isMySpoke(O.id)))
+        const from = [...this.people.values()].filter((O) => O.id !== T.id && this.passTo(T.id, this.cameFrom(O)))
         voices = from.filter((O) => O.st.mic && this.srcAudio(O)).sort((a, b) => (this.speaking.get(b.id) || 0) - (this.speaking.get(a.id) || 0) || (a.card.j || 0) - (b.card.j || 0)).map((O) => O.id)
         const ok = new Set(from.map((O) => O.id))
         pics = (T.fwdWant || []).filter((x) => ok.has(x.split(':')[0]) && this.srcVideo(x)).sort((a, b) => (b.endsWith(':s') ? 1 : 0) - (a.endsWith(':s') ? 1 : 0))
@@ -296,7 +300,7 @@ export class P2PCall {
     for (const T of this.people.values()) for (const x of T.fwdWant || []) need.add(x)       // a hub also asks for what its links asked for
     for (const p of this.people.values()) {
       if (this.linkUp(p)) continue
-      const fw = forwarderFor(this.R, this.me, p.id)
+      const h = this.hop(p.id), fw = h && h.id
       if (p.st.cam && (keep.has(p.id) || need.has(p.id))) add(fw, p.id)
       if (p.st.screen && (!this.saver || need.has(p.id + ':s'))) add(fw, p.id + ':s')
     }
@@ -449,6 +453,7 @@ export class P2PCall {
   // the call and the meeting point is working, never linked within 25 s, or a link down for 45 s. Then the whole call
   // moves to LiveKit (Olexweb decides; one meeting can't be split) and everyone follows.
   checkStuck(t) {
+    if (this.R.stuck && this.wsUp && !this.moving && !this.closed && t - (this.startedAt || t) > 3000) return this.moveCall()   // a big call nobody here can carry (all phones): LiveKit
     if (this.moving || this.closed || !this.wsUp || (typeof navigator !== 'undefined' && navigator.onLine === false)) { this.stuckOk = t; return }
     const okSince = this.stuckOk || this.startedAt || t
     if (t - okSince < 10_000) return                                   // our own connection only just came back: give it a moment
@@ -626,7 +631,7 @@ export class P2PCall {
     if (!L || (!p.need && !this.linkUp(p))) {
       if (!p.need && o.t !== 'want' && o.t !== 'slots' && o.t !== 'want-fwd') {
         if (this.boss && AUTH.has(o.t)) this.sealCmd(p, o)
-        else if (!RELAYED.has(o.t) || o.t === 'd') { const fw = this.people.get(forwarderFor(this.R, this.me, p.id)); if (fw && fw.link) this.ctl(fw, { t: 'via', f: this.me, to: p.id, m: o }) }
+        else if (!RELAYED.has(o.t) || o.t === 'd') { const fw = this.hop(p.id); if (fw && fw.link) this.ctl(fw, { t: 'via', f: this.me, to: p.id, m: o }) }
       }
       if (!L || !L.dc) return
     }
@@ -642,12 +647,11 @@ export class P2PCall {
   // a hub passes on what one of its links said to everyone: from one of my phones to all my other links, from anyone
   // else to my phones only (so nothing goes round in circles)
   passOn(X, O, m, via) {
-    if (!this.R.on || !this.R.hubs.has(this.me) || !RELAYED.has(m.t)) return
+    if (!this.R.on || !RELAYED.has(m.t)) return
     if (m.t === 'd' && this.isBoss(this.people.get(O))) return         // a host's poll goes sealed to everyone already
-    const fromMine = !via && this.isMySpoke(X.id)
     for (const T of this.people.values()) {
       if (T.id === X.id || T.id === O || !this.linkUp(T)) continue
-      if (fromMine || this.isMySpoke(T.id)) this.ctl(T, { t: 'via', f: O, m })
+      if (this.passTo(T.id, X.id)) this.ctl(T, { t: 'via', f: O, m })
     }
   }
   sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ask: !!this.state.ask, ...(this.boss ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}), ...(this.info.host ? { co: [...this.co], cams: [...this.camSet], video: this.videoOn } : {}) }) }
@@ -688,12 +692,11 @@ export class P2PCall {
   // something a hub passed on: { t: 'via', f: who said it, to?: for one person, m: what they said }
   onVia(X, v) {
     if (typeof v.f !== 'string' || !v.m || typeof v.m !== 'object' || v.f === this.me) return
-    const fromMine = this.isMySpoke(X.id)
-    if (fromMine ? v.f !== X.id : !(v.f === X.id || this.R.hubOf.get(v.f) === X.id || this.R.hubOf.get(this.me) === X.id)) return   // only what they could truly be passing on
+    if (v.f !== X.id && nextHop(this.R, this.me, v.f) !== X.id) return   // only what could truly come this way
     if (typeof v.to === 'string' && v.to !== this.me) {                  // for someone else: one more step at most
       const T = this.people.get(v.to)
       if (T && this.linkUp(T) && T !== X) this.ctl(T, { t: 'via', f: v.f, to: v.to, m: v.m })
-      else if (!v.h) { const fw = this.people.get(forwarderFor(this.R, this.me, v.to)); if (fw && fw !== X && this.linkUp(fw)) this.ctl(fw, { t: 'via', f: v.f, to: v.to, m: v.m, h: 1 }) }
+      else if ((v.h || 0) < 10) { const fw = this.hop(v.to); if (fw && fw !== X && this.linkUp(fw)) this.ctl(fw, { t: 'via', f: v.f, to: v.to, m: v.m, h: (v.h || 0) + 1 }) }
       return
     }
     const O = this.people.get(v.f); if (!O) return
@@ -712,9 +715,8 @@ export class P2PCall {
   }
   // a hub tells a new link what everyone it passes on is doing (their last state), so a phone sees the whole call at once
   replay(T) {
-    if (!this.R.on || !this.R.hubs.has(this.me)) return
-    const toSpoke = this.isMySpoke(T.id)
-    for (const O of this.people.values()) if (O.id !== T.id && O.lastState && (toSpoke || this.isMySpoke(O.id))) this.ctl(T, { t: 'via', f: O.id, m: O.lastState })
+    if (!this.R.on) return
+    for (const O of this.people.values()) if (O.id !== T.id && O.lastState && this.passTo(T.id, this.cameFrom(O))) this.ctl(T, { t: 'via', f: O.id, m: O.lastState })
   }
   chat(text) { const t = String(text || '').trim().slice(0, 1000); if (!t) return false; this.ctlAll({ t: 'chat', text: t }); return true }
   react(e) { this.ctlAll({ t: 'react', e }) }
@@ -759,7 +761,8 @@ export class P2PCall {
   // ---------- the safety check ----------
   // 1) every key the meeting point showed is checked against Olexweb's key log (a key Olexweb never vouched for = warning)
   // 2) the safety code: made from everyone's keys; the same on every device when nobody is in the middle. Read it out.
-  checkKeysSoon() { clearTimeout(this.keyT); this.keyT = setTimeout(() => this.checkKeys(), 1500) }
+  // in a big call people arrive all the time: check at most every 15–30 s (500 devices asking at once would swamp Olexweb)
+  checkKeysSoon() { if (this.people.size > MESH_MAX) { if (!this.keyT) this.keyT = setTimeout(() => { this.keyT = null; this.checkKeys() }, 15_000 + Math.random() * 15_000); return } clearTimeout(this.keyT); this.keyT = setTimeout(() => { this.keyT = null; this.checkKeys() }, 1500) }
   async checkKeys() {
     if (this.closed) return
     let log = null
@@ -800,7 +803,7 @@ export class P2PCall {
     if (kp.i !== this.me) { this.askKeySoon(); return }
     // I keep the key
     if (!K.cur || was !== this.me) return this.rotate(K.cur ? 1200 : 0)   // the first key, or taking over from a keeper who left
-    if (left) { clearTimeout(K.rotateTimer); K.rotateTimer = setTimeout(() => this.rotate(1200), 800) }   // someone left: a new key (grouped)
+    if (left && !(this.people.size > MESH_MAX && K.rotateTimer)) { clearTimeout(K.rotateTimer); K.rotateTimer = setTimeout(() => { K.rotateTimer = null; this.rotate(1200) }, this.people.size > MESH_MAX ? 5000 : 800) }   // someone left: a new key (grouped; in big calls at most every 5 s)
     for (const id of joined) this.giveKey(id)
   }
   async rotate(switchAfter) {
@@ -920,7 +923,7 @@ export class P2PCall {
   list() {
     const meP = { id: this.me, me: true, name: this.name, host: !!this.info.host, co: this.co.has(this.me), camOk: this.myCamOk, st: { ...this.state }, cam: this.state.cam ? this.out('cam') : null, screen: this.state.screen ? this.local.screen : null, link: 'ok', pic: this.info.pic || null }
     const others = [...this.people.values()].map((p) => {
-      const fw = !p.need && this.people.get(forwarderFor(this.R, this.me, p.id)), L = p.link || (fw && fw.link), st = L ? L.pc.connectionState : 'none'   // through a hub: its link
+      const fw = !p.need && this.hop(p.id), L = p.link || (fw && fw.link), st = L ? L.pc.connectionState : 'none'   // through a hub: its link
       return { id: p.id, name: p.card.n || 'Guest', host: !!p.card.h, co: this.co.has(p.id), camOk: this.camOkFor(p), keyOk: p.keyOk, keyChanged: !!p.keyChanged, st: p.st, cam: p.st.cam && this.camOkFor(p) && p.iWatch && p.cam && p.cam.readyState === 'live' ? p.cam : null, camOn: !!p.st.cam, screen: p.st.screen && p.screen ? p.screen : null, link: st === 'connected' ? 'ok' : L && L.everUp ? 'weak' : 'joining', pic: p.st.pic || null }
     })
     return [meP, ...others]
