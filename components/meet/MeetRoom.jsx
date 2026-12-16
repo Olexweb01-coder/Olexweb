@@ -1033,6 +1033,18 @@ function People({ all, me, host, boss, hands, speaksNow, hostDo, muteAll, lk, au
 // ---------- after the meeting: a rating (everyone, the host too) and, once, how to add Meet to the home screen ----------
 let installEvent = null
 if (typeof window !== 'undefined') window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e })
+// "connect with the creator" (lib/meet/connect.js): once per device, never for the meeting's host
+function Connect() {
+  const [c, setC] = useState(null)
+  useEffect(() => {
+    try { if (localStorage.getItem('olex-meet-connect')) return } catch { return }
+    fetch('/api/meet/connect').then((r) => r.json()).then((j) => { if (j && j.on && /^https:\/\/wa\.me\//.test(j.link)) setC(j) }).catch(() => {})
+  }, [])
+  if (!c) return null
+  const done = () => { try { localStorage.setItem('olex-meet-connect', String(Date.now())) } catch {} setC(null) }
+  return (<div className="mt-next mt-connect"><b>{c.name} is a creator and built Olexweb Meet.</b><span>Want to connect? Say hi on WhatsApp.</span>
+    <div className="mt-row"><a className="mt-btn mt-go" href={c.link} target="_blank" rel="noopener noreferrer" onClick={done}>Connect on WhatsApp</a><button className="mt-btn" onClick={done}>Not now</button></div></div>)
+}
 function AfterMeeting({ code, info, boss = false }) {
   const [stars, setStars] = useState(0), [text, setText] = useState(''), [sent, setSent] = useState(false), [count, setCount] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [tip, setTip] = useState(null)
@@ -1056,6 +1068,7 @@ function AfterMeeting({ code, info, boss = false }) {
       {err ? <p className="mt-err" role="alert">{err}</p> : null}
     </form>) : null}
     {info && info.certs && info.rateKey ? <a className="mt-btn mt-go" href={`/api/meet/cert?code=${encodeURIComponent(code)}&id=${encodeURIComponent(info.identity)}&k=${encodeURIComponent(info.rateKey)}`}>Get your certificate</a> : null}
+    {!boss ? <Connect /> : null}
     {!boss ? <div className="mt-next"><b>Host your own meeting</b><span>Free on Olexweb Meet: audio meetings with up to 5 cameras, chat, screen sharing and recording.</span>
       <a className="mt-btn mt-go" href={onMeetApp() ? '/' : '/meet'}>Start a meeting</a></div> : null}
     {tip ? <div className="mt-install">

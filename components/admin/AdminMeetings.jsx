@@ -11,6 +11,7 @@ import { useList } from './ListTools'
 import AdminMeetUsage from './AdminMeetUsage'
 import AdminMeetServer, { ServerReminderBanner } from './AdminMeetServer'
 import AdminMeetP2P from './AdminMeetP2P'
+import AdminMeetConnect from './AdminMeetConnect'
 import AdminMeetBiz from './AdminMeetBiz'
 import AdminMeetMoney, { AdminMeetSetup } from './AdminMeetMoney'
 import AdminMeetConsole, { Kpis, useConsole, CONSOLE_CSS } from './AdminMeetConsole'
@@ -154,7 +155,7 @@ export default function AdminMeetings({ data }) {
     {tab === 'overview' ? <AdminMeetConsole d={con} err={conErr} go={go} /> : null}
     {tab === 'revenue' ? <AdminMeetBiz only={['pricing', 'bank', 'invoices', 'gift']} /> : null}
     {tab === 'money' ? <AdminMeetMoney /> : null}
-    {tab === 'setup' ? <AdminMeetSetup /> : null}
+    {tab === 'setup' ? <><AdminMeetSetup /><AdminMeetConnect /></> : null}
     {tab === 'support' ? <AdminMeetBiz only={['tickets', 'news']} /> : null}
     {tab === 'usage' ? <>{data.ready ? <AdminMeetUsage /> : <section className="mg-box"><p className="mg-dim">Usage shows once the video service is connected.</p></section>}<AdminMeetP2P /><AdminMeetServer /></> : null}
     {tab === 'accounts' ? <AdminMeetApp /> : null}
