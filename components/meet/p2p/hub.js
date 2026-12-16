@@ -102,3 +102,12 @@ export function place(current, wanted, n) {
   for (let k = 0; k < n && left.size; k++) if (out[k] == null) { const x = left.values().next().value; out[k] = x; left.delete(x) }
   return out
 }
+// a big event (over 400 people, several cells): the one device in each cell that links with the other cells' bridges.
+// A computer (not the host's, who is busy enough, unless it's the only one), the longest here; every device in the
+// cell picks the same one.
+export function electBridge(cards) {
+  const all = (cards || []).filter((c) => c && c.i).sort(byJ)
+  const comps = all.filter(canCarry)
+  const pick = comps.find((c) => !c.h) || comps[0] || all[0]
+  return pick ? pick.i : null
+}
