@@ -72,6 +72,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
   return (<div className="wrap">
     <div className="pghead"><div><h1>{notes ? 'Recordings and notes' : 'Meetings'}</h1><p className="dim">{notes ? 'AI notes from your meetings, and recordings saved on this device.' : 'Start, schedule and share. Guests never need an account.'}</p></div>
       {!notes ? <button className="btn go" onClick={() => openSchedule()}><I n="cal" />Schedule</button> : null}</div>
+    {notes ? <Memory h={h} past={past} open={(m) => setNotesFor({ m, make: false })} /> : null}
     {!notes ? <section className="card"><div className="ch"><h3>Coming up</h3></div>
       {upcoming.length ? upcoming.map((m) => <div key={m.code} className="mrow wrap-sm">
         <div className={'when' + (m.startedAt ? ' live' : '')}>{m.startedAt ? <><b>●</b><small>Live</small></> : m.startsAt ? <><b>{new Date(m.startsAt).getDate()}</b><small>{new Date(m.startsAt).toLocaleDateString(undefined, { month: 'short' })}</small></> : <><b>–</b><small>Any</small></>}</div>
@@ -123,4 +124,25 @@ export default function MeetingsPage({ ctx, notes = false }) {
     {notesFor ? <NotesPanel code={notesFor.m.code} title={notesFor.m.title} make={notesFor.make} onClose={() => { setNotesFor(null); notesAudio().then(setLocal).catch(() => {}); refresh() }} /> : null}
     {att ? <Attendance code={att} onClose={() => setAtt(null)} onDeleted={() => setToast('The attendance list was deleted.')} /> : null}
   </div>)
+}
+
+// Meeting memory (Pro): search what was said and decided across all your meetings' AI notes
+function Memory({ h, past, open }) {
+  const [text, setText] = useState(''), [res, setRes] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  async function go(e) {
+    e.preventDefault(); if (text.trim().length < 2) return
+    if (lockedFor(h)) { askPro(h, 'Meeting memory'); return }
+    setBusy(true); setErr('')
+    try { setRes((await api('/api/meet/dash', { action: 'search-notes', q: text.trim() })).results) } catch (x) { if (x.status === 402) askPro(h, 'Meeting memory'); else setErr(x.message) } finally { setBusy(false) }
+  }
+  const mark = (t) => { const i = t.toLowerCase().indexOf(text.trim().toLowerCase()); return i < 0 ? t : <>{t.slice(0, i)}<mark>{t.slice(i, i + text.trim().length)}</mark>{t.slice(i + text.trim().length)}</> }
+  return (<section className="card"><div className="ch"><h3>Meeting memory {lockedFor(h) ? <b className="probadge">PRO</b> : null}</h3></div>
+    <p className="dim" style={{ marginTop: 0 }}>Search everything said and decided in your meetings that have AI notes: a name, a price, a promise, a date.</p>
+    <form className="memsearch" onSubmit={go} role="search"><input className="in" type="search" maxLength={100} value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) setRes(null) }} placeholder="Search your meetings, like “deadline” or “Tola”" aria-label="Search your meetings" />
+      <button className="btn go" disabled={busy || text.trim().length < 2}>{busy ? 'Searching…' : 'Search'}</button></form>
+    {err ? <p className="dim" role="alert">{err}</p> : null}
+    {res ? (res.length ? <ul className="memres">{res.map((r) => <li key={r.code}><button type="button" onClick={() => { const m = past.find((x) => x.code === r.code); open(m || { code: r.code, title: r.title }) }}>
+      <b>{r.title}</b><small className="dim">{new Date(r.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} · {r.hit.label}</small><span>{mark(r.hit.text)}</span></button></li>)}</ul>
+      : <p className="dim">Nothing found for “{text.trim()}”. Only meetings with AI notes can be searched.</p>) : null}
+  </section>)
 }

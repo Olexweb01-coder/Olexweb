@@ -25,6 +25,7 @@ export async function POST(request) {
     if (b.action === 'pay') return startPayment(mu, b, meetBase() || mainOrigin())
     if (b.action === 'appeal') return (await import('@/lib/meet/solo')).appeal(mu, b.text)   // Install 66
     if (b.action === 'use-free') return (await import('@/lib/meet/community')).useFreeMeeting(mu, b.code)   // Install 64
+    if (b.action === 'search-notes') return D.searchNotes(mu, b.q)   // meeting memory (Pro)
     if (b.action === 'pro-check') { const m = await one('select code, host_user, pro from meetings where code = $1', [String(b.code || '')]); return { pro: !!m && (await meetingPro(m)) } }
     throw new Refused('Unknown action.')
   })

@@ -531,3 +531,12 @@ html.ma-lock{overflow:hidden}
 .ma .push-ask-wrap .push-ask b{font-size:21px;line-height:1.2}.ma .push-ask-wrap .push-ask span{margin:0 0 8px;font-size:14.5px}
 .ma .push-ask .pa-btns{display:grid;gap:8px;width:100%}.ma .push-ask .pa-btns .btn{width:100%;justify-content:center}
 @media (min-width:901px){.ma .push-ask-wrap .push-ask{right:auto}}
+/* meeting memory (MeetingsPage.jsx Memory) */
+.memsearch{display:flex;gap:8px;flex-wrap:wrap}
+.memsearch .in{flex:1 1 220px;min-width:0}
+.memsearch .btn{flex:none;min-height:44px}
+.memres{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.memres button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:3px;width:100%;padding:12px 14px;border-radius:14px;border:1px solid var(--line,rgba(127,127,127,.2))}
+.memres button:hover,.memres button:focus-visible{border-color:currentColor}
+.memres span{overflow-wrap:anywhere;line-height:1.45}
+.memres mark{background:rgba(143,227,106,.35);color:inherit;border-radius:3px;padding:0 2px}
