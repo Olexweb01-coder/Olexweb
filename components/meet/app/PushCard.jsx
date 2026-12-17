@@ -85,7 +85,9 @@ export function PushAsk({ ready, waitTour, setToast }) {
   if (!show) return null
   const later = () => setShow(false)   // until the app is opened or returned to again
   async function yes() { setBusy(true); try { await turnOnPush(key); setToast('Done. You’ll get reminders on this phone. Change what you get in Settings.'); setShow(false) } catch (e) { setToast(e.message); later() } finally { setBusy(false) } }
-  return (<div className="push-ask" role="dialog" aria-label="Phone notifications"><span className="ni bg-o"><I n="bell" /></span>
-    <div><b>Never miss a meeting</b><span>Reminders before your meetings, and when people you follow go live. You choose what you get.</span>
-      <div className="row-btns"><button className="btn go sm" disabled={busy} onClick={yes}>{busy ? 'Turning on…' : 'Turn on'}</button><button className="btn quiet sm" onClick={later}>Not now</button></div></div></div>)
+  return (<div className="push-ask-wrap" onClick={(e) => { if (e.target === e.currentTarget && !busy) later() }}>
+    <div className="push-ask" role="dialog" aria-modal="true" aria-labelledby="push-ask-t"><span className="pa-ic" aria-hidden="true"><I n="bell" /></span>
+      <b id="push-ask-t">Never miss a meeting</b>
+      <span>Get a reminder before your meetings, and know when people you follow go live. You choose what you get.</span>
+      <div className="pa-btns"><button className="btn go" disabled={busy} onClick={yes} autoFocus><I n="bell" />{busy ? 'Turning on…' : 'Turn on notifications'}</button><button className="btn quiet" disabled={busy} onClick={later}>Not now</button></div></div></div>)
 }

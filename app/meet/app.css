@@ -523,3 +523,11 @@ html.ma-lock{overflow:hidden}
    on computers the card sits bottom-right, clear of the page's middle */
 .ma:has(.push-ask) .toast{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 78px)}
 @media (min-width:901px){.ma .push-ask{left:auto;right:24px;transform:none}}
+/* The notifications ask as a centred card over a dimmed page (PushCard.jsx PushAsk), phones first */
+.ma .push-ask-wrap{position:fixed;inset:0;z-index:85;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.6);backdrop-filter:blur(6px);animation:ma-fadeup .25s var(--ease) both}
+.ma .push-ask-wrap .push-ask{position:relative;left:auto;right:auto;bottom:auto;transform:none;width:min(400px,100%);display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:28px 22px 20px;border-radius:26px;background:var(--solid);animation:ma-pop .35s var(--ease) both}
+.ma .push-ask .pa-ic{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;background:linear-gradient(150deg,#f5c76b,#e8a93a);color:#2a1d05;box-shadow:0 12px 30px rgba(232,169,58,.35);margin-bottom:4px}
+.ma .push-ask .pa-ic svg{width:30px;height:30px}
+.ma .push-ask-wrap .push-ask b{font-size:21px;line-height:1.2}.ma .push-ask-wrap .push-ask span{margin:0 0 8px;font-size:14.5px}
+.ma .push-ask .pa-btns{display:grid;gap:8px;width:100%}.ma .push-ask .pa-btns .btn{width:100%;justify-content:center}
+@media (min-width:901px){.ma .push-ask-wrap .push-ask{right:auto}}
