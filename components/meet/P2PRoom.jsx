@@ -14,7 +14,8 @@ import { MiniWindow, canMini, callControls, callState } from './pip'
 import { MeetRecorder, canRecord, canMp3 } from './recorder'
 import P2PCaptions from './P2PCaptions'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'
-import ProSheet from './ProSheet'                                                // a locked Pro feature: what it is and how to unlock it
+import ProSheet from './ProSheet'
+import { useFiles, FilesBox } from './FileShare'                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone } from './keepalive'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
@@ -93,7 +94,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'video-on') toast('Video is on. Everyone can turn on their camera now.')
       else if (t === 'key-warning') toast(`Warning: ${d}’s security key isn’t one Olexweb vouched for. Tap the lock at the top for the safety check before sharing anything private.`)
       else if (t === 'key-changed') toast(`${d}’s security key changed (they may have rejoined). Compare the safety code again.`)
-      else if (t === 'peer-ready') liveRef.current.onJoin(d)
+      else if (t === 'peer-ready') { liveRef.current.onJoin(d); filesRef.current.onJoin(d) }
       else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
       else if (t === 'mic-lost') toast('Your phone stopped the microphone. Tap Unmute to talk again.')
@@ -140,6 +141,9 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const bytesOf = useCallback(() => (callRef.current ? callRef.current.bytes.now || 0 : null), [])
   const [proAsk, setProAsk] = useState(''), [proPaid, setProPaid] = useState(false), [extraOk, setExtraOk] = useState(!!info.extraOk)
   const people = call ? call.list().length : 0
+  const fs = useFiles({ call: callRef.current }), filesRef = useRef(fs), pickFile = useRef(null); filesRef.current = fs
+  const newFiles = fs.files.filter((f) => !f.mine).length                       // a new file counts as unread in chat
+  useEffect(() => { if (newFiles && panelRef.current !== 'chat') setUnread((n) => n + 1) }, [newFiles])
   const warned = useRef(0)
   useEffect(() => {
     if (!info.host || !info.free || extraOk) return
@@ -333,7 +337,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       </main>
       {panel ? <aside className="mt-panel" aria-label={panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : 'People'}>
         <div className="mt-panel-h"><h2>{panel === 'chat' ? 'Chat' : panel === 'qa' ? 'Questions' : `People (${all.length})`}</h2><button className="mt-x" onClick={() => setPanel(null)} aria-label="Close">{I.close}</button></div>
-        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.id} /> : panel === 'chat' ? <><PollCard live={live} boss={boss} inChat /><Chat messages={messages} send={sendChat} myId={me.id} /></>
+        {panel === 'qa' ? <QAPanel live={live} boss={boss} myId={me.id} /> : panel === 'chat' ? <><PollCard live={live} boss={boss} inChat /><FilesBox fs={fs} boss={boss} proNow={proNow} people={all.length} onPro={setProAsk} pickRef={pickFile} /><Chat messages={messages} send={sendChat} myId={me.id} /></>
           : <>{boss ? <div className="mt-muteall"><span>{all.filter((p) => !p.me && p.st.mic).length ? `${all.filter((p) => !p.me && p.st.mic).length} mics on` : 'Everyone else is muted'}</span>
             <button className="mt-btn mt-sm mt-mutebtn" onClick={() => { call.hostMuteAll(); toast('Everyone else was muted.') }} disabled={!all.some((p) => !p.me && p.st.mic)}>{I.micOff}Mute everyone</button></div> : null}
           <ul className="mt-people">
@@ -384,6 +388,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
           {boss && !br && !inRoom && BreakoutMaker ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : ' · Pro'}</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); setPanel('chat'); setTimeout(() => pickFile.current && pickFile.current(), 50) }}>{I.chat}Share a file{proNow ? '' : ' · Pro'}</button> : null}
           {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
           {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video</button> : null}

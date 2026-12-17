@@ -487,3 +487,18 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .lv-poll.lv-inchat{position:static;transform:none;width:auto;margin:0 10px 8px;box-shadow:none;flex:none;max-height:45%;overflow:auto}
 /* the Pro sheet (components/meet/ProSheet.jsx) */
 .mt-probadge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:999px;background:#e9c46a;color:#1a1a1a;vertical-align:middle}
+/* files in chat (components/meet/FileShare.jsx) */
+.fs-box{flex:none;max-height:40%;overflow:auto;margin:0 10px 8px;padding:10px 12px;border:1px solid var(--line);border-radius:16px;display:grid;gap:8px}
+.fs-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fs-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.fs-list li{display:grid;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.fs-list li:first-child{border-top:0;padding-top:0}
+.fs-name{display:grid;gap:2px;min-width:0}
+.fs-name span{font-weight:600;overflow-wrap:anywhere}
+.fs-name small{opacity:.7}
+.fs-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.fs-acts .mt-btn{min-height:40px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.fs-bar{display:block;height:6px;border-radius:6px;background:rgba(127,127,127,.25);overflow:hidden}
+.fs-bar i{display:block;height:100%;background:#8be06b}
+.fs-err{color:#ff8a7a;opacity:1!important}
+.fs-hint{margin:0!important;font-size:13px}

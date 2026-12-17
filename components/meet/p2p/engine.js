@@ -20,7 +20,7 @@ const ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.goo
 // The relay (Cloudflare TURN) is added only when Olexweb hands out a pass. The browser still tries direct routes first and
 // uses the relay only for a link that can't go direct; what comes in through the relay is counted and reported.
 const MAX_WATCH = { computer: 6, phone: 4 }
-const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'rebuild', 'key', 'need-key', 'moved', 'cmd'])
+const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'rebuild', 'key', 'need-key', 'moved', 'cmd', 'fx'])   // fx: shared files (FileShare.jsx)
 // hubs (hub.js): what a hub passes on between people who aren't linked, and what only a sealed note may carry
 const RELAYED = new Set(['state', 'chat', 'react', 'cc', 'd', 'bye', 'scmd'])
 const AUTH = new Set(['state', 'd', 'br', 'cam', 'drop', 'mute', 'speak', 'stop-share'])
@@ -77,7 +77,7 @@ export class P2PCall {
     this.local = { mic: null, cam: null, screen: null }
     this.state = { mic: false, cam: false, screen: false, hand: 0, speak: !!info.speaker, rec: '', notes: false, cc: false, ask: false }
     this.co = new Set(Array.isArray(info.cohosts) ? info.cohosts.slice(0, 5) : [])   // co-hosts (the host says who)
-    this.camSet = new Set(); this.videoOn = info.video !== false; this.banned = new Set(); this.dataFns = new Set()   // audio first: cameras the host or a co-host allowed
+    this.camSet = new Set(); this.videoOn = info.video !== false; this.banned = new Set(); this.dataFns = new Set(); this.fxFns = new Set()   // audio first: cameras the host or a co-host allowed
     this.keys = { cur: null, have: new Map(), maxEpoch: 0, rotateTimer: null, seenKeeper: null }
     this.saver = false; this.pinned = null
     this.ws = null; this.wsUp = false; this.tries = 0; this.closed = false; this.endedWhy = null
@@ -388,6 +388,7 @@ export class P2PCall {
     if (d.kind === 'key') return this.gotKey(from, d)
     if (d.kind === 'need-key') return this.giveKey(from, true)
     if (d.kind === 'moved') return this.checkIn()                     // someone says the call moved to LiveKit: Olexweb confirms it
+    if (d.kind === 'fx') { if (!this.banned.has(from)) for (const f of this.fxFns) try { f(from, d) } catch {} return }   // a shared file's own link (FileShare.jsx)
     let p = this.people.get(from)
     if (!p) {                                                          // their note beat the news that they arrived (lists are grouped every 250 ms): hold it
       const q = this.early || (this.early = new Map()), list = q.get(from) || []
@@ -900,6 +901,7 @@ export class P2PCall {
     return { code: groups.join(' '), people: all.length }
   }
   onData(f) { this.dataFns.add(f); return () => this.dataFns.delete(f) }
+  onFx(f) { this.fxFns.add(f); return () => this.fxFns.delete(f) }   // notes for shared files: a separate direct link per download, set up through the meeting point
   hostSpeak(id, on) { const p = this.people.get(id); if (p) this.ctl(p, { t: 'speak', on }) }
   hostRemove(id) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'kick', i: id })) }
 
