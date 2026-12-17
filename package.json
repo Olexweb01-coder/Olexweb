@@ -28,7 +28,7 @@
     "next": "15.5.29",
     "nodemailer": "10.6.1",
     "otpauth": "^9.5.2",
-    "pdfjs-dist": "3.11.174",
+    "pdfjs-dist": "4.10.38",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "19.2.0",

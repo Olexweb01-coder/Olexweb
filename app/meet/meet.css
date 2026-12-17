@@ -507,3 +507,8 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .mt-name .mt-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mt-name em,.mt-name .mt-mute{flex:none}
 .mt-acts{flex-wrap:wrap}.mt-acts .mt-btn{white-space:nowrap}
 .mt-menu{min-width:min(262px,calc(100vw - 24px))}.mt-menu button{white-space:nowrap}
+/* presentation mode (components/meet/Slides.jsx): the presenter's bar */
+.sl-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:12;display:flex;align-items:center;gap:8px;padding:8px;border-radius:999px;background:rgba(21,24,21,.96);border:1px solid rgba(242,239,233,.14);box-shadow:0 12px 40px rgba(0,0,0,.5);max-width:calc(100% - 16px)}
+.sl-bar .mt-btn{min-width:48px;min-height:48px;padding:0 14px;font-size:20px;line-height:1}
+.sl-bar .mt-ghost{font-size:15px}
+.sl-bar span{white-space:nowrap;font-weight:600;font-size:14px;padding:0 4px}

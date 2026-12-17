@@ -15,7 +15,8 @@ import { MeetRecorder, canRecord, canMp3 } from './recorder'
 import P2PCaptions from './P2PCaptions'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'
 import ProSheet from './ProSheet'
-import { useFiles, FilesBox } from './FileShare'                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
+import { useFiles, FilesBox } from './FileShare'
+import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone } from './keepalive'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
@@ -141,6 +142,9 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const bytesOf = useCallback(() => (callRef.current ? callRef.current.bytes.now || 0 : null), [])
   const [proAsk, setProAsk] = useState(''), [proPaid, setProPaid] = useState(false), [extraOk, setExtraOk] = useState(!!info.extraOk)
   const people = call ? call.list().length : 0
+  const [deck, setDeck] = useState(null), slideInput = useRef(null)
+  const screenOn = !!(call && call.state.screen)
+  useEffect(() => { if (deck && !screenOn) { deck.stop(); setDeck(null) } }, [screenOn])   // stopped from elsewhere (the host took over the screen)
   const fs = useFiles({ call: callRef.current }), filesRef = useRef(fs), pickFile = useRef(null); filesRef.current = fs
   const newFiles = fs.files.filter((f) => !f.mine).length                       // a new file counts as unread in chat
   useEffect(() => { if (newFiles && panelRef.current !== 'chat') setUnread((n) => n + 1) }, [newFiles])
@@ -171,7 +175,17 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const run = async (fn, msg) => { try { await fn() } catch (e) { toast(msg || (e && e.message) || 'That didn’t work.') } }
   const toggleMic = () => run(() => call.setMic(!st.mic), 'Your microphone couldn’t start. Check the browser’s permission.')
   const toggleCam = () => run(() => call.setCam(!st.cam), 'Your camera couldn’t start. Check the browser’s permission.')
-  const toggleShare = () => run(() => call.setScreen(!st.screen), 'Screen sharing didn’t start.')
+  const toggleShare = () => run(async () => { if (deck) { deck.stop(); setDeck(null) } await call.setScreen(!st.screen) }, 'Screen sharing didn’t start.')
+  const pickSlides = () => { if (!proNow) { setProAsk('Presenting slides'); return } if (slideInput.current) slideInput.current.click() }
+  const presentSlides = (files) => run(async () => {
+    if (!files || !files.length) return
+    toast('Getting your slides ready…')
+    const d = await startSlides(files)
+    if (deck) deck.stop()
+    await call.setScreen(true, d.track); setDeck(d)
+    toast(`Presenting ${d.count} slide${d.count === 1 ? '' : 's'}. Everyone sees them now.`)
+  }, 'Those slides couldn’t open. Choose a PDF, or pictures of your slides.')
+  const stopSlides = () => run(async () => { if (deck) deck.stop(); setDeck(null); await call.setScreen(false) })
   const toggleSaver = () => { const v = !saver; setSaver(v); call.setSaver(v); toast(v ? 'Data saver on: you get voices and shared screens, no cameras.' : 'Data saver off.') }
   const toggleHand = () => call.setHand(!st.hand)
   const react = (e) => { if (Date.now() - lastReact.current < 700) return; lastReact.current = Date.now(); call.react(e); float(e, 'You'); setPop(null) }
@@ -381,6 +395,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       <span className="mt-popwrap">
         <button className={'mt-c' + (pop === 'more' ? ' mt-on' : '')} aria-expanded={pop === 'more'} onClick={() => setPop((x) => (x === 'more' ? null : 'more'))}>{I.dots}<span>More</span></button>
         {pop === 'more' ? <span className="mt-pop mt-menu" role="menu">
+          {canSpeak ? <button role="menuitem" onClick={() => { setPop(null); if (deck) stopSlides(); else pickSlides() }}>{I.share}{deck ? 'Stop presenting' : 'Present slides (PDF)'}{deck || proNow ? '' : ' · Pro'}</button> : null}
           {canShare ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); toggleShare() }}>{I.share}{st.screen ? 'Stop sharing' : 'Share screen'}</button> : null}
           <button className="mt-narrow" role="menuitemcheckbox" aria-checked={saver} onClick={() => { setPop(null); toggleSaver() }}>{I.leaf}Data saver{saver ? ': on' : ''}</button>
           <button role="menuitem" onClick={() => { setPop(null); waOpen(waText({ title, link, live: true })) }}>{I.link}Invite on WhatsApp</button>
@@ -432,6 +447,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     </div> : null}
     {brMake && BreakoutMaker ? <BreakoutMaker count={all.length - 1} onStart={breakout} onClose={() => setBrMake(false)} /> : null}
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
+    <input ref={slideInput} type="file" hidden accept="application/pdf,.pdf,image/*" multiple onChange={(e) => { const f = e.target.files; presentSlides(f && [...f]); e.target.value = '' }} />
+    {deck ? <SlideBar deck={deck} onStop={stopSlides} /> : null}
     {proAsk ? <ProSheet feature={proAsk} host={host} code={code} proPrice={info.proPrice} monthPrice={info.monthPrice} toast={toast} onPro={() => setProPaid(true)} onClose={() => setProAsk('')} /> : null}
     {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
     {security ? <div className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="mt-sec-h" onClick={(e) => { if (e.target === e.currentTarget) setSecurity(false) }}>

@@ -594,10 +594,11 @@ export class P2PCall {
     if (!on) this.stopChain('cam')
     this.fx.blur = !!on; this.fillAll(); this.changed(); return this.fx.blur
   }
-  async setScreen(on) {
+  async setScreen(on, track = null) {                                  // track: slides (Slides.jsx) instead of the screen
+    if (on && track && this.local.screen && this.local.screen !== track) { this.local.screen.stop(); this.local.screen = null }
     if (on && !this.local.screen) {
-      const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false })
-      this.local.screen = s.getVideoTracks()[0]; try { this.local.screen.contentHint = 'detail' } catch {}
+      const s = track ? null : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false })
+      this.local.screen = track || s.getVideoTracks()[0]; try { this.local.screen.contentHint = 'detail' } catch {}
       this.local.screen.onended = () => this.setScreen(false)
     }
     this.state.screen = !!on
