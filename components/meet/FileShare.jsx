@@ -11,6 +11,10 @@ const MAX_UP = 3, LOW = 1 << 20, HIGH = 4 << 20, ASK_SIZE = 20e6
 export const fsize = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB')
 const rid = () => Math.random().toString(36).slice(2, 12)
 const clean = (x, n) => String(x || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n)
+// what a received file may open as in the browser: pictures, PDFs, video, sound and plain text. Anything else (a web page,
+// an SVG, a script…) is saved only, never opened here, so a shared file can't act as Olexweb's own page
+const SAFE = /^(image\/(png|jpe?g|gif|webp|avif|bmp)|application\/pdf|video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp4|aac|ogg|opus|wav|webm|x-m4a)|text\/plain)$/i
+export const safeType = (t) => (SAFE.test(String(t || '').trim()) ? String(t).trim().toLowerCase() : 'application/octet-stream')
 const card = (id, file) => ({ id, name: clean(file.name, 120) || 'File', size: file.size, type: clean(file.type, 80) })
 
 export function useFiles({ call }) {
@@ -78,7 +82,7 @@ export function useFiles({ call }) {
       dc.onmessage = (m) => {
         if (typeof m.data === 'string') {
           if (m.data !== 'end') return
-          const blob = new Blob(x.parts, { type: f.type || 'application/octet-stream' }); x.parts = []
+          const blob = new Blob(x.parts, { type: safeType(f.type) }); x.parts = []
           x.over = true; try { dc.send('ok') } catch {} setTimeout(() => shut(x), 1500); downs.current.delete(s)
           const url = URL.createObjectURL(blob); urls.current.push(url)
           patch(id, { state: 'done', pct: 100, url }); return
@@ -159,7 +163,7 @@ export function FilesBox({ fs, boss, proNow, people, onPro, pickRef }) {
         {f.state === 'getting' ? <i className="fs-bar" role="progressbar" aria-valuenow={f.pct} aria-valuemin={0} aria-valuemax={100} aria-label={'Downloading ' + f.name}><i style={{ width: Math.max(3, f.pct) + '%' }} /></i> : null}
         {f.state === 'error' ? <small className="fs-err">{f.why}</small> : null}</div>
       <div className="fs-acts">
-        {f.url ? <><a className="mt-btn mt-sm" href={f.url} target="_blank" rel="noopener">Open</a><a className="mt-btn mt-sm mt-go" href={f.url} download={f.name}>Save</a></> : null}
+        {f.url ? <>{f.mine || safeType(f.type) !== 'application/octet-stream' ? <a className="mt-btn mt-sm" href={f.url} target="_blank" rel="noopener">Open</a> : null}<a className="mt-btn mt-sm mt-go" href={f.url} download={f.name}>Save</a></> : null}
         {!f.url && f.state === 'getting' ? <button type="button" className="mt-btn mt-sm" onClick={() => fs.stop(f.id)}>Stop {f.pct}%</button> : null}
         {!f.url && f.state !== 'getting' ? <button type="button" className="mt-btn mt-sm mt-go" onClick={() => get(f)}>{f.state === 'error' ? 'Try again' : 'Download'}</button> : null}
         {f.mine ? <button type="button" className="mt-link" onClick={() => fs.unshare(f.id)}>Stop sharing</button> : null}
