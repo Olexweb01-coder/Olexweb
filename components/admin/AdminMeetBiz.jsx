@@ -30,8 +30,8 @@ export default function AdminMeetBiz({ only = null }) {
     {err ? <p className="mb-err" role="alert">{err}</p> : null}{msg ? <p className="mb-ok" role="status">{msg}</p> : null}
 
     {show('pricing') ? <section className="mg-box">
-      <div className="mb-row"><h2>Pricing</h2><button className={'btn ' + (d.pricing.on ? '' : 'btn-green')} disabled={!!busy} onClick={() => run('sw', { action: 'pricing', on: !d.pricing.on, prices }, d.pricing.on ? 'Pricing is off: everything is free again.' : 'Pricing is on.')}>{busy === 'sw' ? '…' : d.pricing.on ? 'Turn pricing off' : 'Turn pricing on'}</button></div>
-      <p className="mg-dim">{d.pricing.on ? 'On: the plans show on the Meet home page, video recording and past meetings beyond the last 3 are Pro, and hosts can let more than 100 people in for a fee.' : 'Off: everything in Meet is free and nobody sees prices. Turning it on changes the Meet home page and the paid features at once; turning it off puts everything back.'}
+      <div className="mb-row"><h2>Pricing</h2></div>
+      <p className="mg-dim">Always on: free hosts see every Pro feature with a lock, and tapping one offers Pro for a month or for one meeting at these prices. Hosts can let more than 100 people in for the extra-person fee. To give free Pro time, use Gift Pro below (one email, or all): it ends by itself.
         {!d.payReady && !(d.bank && d.bank.on) ? ' To take payments, add PAYSTACK_SECRET_KEY in Vercel or turn on bank transfer below.' : ''}</p>
       <div className="mb-prices">{[['month', 'Pro a month'], ['year', 'Pro a year'], ['meeting', 'Pro for one meeting'], ['extra', 'Each extra person, per 30 minutes']].map(([k, l]) =>
         <label key={k}><span className="mg-lab">{l} (₦)</span><input className="input" type="number" min={10} value={prices[k]} onChange={(e) => setPrices({ ...prices, [k]: e.target.value })} /></label>)}</div>
