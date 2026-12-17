@@ -4,7 +4,7 @@
 // then join, register, add to calendar or invite on WhatsApp. No messaging.
 import { useEffect, useRef, useState } from 'react'
 import { I } from './icons'
-import { api, Avatar, Empty, naira } from './ui'
+import { api, Avatar, Empty, naira, cached, fresh, PATHS } from './ui'
 import { waText, waOpen } from '../waInvite'
 
 const WHENS = [['', 'Any time'], ['live', 'Live now'], ['today', 'Today'], ['week', 'This week']]
@@ -15,12 +15,13 @@ const at = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', 
 
 export default function CommunityPage({ ctx }) {
   const { nav } = ctx
-  const [f, setF] = useState({ q: '', when: '', price: '', topic: '' }), [d, setD] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(true)
+  const [f, setF] = useState({ q: '', when: '', price: '', topic: '' }), [d, setD] = useState(() => cached(PATHS.community)), [err, setErr] = useState(''), [busy, setBusy] = useState(() => !cached(PATHS.community))
   const timer = useRef(0)
   useEffect(() => {
-    clearTimeout(timer.current); setBusy(true)
+    const path = '/api/meet/community?find=1&' + new URLSearchParams(Object.entries(f).filter(([, v]) => v)), had = cached(path)
+    clearTimeout(timer.current); if (had) setD(had); setBusy(!had)                // seen before: shown at once, refreshed behind
     timer.current = setTimeout(() => {
-      api('/api/meet/community?find=1&' + new URLSearchParams(Object.entries(f).filter(([, v]) => v))).then((r) => { setD(r); setErr('') }, (e) => setErr(e.message)).finally(() => setBusy(false))
+      fresh(path, path === PATHS.community).then((r) => { setD(r); setErr('') }, (e) => setErr(e.message)).finally(() => setBusy(false))
     }, f.q ? 350 : 0)
     return () => clearTimeout(timer.current)
   }, [f])

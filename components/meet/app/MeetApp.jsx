@@ -3,7 +3,7 @@
 // light and dark, celebrations for every milestone, What's new, and the pages. Everything comes from /api/meet/home.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { I } from './icons'
-import { api, homePath, pathFor, linkFor, onMeetApp, Ring, Sheet, JoinBox } from './ui'
+import { api, homePath, pathFor, linkFor, onMeetApp, Ring, Sheet, JoinBox, cached, remember, fresh, forgetCache, PATHS } from './ui'
 import { InstallButton, InstallSteps } from './Install'
 import HomePage from './HomePage'
 import MeetingsPage from './MeetingsPage'
@@ -21,7 +21,9 @@ import { PushAsk } from './PushCard'                                     // phon
 const PAGES = [['home', 'Home', 'home'], ['meetings', 'Meetings', 'cal'], ['room', 'My room', 'door'], ['notes', 'Recordings and notes', 'spark'],
   ['-Grow'], ['profile', 'My profile', 'user'], ['leaders', 'Leaderboard', 'trophy'], ['community', 'Community', 'users'], ['earn', 'Earn', 'wallet'], ['-More'], ['billing', 'Billing', 'coin'], ['help', 'Help', 'help'], ['whatsnew', 'What’s new', 'rocket'], ['settings', 'Settings', 'gear']]
 // forget the copy of the app the phone keeps for opening fast (public/meet/sw.js): on signing out
-function forgetPage() { try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('forget-page'); return caches.delete('olexweb-meet-page-v1').catch(() => {}) } catch { return Promise.resolve() } }
+function forgetPage() { forgetCache(); try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('forget-page'); return caches.delete('olexweb-meet-page-v1').catch(() => {}) } catch { return Promise.resolve() } }
+const HOME = '/api/meet/home'
+let ahead = false
 const ALIAS = { dashboard: 'home', '': 'home', whatsnew: 'home' }
 
 export default function MeetApp({ user, meetings: initial, pricing, morePast = 0, notice = '' }) {
@@ -29,9 +31,13 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
   const [h, setH] = useState(null), [list, setList] = useState(initial || []), [bell, setBell] = useState(false), [toast, setToast] = useState(notice || ''), [newMenu, setNewMenu] = useState(false)
   const [queue, setQueue] = useState([]), [news, setNews] = useState(null), [install, setInstall] = useState(null), [ann, setAnn] = useState(null)   // ann: Install 67 (null = not checked yet)
   const load = useCallback(async () => {
-    try { setH(await api('/api/meet/home')) }
+    try {
+      const d = await api('/api/meet/home'); setH(d)
+      remember(HOME, { ...d, celebrate: { welcome: false, badges: [], level: null }, news: null, uid: user.id }, true)   // kept for the next open (no pop-ups from the old copy)
+      if (!ahead) { ahead = true; setTimeout(() => { for (const p of [PATHS.leaders, PATHS.community]) fresh(p, true).catch(() => {}) }, 1500) }   // the public tabs' data, fetched ahead once a visit so they open at once
+    }
     catch (e) { if (e && e.status === 401) { let again = false; try { again = Date.now() - Number(sessionStorage.getItem('meet-relogin') || 0) < 60_000; sessionStorage.setItem('meet-relogin', String(Date.now())) } catch {} if (!again) { await forgetPage(); location.reload() } } }   // signed out meanwhile (an old copy opened from the phone): show the real page
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = useCallback(async () => { try { setList((await api('/api/meet/mine', { action: 'list' })).meetings) } catch {} }, [])
   useEffect(() => {
     try { const t = localStorage.getItem('meet-theme'); if (t === 'light' || t === 'dark') setTheme(t) } catch {}
@@ -39,6 +45,7 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
       const p = k === 'room' ? 'home' : ALIAS[k] ?? k; setPage(PAGES.some((x) => x[0] === p) ? p : 'home'); setDrawer(false); setBell(false) }
     go(); window.addEventListener('hashchange', go)
     const wn = () => { setDrawer(false); setAnn('all') }; window.addEventListener('meet:whatsnew', wn)   // Install 71: What's new, any time
+    const kept = cached(HOME); if (kept && kept.uid === user.id) setH(kept)   // the last home screen at once; the fresh one replaces it
     load(); refresh()                                                       // the list too: the page may have opened from the phone's copy
     const sp = new URLSearchParams(location.search)
     if (sp.get('paid')) { setToast(sp.get('paid') === '1' ? (sp.get('member') ? 'Payment received. Welcome to the community!' : 'Payment received. Thank you!') : 'The payment didn’t go through. Nothing was charged.'); history.replaceState(null, '', location.pathname + location.hash) }

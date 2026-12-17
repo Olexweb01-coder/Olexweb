@@ -2,13 +2,13 @@
 // Leaderboard (Install 58): this month's leaders on each board, a podium, where you stand, and how to move up.
 import { useEffect, useState } from 'react'
 import { I } from './icons'
-import { api, Avatar, Empty } from './ui'
+import { api, Avatar, Empty, cached, fresh, PATHS } from './ui'
 
 const BOARDS = [['hours', 'Most hours', ' h'], ['biggest', 'Biggest meeting', ' people'], ['rated', 'Best rated', '★'], ['loved', 'Most 5-star reviews', '']]
 export default function LeadersPage({ ctx }) {
   const { h, nav } = ctx
-  const [lb, setLb] = useState(null), [k, setK] = useState('hours')
-  useEffect(() => { api('/api/meet/community?board=10').then((c) => setLb(c.leaderboard)).catch(() => setLb(h ? h.community.leaderboard : null)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const [lb, setLb] = useState(() => (cached(PATHS.leaders) || {}).leaderboard || null), [k, setK] = useState('hours')   // the last board at once, a fresh one behind it
+  useEffect(() => { fresh(PATHS.leaders, true).then((c) => setLb(c.leaderboard)).catch(() => setLb((x) => x || (h ? h.community.leaderboard : null))) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const rows = (lb && lb[k]) || [], unit = BOARDS.find((b) => b[0] === k)[2], me = h ? h.me : null
   const month = new Date().toLocaleDateString(undefined, { month: 'long' })
   const pod = [rows[1], rows[0], rows[2]]

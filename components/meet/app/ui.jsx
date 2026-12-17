@@ -18,6 +18,18 @@ export async function api(path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error || 'That didn’t work. Try again.'), { status: r.status })
   return j
 }
+// Instant pages (2026-12-17): the last answer for a page's data is kept and shown at once while a fresh one loads
+// behind it. In memory for this visit; on this device too (keep) for public lists and the home screen. Signing out forgets it.
+const MEM = new Map(), KP = 'meet-cache:'
+export function cached(path) {
+  if (MEM.has(path)) return MEM.get(path)
+  try { const v = JSON.parse(localStorage.getItem(KP + path) || 'null'); if (v) { MEM.set(path, v); return v } } catch {}
+  return null
+}
+export function remember(path, v, keep = false) { MEM.set(path, v); if (keep) try { localStorage.setItem(KP + path, JSON.stringify(v)) } catch {} return v }
+export async function fresh(path, keep = false) { return remember(path, await api(path), keep) }
+export function forgetCache() { MEM.clear(); try { for (const k of Object.keys(localStorage)) if (k.startsWith(KP)) localStorage.removeItem(k) } catch {} }
+export const PATHS = { leaders: '/api/meet/community?board=10', community: '/api/meet/community?find=1&', earn: '/api/meet/earn' }
 export async function copyText(text) { try { await navigator.clipboard.writeText(text); return true } catch { prompt('Copy this:', text); return false } }
 export async function shareText(text, url) { try { if (navigator.share) { await navigator.share(url ? { text, url } : { text }); return 'shared' } } catch { return '' } return (await copyText(url ? `${text} ${url}` : text)) ? 'copied' : '' }
 

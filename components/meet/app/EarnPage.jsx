@@ -3,7 +3,7 @@
 // Numbers come from the server (lib/meet/money.js); the live previews use the same maths.
 import { useEffect, useRef, useState } from 'react'
 import { I } from './icons'
-import { api, naira, kobo, day, when, copyText, Sheet, Field, Empty, Fees, split } from './ui'
+import { api, naira, kobo, day, when, copyText, Sheet, Field, Empty, Fees, split, cached, fresh, PATHS } from './ui'
 import { ProLocked, LockLine, lockedFor } from './ProLock'
 
 const TABS = [['overview', 'Overview'], ['sell', 'Sell'], ['members', 'Members'], ['mentor', 'Mentoring'], ['certs', 'Certificates'], ['invite', 'Invite and rewards']]
@@ -16,8 +16,8 @@ const earnApi = (body) => api('/api/meet/earn', body)
 
 export default function EarnPage({ ctx }) {
   const { h, setToast, reload, nav } = ctx, locked = lockedFor(h)
-  const [e, setE] = useState(null), [tab, setTab] = useState('overview'), [busy, setBusy] = useState(''), [sheet, setSheet] = useState(null), [banks, setBanks] = useState(null)
-  async function load() { try { setE(await api('/api/meet/earn')) } catch (x) { setToast(x.message) } }
+  const [e, setE] = useState(() => cached(PATHS.earn)), [tab, setTab] = useState('overview'), [busy, setBusy] = useState(''), [sheet, setSheet] = useState(null), [banks, setBanks] = useState(null)
+  async function load() { try { setE(await fresh(PATHS.earn)) } catch (x) { setToast(x.message) } }   // kept in memory only (payout details stay off the device)
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   async function run(key, fn, ok) { setBusy(key); try { const r = await fn(); if (ok) setToast(ok); await load(); return r || true } catch (x) { setToast(x.message); return false } finally { setBusy('') } }
   async function openBank() { setSheet({ kind: 'bank', bankCode: '', accountNumber: '' }); if (!banks) try { setBanks((await earnApi({ action: 'banks' })).banks) } catch (x) { setToast(x.message) } }
