@@ -28,7 +28,8 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
   const refresh = useCallback(async () => { try { setList((await api('/api/meet/mine', { action: 'list' })).meetings) } catch {} }, [])
   useEffect(() => {
     try { const t = localStorage.getItem('meet-theme'); if (t === 'light' || t === 'dark') setTheme(t) } catch {}
-    const go = () => { const k = location.hash.slice(1); if (k === 'whatsnew') { history.replaceState(null, '', location.pathname + location.search); setAnn('all') } const p = ALIAS[k] ?? k; setPage(PAGES.some((x) => x[0] === p) ? p : 'home'); setDrawer(false); setBell(false) }
+    const go = () => { const k = location.hash.slice(1); if (k === 'whatsnew') { history.replaceState(null, '', location.pathname + location.search); setAnn('all') } if (k === 'room') { history.replaceState(null, '', location.pathname + location.search); openRoom() }   // a saved #room link opens the room instead of an empty page
+      const p = k === 'room' ? 'home' : ALIAS[k] ?? k; setPage(PAGES.some((x) => x[0] === p) ? p : 'home'); setDrawer(false); setBell(false) }
     go(); window.addEventListener('hashchange', go)
     const wn = () => { setDrawer(false); setAnn('all') }; window.addEventListener('meet:whatsnew', wn)   // Install 71: What's new, any time
     load()

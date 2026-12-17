@@ -152,7 +152,7 @@ export default function SalesSimple({ data }) {
   </div>)
 }
 const CSS = `
-.ss-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}@media(min-width:700px){.ss-stages{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.ss-stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}@media(min-width:700px){.ss-stages{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .ss-needs{border-color:rgba(239,122,106,.5);background:linear-gradient(150deg,rgba(239,122,106,.14),rgba(239,122,106,.03))}
 .ss-need{display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--line);font-size:14.5px}.ss-need q{quotes:none;font-style:italic}.ss-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .ss-call{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}.sm-card h2+.ss-call{border-top:0;padding-top:0}.ss-call div{display:grid;gap:2px;min-width:0}.ss-call span{font-size:14px;color:var(--dim)}

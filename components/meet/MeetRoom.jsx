@@ -982,7 +982,7 @@ function Tile({ p, me, lk, saver, levelEls }) {
       : pic && broken !== pic ? <img className="mt-av mt-pic" src={pic} alt="" referrerPolicy="no-referrer" onError={() => setBroken(pic)} />
       : <span className="mt-av" style={{ background: tone(p.identity) }}>{initials(p.name)}</span>}
     {!track && cam && !cam.isMuted && saver && !me ? <span className="mt-saved">Video paused (Data saver)</span> : null}
-    <span className="mt-name">{muted ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}{p.name || 'Guest'}{me ? ' (you)' : ''}{isHostId(p.identity) ? <em>Host</em> : isCoId(p) ? <em>Co-host</em> : null}</span>
+    <span className="mt-name">{muted ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}<span className="mt-nm">{p.name || 'Guest'}{me ? ' (you)' : ''}</span>{isHostId(p.identity) ? <em>Host</em> : isCoId(p) ? <em>Co-host</em> : null}</span>
     {p.attributes && p.attributes.hand ? <span className="mt-hand" aria-label="Hand raised">{I.hand}</span> : null}
     {p.attributes && p.attributes.away ? <span className="mt-away">Stepped away (iPhone pauses the mic)</span> : null}
     {weak ? <span className="mt-weak" title="Weak connection" aria-label="Weak connection">{I.weak}</span> : null}

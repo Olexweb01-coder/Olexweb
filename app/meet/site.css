@@ -373,3 +373,8 @@ body:has(>.ms),body:has(.ms){margin:0}
 .ms .brand span+b{margin-left:-10px}
 @media (max-width:480px){.ms .brand .full+b{margin-left:0}}
 .ms .phero+section.sec{padding-top:36px!important}
+/* Phones: the plan table fits the screen (Free and Pro columns always visible, no hidden sideways scroll), and the floating
+   "Start a free meeting" button stays on one line */
+@media (max-width:600px){.ms .ptable{min-width:0;font-size:14px}.ms .ptable th,.ms .ptable td{padding:12px 8px}
+  .ms .ptable td:not(:first-child),.ms .ptable th:not(:first-child){width:60px}.ms .ptable th{font-size:11.5px;letter-spacing:.04em}}
+.ms .sticky{white-space:nowrap}

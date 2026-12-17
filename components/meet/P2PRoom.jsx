@@ -46,7 +46,7 @@ function Tile({ p, speaking, saver, ui }) {
   return (<div data-id={p.id} className={'mt-tile' + (speaking ? ' mt-speaking' : '') + (p.cam ? ' mt-has-video' : '')} data-host={p.host ? '1' : undefined} data-name={(p.name || 'Guest') + (p.me ? ' (you)' : '')} data-tone={tone(p.id)} data-initials={initials(p.name)}>
     {p.cam ? <Vid track={p.cam} mirror={p.me} /> : p.pic ? <img className="mt-av mt-pic" src={p.pic} alt="" referrerPolicy="no-referrer" /> : <span className="mt-av" style={{ background: tone(p.id) }}>{initials(p.name)}</span>}
     {!p.cam && p.camOn && saver && !p.me ? <span className="mt-saved">Video paused (Data saver)</span> : null}
-    <span className="mt-name">{!p.st.mic ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}{p.name || 'Guest'}{p.me ? ' (you)' : ''}{p.host ? <em>Host</em> : p.co ? <em>Co-host</em> : null}</span>
+    <span className="mt-name">{!p.st.mic ? <i className="mt-mute" aria-label="Muted">{I.micOff}</i> : null}<span className="mt-nm">{p.name || 'Guest'}{p.me ? ' (you)' : ''}</span>{p.host ? <em>Host</em> : p.co ? <em>Co-host</em> : null}</span>
     {p.st.hand ? <span className="mt-hand" aria-label="Hand raised">{I.hand}</span> : null}
     {p.link === 'joining' ? <span className="mt-away">Connecting…</span> : p.link === 'weak' ? <span className="mt-weak" title="Weak connection" aria-label="Weak connection">{I.weak}</span> : null}
   </div>)

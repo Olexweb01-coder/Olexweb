@@ -252,3 +252,8 @@ a.btn{text-decoration:none}
 
 .msgmeta{margin:8px 0 0;font-size:12px;color:var(--dim)}
 input::-ms-reveal,input::-ms-clear{display:none}
+.seg[style*="wrap"]{border-radius:18px;overflow:visible}   /* a wrapping tab group (Analytics) is a rounded box, so no tab gets clipped at the curved ends on phones */
+@media (max-width:600px){.seg{flex-wrap:wrap;border-radius:18px;overflow:visible}}   /* phones: every tab shows (wrapping), none hidden past the edge */
+/* Page headers on phones: the title and its buttons wrap onto separate lines instead of squeezing words letter by letter */
+.top{flex-wrap:wrap}.top>h1{min-width:0;flex:1 1 220px}.top>div{flex-wrap:wrap}.top .btn{white-space:nowrap}
+.sec-row>:last-child:not(:first-child){flex:none;white-space:nowrap}.sec-row>span:first-child{min-width:0}   /* the status or button on the right never gets squeezed to one letter per line */

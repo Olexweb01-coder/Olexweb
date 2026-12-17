@@ -502,3 +502,8 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .fs-bar i{display:block;height:100%;background:#8be06b}
 .fs-err{color:#ff8a7a;opacity:1!important}
 .fs-hint{margin:0!important;font-size:13px}
+/* Layout fixes (phones): a long name on a small tile shortens with "…" so "Host" always shows; the host's buttons under a
+   person wrap onto a new line instead of squashing each label onto two lines; the More menu is wide enough for one-line items */
+.mt-name .mt-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mt-name em,.mt-name .mt-mute{flex:none}
+.mt-acts{flex-wrap:wrap}.mt-acts .mt-btn{white-space:nowrap}
+.mt-menu{min-width:min(262px,calc(100vw - 24px))}.mt-menu button{white-space:nowrap}
