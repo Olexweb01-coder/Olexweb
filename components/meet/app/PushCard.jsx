@@ -64,19 +64,26 @@ export function PushCard({ setToast }) {
   </section>)
 }
 
-// The ask, every time someone opens the app until they turn notifications on ("Not now" hides it until the next time they
-// open Meet). Only where it can work, and never for people who blocked notifications in their browser.
+// The ask, every time someone opens the app or comes back to it (after 10 seconds away) until notifications are on for
+// this phone. "Not now" hides it until the next time. Phones that allowed notifications before and then turned them off
+// are asked too (Turn on works at once, no browser question); only phones that BLOCKED notifications aren't asked.
 export function PushAsk({ ready, waitTour, setToast }) {
   const [show, setShow] = useState(false), [key, setKey] = useState(''), [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (!ready || !onMeetApp() || !supported() || Notification.permission !== 'default') return
-    try { if (sessionStorage.getItem('meet-push-ask')) return; if (waitTour && localStorage.getItem('meet-tour-v1') !== 'done') return } catch {}   // never on top of the welcome tour
-    let live = true
-    ;(async () => { if (await thisPhoneOn()) return; try { const r = await api('/api/meet/push'); if (live && r.ready && r.key) { setKey(r.key); setShow(true) } } catch {} })()
-    return () => { live = false }
+    if (!ready || !onMeetApp() || !supported()) return
+    let live = true, away = 0
+    const check = async () => {
+      if (Notification.permission === 'denied') return
+      try { if (waitTour && localStorage.getItem('meet-tour-v1') !== 'done') return } catch {}   // never on top of the welcome tour
+      if (await thisPhoneOn()) { if (live) setShow(false); return }
+      try { const r = await api('/api/meet/push'); if (live && r.ready && r.key) { setKey(r.key); setShow(true) } } catch {}
+    }
+    const vis = () => { if (document.hidden) away = Date.now(); else if (away && Date.now() - away > 10000) { away = 0; check() } }
+    check(); document.addEventListener('visibilitychange', vis)
+    return () => { live = false; document.removeEventListener('visibilitychange', vis) }
   }, [ready, waitTour])
   if (!show) return null
-  const later = () => { try { sessionStorage.setItem('meet-push-ask', '1') } catch {} setShow(false) }   // until the app is opened again
+  const later = () => setShow(false)   // until the app is opened or returned to again
   async function yes() { setBusy(true); try { await turnOnPush(key); setToast('Done. You’ll get reminders on this phone. Change what you get in Settings.'); setShow(false) } catch (e) { setToast(e.message); later() } finally { setBusy(false) } }
   return (<div className="push-ask" role="dialog" aria-label="Phone notifications"><span className="ni bg-o"><I n="bell" /></span>
     <div><b>Never miss a meeting</b><span>Reminders before your meetings, and when people you follow go live. You choose what you get.</span>
