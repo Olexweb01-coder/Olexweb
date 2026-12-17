@@ -506,12 +506,14 @@ export class P2PCall {
   fillLanes(p) {
     const L = p.link; if (!L || !L.tx) return
     const [a, c, s] = L.tx
-    a.sender.replaceTrack(this.state.mic ? this.out('mic') : null).catch(() => {})
+    a.sender.replaceTrack(this.music ? this.music.track : this.state.mic ? this.out('mic') : null).catch(() => {})   // music (Music.jsx): my voice and the music, mixed
     c.sender.replaceTrack(this.state.cam && p.wantsMyCam && !this.saver ? this.out('cam') : null).catch(() => {})
     s.sender.replaceTrack(this.state.screen && p.wantsMyScreen ? this.local.screen : null).catch(() => {})
     this.tuneVideo(p)
   }
-  fillAll() { for (const p of this.people.values()) this.fillLanes(p) }
+  fillAll() { if (this.music) this.music.mic(this.state.mic ? this.out('mic') : null); for (const p of this.people.values()) this.fillLanes(p) }
+  // background music (host, Pro): mix = { track, mic(t) } from Music.jsx; null puts the plain voice back
+  setMusic(mix) { this.music = mix || null; this.fillAll(); this.sendStateAll(); this.changed() }   // others treat the music as my sound being on (hubs forward it)
   // how much picture to send: less when more people watch, so the upload stays small on a phone
   tuneVideo(p) {
     const L = p.link; if (!L || !L.tx) return
@@ -762,7 +764,7 @@ export class P2PCall {
       if (this.passTo(T.id, Xid)) this.ctl(T, { t: 'via', f: O, m })
     }
   }
-  sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ask: !!this.state.ask, ...(this.boss ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}), ...(this.info.host ? { co: [...this.co], cams: [...this.camSet], video: this.videoOn } : {}) }) }
+  sendState(p) { this.ctl(p, { t: 'state', mic: this.state.mic || !!this.music, cam: this.state.cam, screen: this.state.screen, hand: this.state.hand, speak: this.state.speak, pic: this.info.pic || null, ask: !!this.state.ask, ...(this.boss ? { rec: this.state.rec, notes: this.state.notes, cc: this.state.cc } : {}), ...(this.info.host ? { co: [...this.co], cams: [...this.camSet], video: this.videoOn } : {}) }) }
   sendStateAll() { for (const p of this.people.values()) if (p.need || this.linkUp(p) || (this.boss && !p.remote)) this.sendState(p); this.hostStateOut() }
   // opt.via: passed on by a hub (never counts as the host's word); opt.sealed: a sealed note, so surely from them
   onCtl(p, raw, opt = {}) {

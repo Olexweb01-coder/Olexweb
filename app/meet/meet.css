@@ -512,3 +512,16 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .sl-bar .mt-btn{min-width:48px;min-height:48px;padding:0 14px;font-size:20px;line-height:1}
 .sl-bar .mt-ghost{font-size:15px}
 .sl-bar span{white-space:nowrap;font-weight:600;font-size:14px;padding:0 4px}
+/* background music (Pro): the host's music box and the small pill while it plays */
+.mu-box{width:min(420px,100%);min-width:0;box-sizing:border-box}
+.mu-now{display:flex;align-items:baseline;gap:6px;margin:4px 0 12px;font-size:15px;min-width:0}
+.mu-now b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mu-now small{opacity:.7;white-space:nowrap}
+.mu-ctl{display:flex;align-items:center;gap:8px;margin:12px 0;flex-wrap:wrap}
+.mu-ctl .mt-btn{min-width:48px;min-height:48px;padding:0 14px;font-size:18px;line-height:1}
+.mu-vol{flex:1 1 160px;display:flex;align-items:center;gap:10px;font-size:14px;min-width:0}
+.mu-vol input{flex:1;min-width:0;height:32px;accent-color:var(--green)}
+.mu-sw{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
+.mu-sw input{width:20px;height:20px;flex:none;accent-color:var(--green)}
+.mu-pill{position:fixed;left:12px;bottom:calc(156px + env(safe-area-inset-bottom,0px));z-index:12;display:flex;align-items:center;gap:6px;max-width:min(240px,calc(100% - 24px));min-height:40px;padding:0 14px;border-radius:999px;background:rgba(21,24,21,.96);color:inherit;border:1px solid rgba(242,239,233,.14);box-shadow:0 8px 28px rgba(0,0,0,.45);font:inherit;font-size:14px;cursor:pointer}
+.mu-pill-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}

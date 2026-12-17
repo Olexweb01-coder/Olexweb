@@ -16,6 +16,7 @@ import P2PCaptions from './P2PCaptions'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'
 import ProSheet from './ProSheet'
 import { useFiles, FilesBox } from './FileShare'
+import { MusicBox } from './Music'                                                  // background music (Pro): songs from the host's device under the meeting
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone } from './keepalive'
@@ -143,6 +144,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const [proAsk, setProAsk] = useState(''), [proPaid, setProPaid] = useState(false), [extraOk, setExtraOk] = useState(!!info.extraOk)
   const people = call ? call.list().length : 0
   const [deck, setDeck] = useState(null), slideInput = useRef(null)
+  const [music, setMusic] = useState(0)                                    // 0 off, 1 the music box is open, 2 playing with the box hidden
   const screenOn = !!(call && call.state.screen)
   useEffect(() => { if (deck && !screenOn) { deck.stop(); setDeck(null) } }, [screenOn])   // stopped from elsewhere (the host took over the screen)
   const fs = useFiles({ call: callRef.current }), filesRef = useRef(fs), pickFile = useRef(null); filesRef.current = fs
@@ -403,6 +405,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
           {boss && !br && !inRoom && BreakoutMaker ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : ' · Pro'}</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow && !music) { setProAsk('Background music'); return } setMusic(1) }}>{I.wave}Background music{music || proNow ? '' : ' · Pro'}</button> : null}
           {boss ? <button role="menuitem" onClick={() => { setPop(null); setPanel('chat'); setTimeout(() => pickFile.current && pickFile.current(), 50) }}>{I.chat}Share a file{proNow ? '' : ' · Pro'}</button> : null}
           {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
           {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
@@ -449,6 +452,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
     <input ref={slideInput} type="file" hidden accept="application/pdf,.pdf,image/*" multiple onChange={(e) => { const f = e.target.files; presentSlides(f && [...f]); e.target.value = '' }} />
     {deck ? <SlideBar deck={deck} onStop={stopSlides} /> : null}
+    {music && boss ? <MusicBox call={call} open={music === 1} onOpen={() => setMusic(1)} onClose={(end) => setMusic(end ? 0 : 2)} toast={toast} /> : null}
     {proAsk ? <ProSheet feature={proAsk} host={host} code={code} proPrice={info.proPrice} monthPrice={info.monthPrice} toast={toast} onPro={() => setProPaid(true)} onClose={() => setProAsk('')} /> : null}
     {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
     {security ? <div className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="mt-sec-h" onClick={(e) => { if (e.target === e.currentTarget) setSecurity(false) }}>
