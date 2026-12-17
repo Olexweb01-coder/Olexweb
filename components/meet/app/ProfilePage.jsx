@@ -45,7 +45,11 @@ export default function ProfilePage({ ctx }) {
         {me.public && me.handle ? <a className="btn sm go" href={`/meet/h/${me.handle}`}>View public</a> : null}</div>
     </div>
     {/* the link to share sits at the top, where it's seen first (2026-12-16) */}
-    {publicUrl && me.public ? <section className="card"><div className="ch"><h3>Your public link</h3></div><div className="reflink light"><code>{publicUrl}</code><button className="btn sm go" onClick={async () => { await copyText(publicUrl); setToast('Copied.') }}>Copy</button></div></section> : null}
+    {c.invite ? <section className="card"><div className="ch"><h3>Your invite link</h3></div>
+      <p className="dim" style={{ margin: '0 0 10px' }}>Share it. Everyone who joins Olexweb Meet through it counts as your invite: you earn 15% of their Pro payments for their first 6 months, and when 10 of them host a meeting within 15 days of joining, you get a spotlight, a badge and a day of Pro.</p>
+      <div className="reflink light"><code>{c.invite}</code><button className="btn sm go" onClick={async () => { await copyText(c.invite); setToast('Invite link copied.') }}>Copy</button></div>
+      {publicUrl && me.public ? <><p className="dim" style={{ margin: '12px 0 6px' }}>Your public profile</p><div className="reflink light"><code>{publicUrl}</code><button className="btn sm" onClick={async () => { await copyText(publicUrl); setToast('Copied.') }}>Copy</button></div></> : null}</section>
+      : publicUrl && me.public ? <section className="card"><div className="ch"><h3>Your public link</h3></div><div className="reflink light"><code>{publicUrl}</code><button className="btn sm go" onClick={async () => { await copyText(publicUrl); setToast('Copied.') }}>Copy</button></div></section> : null}
     <div className="stats"><div className="stat"><span>Meetings</span><b>{s.meetings}</b><small>{s.people} joins</small></div><div className="stat"><span>Hours</span><b>{Math.round((s.minutes / 60) * 10) / 10}</b><small>hosted</small></div>
       <div className="stat"><span>Rating</span><b>{s.rating ? '★ ' + s.rating : '–'}</b><small>{s.ratings} ratings</small></div><div className="stat"><span>Streak</span><b>{c.streak}</b><small>weeks in a row</small></div></div>
     <section className="card"><div className="ch"><h3>Activity</h3><small className="dim">Meetings per week, last 26 weeks</small></div><div className="heat">{h.heat.map((n, i) => <i key={i} title={`${n} meeting${n === 1 ? '' : 's'}`} className={n >= 3 ? 'l3' : n === 2 ? 'l2' : n ? 'l1' : ''} />)}</div></section>
