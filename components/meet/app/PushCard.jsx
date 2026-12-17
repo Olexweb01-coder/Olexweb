@@ -64,18 +64,19 @@ export function PushCard({ setToast }) {
   </section>)
 }
 
-// The one-time ask on the home screen (again after 14 days if they tap Not now). Only where it can work.
+// The ask, every time someone opens the app until they turn notifications on ("Not now" hides it until the next time they
+// open Meet). Only where it can work, and never for people who blocked notifications in their browser.
 export function PushAsk({ ready, waitTour, setToast }) {
   const [show, setShow] = useState(false), [key, setKey] = useState(''), [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!ready || !onMeetApp() || !supported() || Notification.permission !== 'default') return
-    try { const t = Number(localStorage.getItem('meet-push-ask') || 0); if (Date.now() - t < 14 * 864e5) return; if (waitTour && localStorage.getItem('meet-tour-v1') !== 'done') return } catch {}   // never on top of the welcome tour
+    try { if (sessionStorage.getItem('meet-push-ask')) return; if (waitTour && localStorage.getItem('meet-tour-v1') !== 'done') return } catch {}   // never on top of the welcome tour
     let live = true
     ;(async () => { if (await thisPhoneOn()) return; try { const r = await api('/api/meet/push'); if (live && r.ready && r.key) { setKey(r.key); setShow(true) } } catch {} })()
     return () => { live = false }
   }, [ready, waitTour])
   if (!show) return null
-  const later = () => { try { localStorage.setItem('meet-push-ask', String(Date.now())) } catch {} setShow(false) }
+  const later = () => { try { sessionStorage.setItem('meet-push-ask', '1') } catch {} setShow(false) }   // until the app is opened again
   async function yes() { setBusy(true); try { await turnOnPush(key); setToast('Done. You’ll get reminders on this phone. Change what you get in Settings.'); setShow(false) } catch (e) { setToast(e.message); later() } finally { setBusy(false) } }
   return (<div className="push-ask" role="dialog" aria-label="Phone notifications"><span className="ni bg-o"><I n="bell" /></span>
     <div><b>Never miss a meeting</b><span>Reminders before your meetings, and when people you follow go live. You choose what you get.</span>
