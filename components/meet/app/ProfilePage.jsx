@@ -44,6 +44,8 @@ export default function ProfilePage({ ctx }) {
       <div className="acts"><button className="btn sm" onClick={() => setEdit({ handle: me.handle, bio: me.bio, public: me.public })}>Edit profile</button>
         {me.public && me.handle ? <a className="btn sm go" href={`/meet/h/${me.handle}`}>View public</a> : null}</div>
     </div>
+    {/* the link to share sits at the top, where it's seen first (2026-12-16) */}
+    {publicUrl && me.public ? <section className="card"><div className="ch"><h3>Your public link</h3></div><div className="reflink light"><code>{publicUrl}</code><button className="btn sm go" onClick={async () => { await copyText(publicUrl); setToast('Copied.') }}>Copy</button></div></section> : null}
     <div className="stats"><div className="stat"><span>Meetings</span><b>{s.meetings}</b><small>{s.people} joins</small></div><div className="stat"><span>Hours</span><b>{Math.round((s.minutes / 60) * 10) / 10}</b><small>hosted</small></div>
       <div className="stat"><span>Rating</span><b>{s.rating ? '★ ' + s.rating : '–'}</b><small>{s.ratings} ratings</small></div><div className="stat"><span>Streak</span><b>{c.streak}</b><small>weeks in a row</small></div></div>
     <section className="card"><div className="ch"><h3>Activity</h3><small className="dim">Meetings per week, last 26 weeks</small></div><div className="heat">{h.heat.map((n, i) => <i key={i} title={`${n} meeting${n === 1 ? '' : 's'}`} className={n >= 3 ? 'l3' : n === 2 ? 'l2' : n ? 'l1' : ''} />)}</div></section>
@@ -52,7 +54,6 @@ export default function ProfilePage({ ctx }) {
         {b.earned ? <button className="shr" aria-label={`Share ${b.name}`} onClick={async () => { const r = await shareText(`I earned “${b.name}” on Olexweb Meet`, me.public && me.handle ? `${location.origin}/meet/h/${me.handle}/a/${b.id}` : location.origin); if (r === 'copied') setToast('Copied.') }}><I n="out" /></button> : null}
         <span className="big"><I n={b.earned ? 'trophy' : 'lock'} /></span><div><h4>{b.name}</h4><small>{b.desc}</small></div>
         <div className="who"><span>{b.earned ? me.name : 'Locked'}</span>{b.earned ? <a href={`/api/meet/card?b=${b.id}`} download>Save</a> : <span>+100 XP</span>}</div></div>)}</div></section>
-    {publicUrl && me.public ? <section className="card"><div className="ch"><h3>Your public link</h3></div><div className="reflink light"><code>{publicUrl}</code><button className="btn sm go" onClick={async () => { await copyText(publicUrl); setToast('Copied.') }}>Copy</button></div></section> : null}
 
     {edit ? <Sheet title="Edit profile" onClose={() => setEdit(null)}><form className="stack" onSubmit={save}>
       <Field label="Profile name (your address: /meet/h/name)"><input className="in" maxLength={30} value={edit.handle} onChange={(x) => setEdit({ ...edit, handle: x.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} placeholder="ada-teaches" /></Field>
