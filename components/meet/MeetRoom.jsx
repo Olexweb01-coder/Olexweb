@@ -1065,7 +1065,7 @@ function Connect() {
 }
 function AfterMeeting({ code, info, boss = false }) {
   const [stars, setStars] = useState(0), [text, setText] = useState(''), [sent, setSent] = useState(false), [count, setCount] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState('')
-  const [tip, setTip] = useState(null)
+  const [tip, setTip] = useState(null), [share, setShare] = useState(false), [pub, setPub] = useState(null)   // share: show it on meet.olexweb.com/reviews (off until ticked)
   useEffect(() => {
     let seen = false; try { seen = localStorage.getItem('olex-meet-install') === '1' } catch {}
     const installed = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone
@@ -1075,13 +1075,14 @@ function AfterMeeting({ code, info, boss = false }) {
   async function send(e) {
     e.preventDefault(); if (!stars) { setErr('Choose 1 to 5 stars.'); return }
     setBusy(true); setErr('')
-    try { const r = await post('/api/meet/rate', { code, identity: info.identity, key: info.rateKey, stars, review: text }); setSent(r.rewarded ? 'gift' : true); setCount(r.reviews == null ? null : { n: r.reviews, of: r.reviewsFor || 20 }) } catch (x) { setErr(x.message) } finally { setBusy(false) }
+    try { const r = await post('/api/meet/rate', { code, identity: info.identity, key: info.rateKey, stars, review: text, share: share && text.trim().length >= 20 }); setSent(r.rewarded ? 'gift' : true); setPub(r.shared ? (r.shown ? 'shown' : 'check') : null); setCount(r.reviews == null ? null : { n: r.reviews, of: r.reviewsFor || 20 }) } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
   return (<div className="mt-after">
-    {info && info.rateKey ? (sent ? <p className="mt-p mt-thanks">Thank you for rating this meeting.{sent === 'gift' ? ' That’s ' + count.n + ' reviews: you’ve earned the Learner and critic badge and a week in the spotlight.' : count && count.n < count.of ? ` You’ve reviewed ${count.n} of ${count.of} meetings towards the Learner and critic badge.` : ''}</p> : <form onSubmit={send} className="mt-rate">
+    {info && info.rateKey ? (sent ? <p className="mt-p mt-thanks">Thank you for rating this meeting.{pub === 'shown' ? ' Your review is on the Olexweb Meet reviews page.' : pub === 'check' ? ' Your review will appear on the reviews page once it’s checked.' : ''}{sent === 'gift' ? ' That’s ' + count.n + ' reviews: you’ve earned the Learner and critic badge and a week in the spotlight.' : count && count.n < count.of ? ` You’ve reviewed ${count.n} of ${count.of} meetings towards the Learner and critic badge.` : ''}</p> : <form onSubmit={send} className="mt-rate">
       <p className="mt-lab">How was this meeting?</p><p className="mt-stars-word" aria-live="polite">{['Tap a star', 'Poor', 'Could be better', 'Good', 'Great', 'Excellent!'][stars]}</p>
       <div className="mt-stars" role="radiogroup" aria-label="Your rating">{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={n + (n === 1 ? ' star' : ' stars')} className={n <= stars ? 'on' : ''} onClick={() => setStars(n)}>★</button>)}</div>
       {stars ? <><small className="mt-hint">Signed in to Olexweb Meet? Review 20 meetings in writing to earn the Learner and critic badge and a week in the spotlight.</small><textarea className="mt-in" rows={2} maxLength={600} value={text} onChange={(e) => setText(e.target.value)} placeholder="Anything to add? (optional)" />
+        {!(info.identity || '').startsWith('h_') ? <label className="mt-hint" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} style={{ marginTop: 3, flex: '0 0 auto' }} /><span>Show my review and first name on the Olexweb Meet reviews page{share && text.trim().length < 20 ? ' (write a sentence or two first)' : ''}</span></label> : null}
         <button className="mt-btn mt-go" disabled={busy}>{busy ? 'Sending…' : 'Send rating'}</button></> : null}
       {err ? <p className="mt-err" role="alert">{err}</p> : null}
     </form>) : null}

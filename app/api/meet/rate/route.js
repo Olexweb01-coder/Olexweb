@@ -9,5 +9,10 @@ export async function POST(request) {
   if (!sameOrigin(request)) return refuse('Request refused.', 403)
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
   const mu = await currentMeetUser()
-  return respond(() => rateMeeting(b, mu))
+  return respond(async () => {
+    const r = await rateMeeting(b, mu)
+    // ticked "Show my review on the reviews page": copy it there (never stops the rating itself from saving)
+    const pub = b.share === true ? await (await import('@/lib/meet/reviews')).fromMeeting(b, mu).catch((e) => { console.error('meet review copy', e); return null }) : null
+    return pub ? { ...r, shared: pub.shared, shown: pub.shown } : r
+  })
 }

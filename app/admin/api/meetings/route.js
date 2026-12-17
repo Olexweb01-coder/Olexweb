@@ -34,6 +34,11 @@ export async function POST(request) {
     if (b.action === 'p2p-billday') return (await import('@/lib/meet/p2p')).saveBillDay(b.day)
     // Install B: Business (pricing, support, invoices, announcements, gifts)
     if (b.action === 'console') return D.consoleData()
+    if (b.action === 'reviews') return (await import('@/lib/meet/reviews')).listReviews()                 // meet.olexweb.com/reviews
+    if (b.action === 'review-add') return (await import('@/lib/meet/reviews')).addReview(b.data || {})
+    if (b.action === 'review-edit') return (await import('@/lib/meet/reviews')).editReview(b.data || {})
+    if (b.action === 'review-show') return (await import('@/lib/meet/reviews')).showReview(b.id, b.shown)
+    if (b.action === 'review-delete') return (await import('@/lib/meet/reviews')).deleteReview(b.id)
     if (b.action === 'biz') return D.bizData()
     if (b.action === 'pricing') return D.savePricing(b)
     if (b.action === 'news') return D.postNews(b)
