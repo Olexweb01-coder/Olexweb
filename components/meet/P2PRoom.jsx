@@ -14,6 +14,7 @@ import { MiniWindow, canMini, callControls, callState } from './pip'
 import { MeetRecorder, canRecord, canMp3 } from './recorder'
 import P2PCaptions from './P2PCaptions'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'
+import ProSheet from './ProSheet'                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone } from './keepalive'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
@@ -137,11 +138,19 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
 
   const call = callRef.current
   const bytesOf = useCallback(() => (callRef.current ? callRef.current.bytes.now || 0 : null), [])
+  const [proAsk, setProAsk] = useState(''), [proPaid, setProPaid] = useState(false), [extraOk, setExtraOk] = useState(!!info.extraOk)
+  const people = call ? call.list().length : 0
+  const warned = useRef(0)
+  useEffect(() => {
+    if (!info.host || !info.free || extraOk) return
+    const n = people, at = n >= info.free - 10 ? info.free - 10 : n >= info.free - 20 ? info.free - 20 : 0
+    if (at && at > warned.current) { warned.current = at; toast(`${n} people are in. Up to ${info.free} is free. Past ${info.free}, each extra person costs ₦${info.extraPrice} for every 30 minutes, only if you let them in.`) }
+  }, [people, extraOk])   // eslint-disable-line react-hooks/exhaustive-deps
   if (!call) return <div className="mt mt-in-room" />
   const all = call.list(), me = all[0], st = call.state
   const host = !!info.host, boss = call.boss, canSpeak = st.speak || boss
   const audioFirst = !call.videoOn, camOk = canSpeak && call.myCamOk, canAsk = canSpeak && !camOk && audioFirst
-  const proNow = info.pro != null ? !!info.pro : pro
+  const proNow = proPaid || (info.pro != null ? !!info.pro : pro)
   const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices && !phone
   const share = all.find((p) => p.screen)
   const limit = phone ? PHONE_TILES : MAX_TILES
@@ -194,9 +203,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     catch (e) { toast((e && e.message) || 'AI notes couldn’t start. Try again.') }
     return false
   }
+  // 100 people are free; past that each extra person is billed (Admin prices). The host hears it at 80 and 90, then chooses.
+  const allowExtra = async () => {
+    if (!window.confirm(`Let more than ${info.free} people in? Each extra person costs ₦${info.extraPrice} for every 30 minutes they stay, on one invoice when the meeting ends.`)) return
+    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'allow-extra' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'That didn’t work. Try again.'); setExtraOk(true); toast('More people can join now.') } catch (e) { toast(e.message) }
+  }
   const toggleCaptions = () => {
     const on = !st.cc
-    if (on && !proNow) { toast('Live captions are part of Pro for this meeting.'); return }
+    if (on && !proNow) { setProAsk('Live captions'); return }
     call.setMarks({ cc: on }); toast(on ? 'Live captions are on for everyone. Speech is captioned on each speaker’s own device, so the call stays private.' : 'Live captions are off.')
   }
   async function stopAll() { const a = await stopRec(true); const b = notesRef.current ? await toggleNotes() : false; return a || b }
@@ -295,6 +309,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
 
     {!call.wsUp && Date.now() - startedAt > 3000 ? <p className="mt-banner" role="status">Reconnecting… Your call keeps going: voices travel straight between devices.</p>
       : weak ? <p className="mt-banner mt-warn" role="status">{I.weak}Someone’s connection is weak.{!saver ? <> <button className="mt-link" onClick={toggleSaver}>Turn on Data saver</button> to keep voices clear.</> : ' Voices come first.'}</p> : null}
+    {host && info.free && !extraOk && all.length >= info.free ? <p className="mt-banner mt-warn" role="status">Your meeting is full ({info.free} people), so new people can’t get in. <button className="mt-link" onClick={allowExtra}>Let more people in</button> (₦{info.extraPrice} per extra person for every 30 minutes, on one invoice after the meeting)</p> : null}
     {br || inRoom ? <div className="mt-banner mt-brbar" role="status">
       <span>{inRoom ? <b>Room {inRoom}</b> : <b>Breakout rooms are open</b>}{br ? ` · ${Math.max(0, Math.floor((br.until - Date.now()) / 60000))}:${String(Math.max(0, Math.floor((br.until - Date.now()) / 1000) % 60)).padStart(2, '0')} left` : ''}</span>
       {boss && br ? <span className="mt-brrooms">{inRoom ? <button className="mt-link" onClick={() => moveTo(0)}>Main room</button> : null}{Array.from({ length: br.n }, (_, i) => i + 1).filter((k) => k !== inRoom).map((k) => <button key={k} className="mt-link" onClick={() => moveTo(k)}>Room {k}</button>)}
@@ -368,8 +383,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {miniOk ? <button role="menuitem" onClick={openMini}>{I.mini}Mini window</button> : null}
           {noiseOk && canSpeak ? <button role="menuitemcheckbox" aria-checked={fx.noise} onClick={() => { setPop(null); toggleFx('noise') }}>{I.wave}Noise cancellation{fx.noise ? ': on' : ''}</button> : null}
           {blurOk && camOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
-          {boss && !br && !inRoom && BreakoutMaker ? <button role="menuitem" onClick={() => { setPop(null); setBrMake(true) }}>{I.people}Breakout rooms</button> : null}
-          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { toast('Polls and quizzes are part of Pro for this meeting.'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
+          {boss && !br && !inRoom && BreakoutMaker ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : ' · Pro'}</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
           {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video</button> : null}
           {boss ? <button role="menuitemcheckbox" aria-checked={!!st.cc} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{st.cc ? ': on' : proNow ? '' : ' · Pro'}</button> : null}
@@ -404,7 +419,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           <small>{recHigh ? '96 kbps: about 43 MB an hour' : '64 kbps: clear speech, about 29 MB an hour'}</small></div> : null}
         <p className="mt-hint">{(audioStart || recAudio) ? (canMp3() ? 'An MP3 that plays everywhere (WhatsApp, phones, computers). Best for notes later.' : 'Small file, about 30 MB an hour. Best for notes later.') : 'What you see on screen, up to about 400 MB an hour.'}</p>
         <div className="mt-col">
-          {!audioStart && !recAudio && !proNow ? <p className="mt-hint">Video recording is part of Pro. MP3 (Audio only) is free.</p>
+          {!audioStart && !recAudio && !proNow ? <><p className="mt-hint">Video recording is part of Pro. MP3 (Audio only) is free.</p><button className="mt-btn mt-go" onClick={() => setProAsk('Video recording')}>Unlock video recording</button></>
             : <button className="mt-btn mt-rec-go" onClick={() => startRec(audioStart || recAudio)} autoFocus>{I.rec}Record</button>}
           <button className="mt-btn mt-ghost" onClick={() => setAskRec(false)}>Not now</button>
         </div>
@@ -412,6 +427,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     </div> : null}
     {brMake && BreakoutMaker ? <BreakoutMaker count={all.length - 1} onStart={breakout} onClose={() => setBrMake(false)} /> : null}
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
+    {proAsk ? <ProSheet feature={proAsk} host={host} code={code} proPrice={info.proPrice} monthPrice={info.monthPrice} toast={toast} onPro={() => setProPaid(true)} onClose={() => setProAsk('')} /> : null}
     {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
     {security ? <div className="mt-modal" role="dialog" aria-modal="true" aria-labelledby="mt-sec-h" onClick={(e) => { if (e.target === e.currentTarget) setSecurity(false) }}>
       <div className="mt-card mt-dialog mt-security">

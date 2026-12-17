@@ -485,3 +485,5 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .mt-keys{max-height:220px;overflow:auto;margin:8px 0}
 /* a poll pinned at the top of the chat panel, where members vote */
 .lv-poll.lv-inchat{position:static;transform:none;width:auto;margin:0 10px 8px;box-shadow:none;flex:none;max-height:45%;overflow:auto}
+/* the Pro sheet (components/meet/ProSheet.jsx) */
+.mt-probadge{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:999px;background:#e9c46a;color:#1a1a1a;vertical-align:middle}

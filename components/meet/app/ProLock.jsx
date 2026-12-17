@@ -16,4 +16,10 @@ export function ProLocked({ h, nav, title = 'You’re on Free', text = 'Everythi
       {oneMeeting ? <button className="btn" onClick={() => nav('billing')}>Pro for one meeting · {naira(p.meeting)}</button> : null}</div></section>)
 }
 // a single locked line inside a form or list
-export const LockLine = ({ children }) => <p className="lockline"><I n="lock" /><span><s>{children}</s> <b className="probadge">PRO</b></span></p>
+// (2026-12-16: tapping it opens Billing, where Pro for a month or for one meeting is bought)
+export const LockLine = ({ children }) => <p className="lockline" role="link" tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => { location.hash = 'billing' }} onKeyDown={(e) => { if (e.key === 'Enter') location.hash = 'billing' }}><I n="lock" /><span><s>{children}</s> <b className="probadge">PRO</b> <u>Unlock</u></span></p>
+// a Pro option a free host tried to switch on: say so, with the prices, and offer Billing
+export function askPro(h, feature) {
+  const p = (h && h.dash && h.dash.pricing && h.dash.pricing.prices) || {}
+  if (window.confirm(`${feature} is a Pro feature. Go Pro for ${naira(p.month || 0)} a month, or get Pro for one meeting for ${naira(p.meeting || 0)}. Open Billing now?`)) location.hash = 'billing'
+}

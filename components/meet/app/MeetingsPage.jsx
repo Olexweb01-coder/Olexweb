@@ -6,7 +6,7 @@ import { FormSettings, Attendance, formFrom, NotesPanel } from '../Guests'
 import { notesAudio } from '../recorder'
 import { I } from './icons'
 import { api, pathFor, linkFor, copyText, Sheet, Field, Empty, naira, split, kobo } from './ui'
-import { lockedFor, LockLine } from './ProLock'
+import { lockedFor, LockLine, askPro } from './ProLock'
 import { waText, waOpen } from '../waInvite'
 import { MarkSheet } from '../Mark'
 const TOPICS = ['Design', 'Tech and coding', 'Business', 'Marketing', 'Careers', 'Finance', 'Writing', 'Languages', 'Music and arts', 'Health and fitness', 'Faith', 'School and exams', 'Other']   // the same as Find a mentor (lib/meet/mentors.js NICHES)
@@ -109,7 +109,7 @@ export default function MeetingsPage({ ctx, notes = false }) {
         {locked ? <LockLine>Branded links</LockLine> : null}
         {!sheet.edit ? <div className="seg" role="group" aria-label="Meeting type"><button type="button" aria-pressed={(sheet.mode || 'audio') === 'audio'} onClick={() => setSheet({ ...sheet, mode: 'audio' })}>Audio first</button>{ctx.user && ctx.user.role === 'owner' ? <button type="button" aria-pressed={sheet.mode === 'video'} onClick={() => setSheet({ ...sheet, mode: 'video' })}>Video meeting</button> : <button type="button" disabled title="Video for everyone is a paid option, coming soon. Up to 5 people can use their camera in any meeting.">Video for everyone: soon</button>}</div> : null}
         <div className="seg" role="group" aria-label="Who can speak"><button type="button" aria-pressed={sheet.speakers === 'everyone'} onClick={() => setSheet({ ...sheet, speakers: 'everyone' })}>Everyone can speak</button><button type="button" aria-pressed={sheet.speakers === 'invited'} onClick={() => setSheet({ ...sheet, speakers: 'invited' })}>Only people I let speak</button></div>
-        {!sheet.edit ? <><label className="check"><input type="checkbox" checked={!!sheet.certs} onChange={(e) => setSheet({ ...sheet, certs: e.target.checked })} /><span>Certificates: everyone who stays at least half the meeting gets one, with its own code anyone can check{pricing && pricing.on ? ' (Pro)' : ''}. Set a price and the design in Earn.</span></label>
+        {!sheet.edit ? <><label className="check"><input type="checkbox" checked={!!sheet.certs} onChange={(e) => { if (e.target.checked && locked) { askPro(h, 'Certificates'); return } setSheet({ ...sheet, certs: e.target.checked }) }} /><span>Certificates: everyone who stays at least half the meeting gets one, with its own code anyone can check{pricing && pricing.on ? ' (Pro)' : ''}. Set a price and the design in Earn.</span></label>
           <label className="check"><input type="checkbox" checked={!!sheet.private} onChange={(e) => setSheet({ ...sheet, private: e.target.checked })} /><span>End-to-end encrypted: only people in the meeting can see and hear it, not even our servers.</span></label></> : null}
         {membersOn ? <label className="check"><input type="checkbox" checked={!!sheet.membersOnly} onChange={(e) => setSheet({ ...sheet, membersOnly: e.target.checked })} /><span>Members only: only members of your community can join. It counts towards your monthly promise.</span></label> : null}
         {!(sheet.edit ? sheet.edit.locked : sheet.private) && !sheet.membersOnly ? <><label className="check"><input type="checkbox" checked={!!sheet.listed} onChange={(e) => setSheet({ ...sheet, listed: e.target.checked })} /><span>List publicly on Community: anyone can find this meeting by its title, your name or its topic, and register or join.</span></label>

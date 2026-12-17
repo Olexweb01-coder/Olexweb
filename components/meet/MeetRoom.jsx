@@ -7,6 +7,7 @@
 import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
+import ProSheet from './ProSheet'                                              // a locked Pro feature: what it is and how to unlock it
 import { waText, waOpen } from './waInvite'                                  // WhatsApp invites
 import Captions from './Captions'
 import { MarkLayer } from './Mark'                                         // the meeting's watermark (Pro)                                           // live captions (Pro)
@@ -132,6 +133,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const layout = useRef({ up: new Map(), start: new Map(), order: [], gone: new Map(), names: new Map(), shown: new Set(), vis: 0 }), gridRef = useRef(null), rects = useRef(new Map()), flipTo = useRef(new Map())
   const poorAt = useRef(0), autoSaver = useRef(0), saverByHand = useRef(false)
   const [proNow, setProNow] = useState(true), [extraOk, setExtraOk] = useState(false), [paying, setPaying] = useState('')   // Install B (pricing on only)
+  const [proAsk, setProAsk] = useState(''), warned = useRef(0)                 // the Pro sheet; 80 and 90 people told once
   const [ccHide, setCcHide] = useState(false)                               // live captions hidden on this device only
   useEffect(() => setIosTip(onApple()), [])
   useEffect(() => { if (onMeetApp() && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}) }, [])   // meeting links can install the app too
@@ -638,7 +640,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   }
   function toggleCaptions() {                                               // the host (or a co-host) turns live captions on for everyone
     const on = !!(me.attributes && me.attributes.cc === '1')
-    if (!on && !proNow) { toast('Live captions are part of Pro for this meeting.'); return }
+    if (!on && !proNow) { setProAsk('Live captions'); return }
     if (!on && joinInfo.current && joinInfo.current.e2eeKey) { toast('Captions are off in encrypted meetings, so nothing anyone says leaves the meeting.'); return }
     me.setAttributes({ cc: on ? '' : '1' }).then(() => toast(on ? 'Live captions are off.' : 'Live captions are on for everyone.'), () => toast('Captions couldn’t change. Try again.'))
   }
@@ -673,6 +675,14 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     const url = hereLink(code)
     try { await navigator.clipboard.writeText(url); toast('Meeting link copied.') } catch { window.prompt('Copy the meeting link:', url) }
   }
+
+  const lkPeople = phase === 'in' && roomRef.current ? roomRef.current.remoteParticipants.size + 1 : 0
+  useEffect(() => {
+    const j = joinInfo.current || {}, free = j.full || 100
+    if (!host || !j.pricing || extraOk || j.full === 3) return                    // one-on-ones hold 3: nothing to warn about
+    const at = lkPeople >= free - 10 ? free - 10 : lkPeople >= free - 20 ? free - 20 : 0
+    if (at && at > warned.current) { warned.current = at; toast(`${lkPeople} people are in. Up to ${free} is free. Past ${free}, each extra person costs ₦${j.extraPrice} for every 30 minutes, only if you let them in.`) }
+  }, [lkPeople, host, extraOk])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- screens other than the room ----------
   if (phase === 'p2p' && p2p) return <P2PRoom key={p2p.n || 0} {...p2p} code={code} title={title} link={hereLink(code)} ui={{ I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox, NotesPanel, RecTime, BreakoutMaker }} pro={proNow} audioStart={audioStart} canNotes={canNotes}
@@ -739,6 +749,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {(needTicket || (price > 0 && !host)) ? <div className="mt-asks"><p className="mt-lab">Ticket: ₦{Number(price).toLocaleString('en-NG')}{needTicket ? '' : ' (if you already have one, just join)'}</p>
             <input className="mt-in" type="email" maxLength={200} value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder="Your email (for your ticket)" autoComplete="email" />
             <button type="button" className="mt-btn" disabled={buying || !name.trim() || !buyer.trim()} onClick={buyTicket}>{buying ? 'Opening Paystack…' : `Buy a ticket (₦${Number(price).toLocaleString('en-NG')})`}</button></div> : null}
+          {host && kind !== 'one' ? <p className="mt-hint">Up to 100 people join free. If more come, you choose whether to let them in: each extra person is billed for every 30 minutes they stay, on one invoice after the meeting. You’ll be told at 80 and 90 people.</p> : null}
           <button type="submit" className="mt-btn mt-go" disabled={phase === 'joining'}>{phase === 'joining' ? 'Joining…' : host ? 'Start the meeting' : 'Join the meeting'}</button>
           <p className="mt-trust">No account needed to join · encrypted in transit · works on mobile data</p>
           </div>
@@ -850,8 +861,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {boss && canRecord() ? <button className="mt-narrow" role="menuitemcheckbox" aria-checked={noting} onClick={() => { setPop(null); toggleNotes() }}>{I.notes}{noting ? 'Stop AI notes' : 'AI notes'}</button> : null}
           {boss ? <button role="menuitemcheckbox" aria-checked={!!(me.attributes && me.attributes.cc === '1')} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{me.attributes && me.attributes.cc === '1' ? ': on' : proNow ? '' : ' · Pro'}</button> : null}
           {ccOn ? <button role="menuitemcheckbox" aria-checked={!ccHide} onClick={() => { setPop(null); setCcHide((x) => !x) }}>{I.chat}{ccHide ? 'Show captions' : 'Hide captions'}</button> : null}
-          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { toast('Polls and quizzes are part of Pro for this meeting.'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
-          {host && !br ? <button role="menuitem" onClick={() => { setPop(null); setBrMake(true) }}>{I.people}Breakout rooms</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
+          {host && !br ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : ' · Pro'}</button> : null}
           {speakers === 'invited' ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {boss && !videoOk ? <button role="menuitem" onClick={switchToVideo}>{I.cam}Switch to video</button> : null}
           {!host ? <button role="menuitem" onClick={() => { setPop(null); setReporting(true) }}>{I.close}Report this meeting</button> : null}
@@ -884,6 +895,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
 
     {showNotes ? <NotesPanel code={code} title={title} make who={seat()} onClose={() => setShowNotes(false)} /> : null}
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
+    {proAsk ? <ProSheet feature={proAsk} host={host} code={code} proPrice={joinInfo.current && joinInfo.current.proPrice} monthPrice={joinInfo.current && joinInfo.current.monthPrice} toast={toast} onPro={() => setProNow(true)} onClose={() => setProAsk('')} /> : null}
     {brMake ? <BreakoutMaker count={all.length - 1} onStart={breakout} onClose={() => setBrMake(false)} /> : null}
     {reporting ? <ReportBox onSend={sendReport} onClose={() => setReporting(false)} /> : null}
 
