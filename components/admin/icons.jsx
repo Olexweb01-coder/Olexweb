@@ -44,6 +44,7 @@ export const Icon = {
   linkedin: <svg {...P}><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M8 10.5V17M8 7.5v.01M12 17v-6.5M12 13c0-1.6 1-2.6 2.4-2.6S16.5 11.4 16.5 13v4" /></svg>,
   chev: <svg {...P}><path d="M9 6l6 6-6 6" /></svg>,
   today: <svg {...P}><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>,
+  bell: <svg {...P}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></svg>,
   chart: <svg {...P}><path d="M4 20V4M4 20h16" /><path d="M8 16v-4M12 16V8M16 16v-6M20 16V6" /></svg>,
   grid: <svg {...P}><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></svg>,
   dots: <svg {...P}><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg>,

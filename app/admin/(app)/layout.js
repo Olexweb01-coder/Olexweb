@@ -40,6 +40,7 @@ export default async function AppLayout({ children }) {
     G('ventures', 'Ventures', 'ventures', [                                   // Install E: the businesses that make money
       owner && ['/admin/ventures', 'ventures', 'All ventures'],
       owner && ['/admin/meetings', 'video', 'Olexweb Meet'],
+      owner && ['/admin/nudges', 'bell', 'Meet notifications'],                    // the notifications agent for Meet users
     ]),
     G('site', 'Website & work', 'work', [
       owner && ['/admin/pages', 'link', 'Pages & links'],
