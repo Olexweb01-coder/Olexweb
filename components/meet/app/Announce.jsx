@@ -17,7 +17,7 @@ export const RELEASES = [
   ] },
   { id: 'update-2026-11-29', date: '29 November 2026', title: 'Audio first, live captions and your logo', groups: [
     { icon: 'mic', bg: 'bg-g', t: 'Audio first', d: 'Meetings now start as audio calls, clearer on weak networks and light on data. Audio is free at any size a meeting allows.' },
-    { icon: 'cam', bg: 'bg-b', t: 'Up to 5 cameras', d: 'The host and co-hosts can turn on their camera, and anyone else can ask. Video for everyone is a paid option, coming soon.' },
+    { icon: 'cam', bg: 'bg-b', t: 'Up to 5 cameras', d: 'The host and co-hosts can turn on their camera, and anyone else can ask. Video meetings for everyone are part of Pro.' },
     { icon: 'play', bg: 'bg-v', t: 'One screen at a time', d: 'Everyone sees who is sharing, and the host or a co-host can take over.' },
     { icon: 'chat', bg: 'bg-o', t: 'Live captions (Pro)', d: 'See what’s said as text. Speakers need Chrome or Edge on a computer; everyone else just reads.' },
     { icon: 'link', bg: 'bg-g', t: 'WhatsApp invites', d: 'One tap to share with Register now, Join now or Enter now, and every link shows the meeting’s own picture. Free.' },

@@ -602,7 +602,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function breakoutEnd() { try { await post('/api/meet/host', { action: 'breakout-end', code, ...seat() }); setBr(null); if (inRoomRef.current) moveTo(0) } catch (e) { toast(e.message) } }
   async function switchToVideo() {
     setPop(null)
-    if (!(joinInfo.current && joinInfo.current.videoSwitch)) { toast('Video for everyone is a paid option that’s coming soon. For now, up to 5 people can use their camera: allow them from People.'); return }   // Install 67
+    if (!(joinInfo.current && joinInfo.current.videoSwitch) && !proNow) { setProAsk('Video meetings'); return }   // video for everyone is Pro (2026-12-17)
     if (!window.confirm('Switch this call to video? Everyone can then turn on their camera. It started as an audio call, so only its sound can be recorded.')) return
     try { await post('/api/meet/host', { action: 'video-on', code, ...seat() }) } catch (e) { toast(e.message) }
   }
@@ -868,7 +868,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {host && !br ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {speakers === 'invited' ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
-          {boss && !videoOk ? <button role="menuitem" onClick={switchToVideo}>{I.cam}Switch to video</button> : null}
+          {boss && !videoOk ? <button role="menuitem" onClick={switchToVideo}>{I.cam}Switch to video{(joinInfo.current && joinInfo.current.videoSwitch) || proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {!host ? <button role="menuitem" onClick={() => { setPop(null); setReporting(true) }}>{I.close}Report this meeting</button> : null}
         </span> : null}
       </span>

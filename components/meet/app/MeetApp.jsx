@@ -14,6 +14,7 @@ import HelpPage, { SettingsPage, BillingPage } from './HelpPage'
 import Celebrate from './Celebrate'
 import Tour, { startTour } from './Tour'
 import CommunityPage from './CommunityPage'                                  // Install 74: Community inside the app
+import { lockedFor, askPro } from './ProLock'
 import Announce, { announceDue, ANNOUNCE, openWhatsNew } from './Announce'
 import { PushAsk } from './PushCard'                                     // phone notifications: the one-time ask
 
@@ -120,8 +121,7 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
     </div>
     {newMenu ? <Sheet title="New meeting" onClose={() => setNewMenu(false)}>
       <button className="opt" onClick={() => startNow('audio')}><span className="ni bg-b"><I n="mic" /></span><span><b>Start a meeting now</b><br /><small>Audio first, light on data. You can still share your screen</small></span></button>
-      {user.role === 'owner' ? <button className="opt" onClick={() => startNow('video')}><span className="ni bg-g"><I n="video" /></span><span><b>Start a video meeting now</b><br /><small>Everyone can turn on their camera</small></span></button>
-        : <button className="opt" disabled aria-disabled="true"><span className="ni bg-g"><I n="video" /></span><span><b>Video for everyone</b><br /><small>A paid option, coming soon. Up to 5 people can already use their camera in any meeting</small></span></button>}
+      <button className="opt" onClick={() => { if (lockedFor(h)) { setNewMenu(false); askPro(h, 'Video meetings'); return } startNow('video') }}><span className="ni bg-g"><I n="video" /></span><span><b>Start a video meeting now</b>{lockedFor(h) ? <b className="probadge">PRO</b> : null}<br /><small>Everyone can turn on their camera</small></span></button>
       <button className="opt" onClick={() => { setNewMenu(false); openRoom() }}><span className="ni bg-v"><I n="door" /></span><span><b>Open my room</b><br /><small>Your own link that never changes</small></span></button>
       <button className="opt" onClick={() => { setNewMenu(false); location.hash = 'meetings'; setTimeout(() => window.dispatchEvent(new Event('meet:schedule')), 50) }}><span className="ni bg-o"><I n="cal" /></span><span><b>Schedule a meeting</b><br /><small>Pick a time, share the invite</small></span></button>
     </Sheet> : null}

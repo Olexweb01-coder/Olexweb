@@ -540,3 +540,4 @@ html.ma-lock{overflow:hidden}
 .memres button:hover,.memres button:focus-visible{border-color:currentColor}
 .memres span{overflow-wrap:anywhere;line-height:1.45}
 .memres mark{background:rgba(143,227,106,.35);color:inherit;border-radius:3px;padding:0 2px}
+.ma .opt .probadge,.ma .seg .probadge{margin:0 0 0 8px}   /* a PRO badge after the words (video meetings) */

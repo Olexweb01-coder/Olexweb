@@ -271,7 +271,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     }
   }
   const switchToVideo = async () => {
-    if (!info.videoSwitch) { toast('Video for everyone is a paid option that’s coming soon. For now, up to 5 people can use their camera: allow them from People.'); return }
+    if (!info.videoSwitch && !proNow) { setProAsk('Video meetings'); return }     // video for everyone is Pro (2026-12-17)
     if (!window.confirm('Switch this call to video? Everyone can then turn on their camera. It started as an audio call, so only its sound can be recorded.')) return
     try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'video-on' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Video couldn’t turn on. Try again.'); return }
     call.setVideoOn(); toast('Video is on. Everyone can turn on their camera now.')
@@ -412,7 +412,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
           {boss ? <button role="menuitem" onClick={() => { setPop(null); setPanel('chat'); setTimeout(() => pickFile.current && pickFile.current(), 50) }}>{I.chat}Share a file{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {info.speakers === 'invited' ? <button role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
-          {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video</button> : null}
+          {host && audioFirst ? <button role="menuitem" onClick={() => { setPop(null); switchToVideo() }}>{I.cam}Switch to video{info.videoSwitch || proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {boss ? <button role="menuitemcheckbox" aria-checked={!!st.cc} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{st.cc ? ': on' : proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {ccOn ? <button role="menuitemcheckbox" aria-checked={!ccHide} onClick={() => { setPop(null); setCcHide((x) => !x) }}>{I.chat}{ccHide ? 'Show captions' : 'Hide captions'}</button> : null}
           {!host ? <button role="menuitem" onClick={() => { setPop(null); setReporting(true) }}>{I.close}Report this meeting</button> : null}
