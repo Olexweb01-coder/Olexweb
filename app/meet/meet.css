@@ -526,3 +526,13 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .mu-pill{position:fixed;left:12px;bottom:calc(156px + env(safe-area-inset-bottom,0px));z-index:12;display:flex;align-items:center;gap:6px;max-width:min(240px,calc(100% - 24px));min-height:40px;padding:0 14px;border-radius:999px;background:rgba(21,24,21,.96);color:inherit;border:1px solid rgba(242,239,233,.14);box-shadow:0 8px 28px rgba(0,0,0,.45);font:inherit;font-size:14px;cursor:pointer}
 .mu-pill-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .sl-bar~.mu-pill{bottom:calc(176px + env(safe-area-inset-bottom,0px))}   /* presenting slides too: the music pill sits above the slide bar */
+/* Tools (was More, 2026-12-17): a grid with a gold sparkle, a green ring and a gold dot until it's first opened, so people see there's more inside */
+.mt-c.mt-tools{box-shadow:inset 0 0 0 1.5px rgba(143,227,106,.45)}
+.mt svg .mt-gold{fill:#f2c94c;stroke:#f2c94c}
+.mt-spark{position:absolute;top:2px;right:10px;width:9px;height:9px;border-radius:50%;background:#f2c94c;box-shadow:0 0 0 2px var(--night),0 0 10px rgba(242,201,76,.7)}
+@media (max-width:760px){.mt-spark{top:-1px;right:-1px}}
+.mt-mhead{display:block;margin:2px 6px 4px;padding:6px 6px 8px;border-bottom:1px solid var(--line);font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+/* the PRO badge on locked features */
+.mt-pro{display:inline-block;flex:none;margin-left:8px;padding:3px 8px 2px;border-radius:999px;font-size:10.5px;font-weight:900;font-style:normal;letter-spacing:.1em;line-height:1.3;color:#1d1503;background:linear-gradient(135deg,#ffe08a,#f2b33d);box-shadow:0 0 0 1px rgba(255,224,138,.35),0 2px 10px rgba(242,179,61,.35);vertical-align:1px}
+.mt-menu button .mt-pro{margin-left:auto}
+

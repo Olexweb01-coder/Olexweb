@@ -45,6 +45,7 @@ const I = {
   rec: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4" className="mt-fill" /></svg>,
   stop: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" className="mt-fill" /></svg>,
   smile: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M8.5 14.2a4.2 4.2 0 0 0 7 0" /><path d="M9.3 9.6h.01M14.7 9.6h.01" strokeWidth="2.6" /></svg>,
+  tools: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2" /><rect x="13.5" y="3.5" width="7" height="7" rx="2" /><rect x="3.5" y="13.5" width="7" height="7" rx="2" /><path d="M17 13.2l1 2.3 2.3 1-2.3 1-1 2.3-1-2.3-2.3-1 2.3-1z" className="mt-fill mt-gold" /></svg>,
   dots: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth="3" /></svg>,
   notes: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z" /><path d="M9 10h6M9 13.5h6M9 17h4" /><path d="M18 3l.7 1.6 1.6.7-1.6.7L18 7.6l-.7-1.6-1.6-.7 1.6-.7z" className="mt-fill" /></svg>,
   mini: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" /><rect x="12" y="11.5" width="7" height="5" rx="1.2" className="mt-fill" /></svg>,
@@ -101,6 +102,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const roomRef = useRef(null), lkRef = useRef(null), previewRef = useRef(null), previewTrack = useRef(null), joinInfo = useRef(null)
   const [rec, setRec] = useState(null), [askRec, setAskRec] = useState(false), [recAudio, setRecAudio] = useState(false), [pending, setPending] = useState([])
   const [floats, setFloats] = useState([]), [pop, setPop] = useState(null), [notesReady, setNotesReady] = useState(false)
+  const [toolsNew, setToolsNew] = useState(false)                           // the Tools button's gold dot, until it's opened once on this device
+  useEffect(() => { try { setToolsNew(localStorage.getItem('meet-tools-seen') !== '1') } catch {} }, [])
+  const seeTools = () => { if (!toolsNew) return; setToolsNew(false); try { localStorage.setItem('meet-tools-seen', '1') } catch {} }
   const [det, setDet] = useState({ phone: '', email: '', org: '', answer: '', consent: false }), [reporting, setReporting] = useState(false)
   const asks = !!(form && !host)                                            // the host's details form (never for the host)
   const awayOff = useRef(() => {}), controlsOff = useRef(() => {}), prevRec = useRef(''), recRef = useRef(null), notesRef = useRef(null), stageRef = useRef(null)
@@ -849,8 +853,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       <button className={'mt-c' + (panel === 'people' ? ' mt-on' : '')} aria-pressed={panel === 'people'} onClick={() => setPanel((x) => (x === 'people' ? null : 'people'))}>{I.people}<span>People</span>{boss && hands.length + camAsks.length ? <i className="mt-badge">{hands.length + camAsks.length}</i> : null}</button>
       <button className={'mt-c mt-wide' + (saver ? ' mt-on' : '')} aria-pressed={saver} onClick={toggleSaver}>{I.leaf}<span>Data saver</span></button>
       <span className="mt-popwrap">
-        <button className={'mt-c' + (pop === 'more' ? ' mt-on' : '')} aria-expanded={pop === 'more'} onClick={() => setPop((x) => (x === 'more' ? null : 'more'))}>{I.dots}<span>More</span></button>
-        {pop === 'more' ? <span className="mt-pop mt-menu" role="menu">
+        <button className={'mt-c mt-tools' + (pop === 'more' ? ' mt-on' : '')} aria-expanded={pop === 'more'} aria-label="Meeting tools" onClick={() => { seeTools(); setPop((x) => (x === 'more' ? null : 'more')) }}>{I.tools}<span>Tools</span>{toolsNew ? <i className="mt-spark" aria-hidden="true" /> : null}</button>
+        {pop === 'more' ? <span className="mt-pop mt-menu" role="menu"><span className="mt-mhead" aria-hidden="true">Meeting tools</span>
           {canShare ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); toggleShare() }}>{I.share}{me.isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}</button> : null}
           <button className="mt-narrow" role="menuitemcheckbox" aria-checked={saver} onClick={() => { setPop(null); toggleSaver() }}>{I.leaf}Data saver{saver ? ': on' : ''}</button>
           <button role="menuitem" onClick={() => { setPop(null); waOpen(waText({ title, link: hereLink(code), live: true })) }}>{I.link}Invite on WhatsApp</button>
@@ -859,10 +863,10 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {blurOk ? <button role="menuitemcheckbox" aria-checked={fx.blur} onClick={() => { setPop(null); toggleFx('blur') }}>{I.blur}Blur background{fx.blur ? ': on' : ''}</button> : null}
           {boss ? <button className="mt-narrow" role="menuitemcheckbox" aria-checked={hand} onClick={() => { setPop(null); toggleHand() }}>{I.hand}{hand ? 'Lower hand' : 'Raise hand'}</button> : null}
           {boss && canRecord() ? <button className="mt-narrow" role="menuitemcheckbox" aria-checked={noting} onClick={() => { setPop(null); toggleNotes() }}>{I.notes}{noting ? 'Stop AI notes' : 'AI notes'}</button> : null}
-          {boss ? <button role="menuitemcheckbox" aria-checked={!!(me.attributes && me.attributes.cc === '1')} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{me.attributes && me.attributes.cc === '1' ? ': on' : proNow ? '' : ' · Pro'}</button> : null}
+          {boss ? <button role="menuitemcheckbox" aria-checked={!!(me.attributes && me.attributes.cc === '1')} onClick={() => { setPop(null); toggleCaptions() }}>{I.chat}Live captions{me.attributes && me.attributes.cc === '1' ? ': on' : proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {ccOn ? <button role="menuitemcheckbox" aria-checked={!ccHide} onClick={() => { setPop(null); setCcHide((x) => !x) }}>{I.chat}{ccHide ? 'Show captions' : 'Hide captions'}</button> : null}
-          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : ' · Pro'}</button> : null}
-          {host && !br ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : ' · Pro'}</button> : null}
+          {boss ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Polls and quizzes'); return } setPollMake(true) }}>{I.people}Poll or quiz{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
+          {host && !br ? <button role="menuitem" onClick={() => { setPop(null); if (!proNow) { setProAsk('Breakout rooms'); return } setBrMake(true) }}>{I.people}Breakout rooms{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {speakers === 'invited' ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); setPanel('qa') }}>{I.chat}Questions</button> : null}
           {boss && !videoOk ? <button role="menuitem" onClick={switchToVideo}>{I.cam}Switch to video</button> : null}
           {!host ? <button role="menuitem" onClick={() => { setPop(null); setReporting(true) }}>{I.close}Report this meeting</button> : null}
@@ -876,7 +880,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         <h2 className="mt-h2" id="mt-rec-h">Record this meeting?</h2>
         <p className="mt-p">Everyone sees that it’s being recorded. When you stop, the file saves to this device. Keep this tab open while recording.</p>
         {audioStart ? <p className="mt-hint">This meeting started as an audio call, so it records sound only, as an MP3.</p> : <div className="mt-seg" role="group" aria-label="What to record">
-          <button type="button" aria-pressed={!recAudio} onClick={() => setRecAudio(false)}>Video and audio{proNow ? '' : ' · Pro'}</button>
+          <button type="button" aria-pressed={!recAudio} onClick={() => setRecAudio(false)}>Video and audio{proNow ? '' : <b className="mt-pro">PRO</b>}</button>
           <button type="button" aria-pressed={recAudio} onClick={() => setRecAudio(true)}>Audio only</button>
         </div>}
         {(audioStart || recAudio) && canMp3() ? <div className="mt-recq"><span>MP3 quality</span><div className="mt-seg mt-seg-sm" role="group" aria-label="MP3 quality">

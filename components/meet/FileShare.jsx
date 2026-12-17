@@ -156,7 +156,7 @@ export function FilesBox({ fs, boss, proNow, people, onPro, pickRef }) {
     fs.get(f.id)
   }
   return (<div className="fs-box" role="region" aria-label="Shared files">
-    <div className="fs-h"><b>Files</b>{boss ? <button type="button" className="mt-btn mt-sm" onClick={() => (proNow ? input.current.click() : onPro('Sharing files'))}>Share a file{proNow ? '' : ' · Pro'}</button> : null}
+    <div className="fs-h"><b>Files</b>{boss ? <button type="button" className="mt-btn mt-sm" onClick={() => (proNow ? input.current.click() : onPro('Sharing files'))}>Share a file{proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
       <input ref={input} type="file" hidden onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; picked(f) }} /></div>
     {fs.files.length ? <ul className="fs-list">{fs.files.map((f) => <li key={f.id}>
       <div className="fs-name"><span>{f.name}</span><small>{kindOf(f)} · {fsize(f.size)}{f.mine ? ' · shared by you' : f.fromName ? ' · from ' + f.fromName : ''}</small>
