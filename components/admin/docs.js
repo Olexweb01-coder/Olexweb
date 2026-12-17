@@ -22,8 +22,8 @@ async function shrink(source, max = 1600, quality = 0.8) {
 }
 
 async function pdf(file, say) {
-  const pdfjs = await import('pdfjs-dist/build/pdf')
-  pdfjs.GlobalWorkerOptions.workerSrc = '/olex/pdf.worker.min.js'
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')                 // the same pdf.js as Meet's slides (one version for both)
+  if (!globalThis.pdfjsWorker) globalThis.pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs')   // runs on this page: no worker file to keep in step
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise
   const pages = doc.numPages, out = []; let scans = 0, skipped = 0
   for (let i = 1; i <= pages; i++) {
