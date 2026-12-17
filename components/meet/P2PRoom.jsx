@@ -17,6 +17,7 @@ import { useLive, PollCard, PollMaker, QAPanel } from './Live'
 import ProSheet from './ProSheet'
 import { useFiles, FilesBox } from './FileShare'
 import { MusicBox } from './Music'                                                  // background music (Pro): songs from the host's device under the meeting
+import { useSlideHint, SlideHint, hintOff } from './SlideHint'                   // sharing slides on a free plan: suggest Present slides (Pro), once
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone } from './keepalive'
@@ -150,6 +151,9 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const [music, setMusic] = useState(0)                                    // 0 off, 1 the music box is open, 2 playing with the box hidden
   const screenOn = !!(call && call.state.screen)
   useEffect(() => { if (deck && !screenOn) { deck.stop(); setDeck(null) } }, [screenOn])   // stopped from elsewhere (the host took over the screen)
+  const [hintDone, setHintDone] = useState(false)                           // the slides suggestion: once per call at most
+  const hintOn = screenOn && !deck && !hintDone && !!call && call.boss && !(proPaid || (info.pro != null ? !!info.pro : pro)) && !hintOff()
+  const slideHint = useSlideHint(hintOn && call ? call.local.screen : null, hintOn)
   const fs = useFiles({ call: callRef.current }), filesRef = useRef(fs), pickFile = useRef(null); filesRef.current = fs
   const newFiles = fs.files.filter((f) => !f.mine).length                       // a new file counts as unread in chat
   useEffect(() => { if (newFiles && panelRef.current !== 'chat') setUnread((n) => n + 1) }, [newFiles])
@@ -455,6 +459,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     {pollMake ? <PollMaker live={live} onClose={() => setPollMake(false)} /> : null}
     <input ref={slideInput} type="file" hidden accept="application/pdf,.pdf,image/*" multiple onChange={(e) => { const f = e.target.files; presentSlides(f && [...f]); e.target.value = '' }} />
     {deck ? <SlideBar deck={deck} onStop={stopSlides} /> : null}
+    {slideHint && !hintDone && screenOn && !deck ? <SlideHint onTry={() => { setHintDone(true); pickSlides() }} onKeep={() => setHintDone(true)} onNever={() => setHintDone(true)} /> : null}
     {music && boss ? <MusicBox call={call} open={music === 1} onOpen={() => setMusic(1)} onClose={(end) => setMusic(end ? 0 : 2)} toast={toast} /> : null}
     {proAsk ? <ProSheet feature={proAsk} host={host} code={code} proPrice={info.proPrice} monthPrice={info.monthPrice} toast={toast} onPro={() => setProPaid(true)} onClose={() => setProAsk('')} /> : null}
     {showNotes && NotesPanel ? <NotesPanel code={code} title={title} make who={host ? {} : { as: info.identity, seat: info.seat }} onClose={() => setShowNotes(false)} /> : null}
