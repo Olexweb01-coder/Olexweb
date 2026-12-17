@@ -525,3 +525,4 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .mu-sw input{width:20px;height:20px;flex:none;accent-color:var(--green)}
 .mu-pill{position:fixed;left:12px;bottom:calc(156px + env(safe-area-inset-bottom,0px));z-index:12;display:flex;align-items:center;gap:6px;max-width:min(240px,calc(100% - 24px));min-height:40px;padding:0 14px;border-radius:999px;background:rgba(21,24,21,.96);color:inherit;border:1px solid rgba(242,239,233,.14);box-shadow:0 8px 28px rgba(0,0,0,.45);font:inherit;font-size:14px;cursor:pointer}
 .mu-pill-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sl-bar~.mu-pill{bottom:calc(176px + env(safe-area-inset-bottom,0px))}   /* presenting slides too: the music pill sits above the slide bar */
