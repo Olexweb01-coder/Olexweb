@@ -15,6 +15,7 @@ import Celebrate from './Celebrate'
 import Tour, { startTour } from './Tour'
 import CommunityPage from './CommunityPage'                                  // Install 74: Community inside the app
 import Announce, { announceDue, ANNOUNCE, openWhatsNew } from './Announce'
+import { PushAsk } from './PushCard'                                     // phone notifications: the one-time ask
 
 const PAGES = [['home', 'Home', 'home'], ['meetings', 'Meetings', 'cal'], ['room', 'My room', 'door'], ['notes', 'Recordings and notes', 'spark'],
   ['-Grow'], ['profile', 'My profile', 'user'], ['leaders', 'Leaderboard', 'trophy'], ['community', 'Community', 'users'], ['earn', 'Earn', 'wallet'], ['-More'], ['billing', 'Billing', 'coin'], ['help', 'Help', 'help'], ['whatsnew', 'What’s new', 'rocket'], ['settings', 'Settings', 'gear']]
@@ -38,6 +39,8 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
     const then = sp.get('then')                                              // after signing in from "New meeting": carry on
     if (then) { history.replaceState(null, '', location.pathname); if (then === 'start') startNow(); if (then === 'start-audio') startNow('audio'); if (then === 'schedule') { location.hash = 'meetings'; setTimeout(() => window.dispatchEvent(new Event('meet:schedule')), 300) } }
     if (onMeetApp() && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+    const nz = sp.get('nz'); if (nz) { sp.delete('nz'); history.replaceState(null, '', location.pathname + (sp.toString() ? '?' + sp : '') + location.hash) }
+    api('/api/meet/push', { action: 'open', nz: nz || undefined }).catch(() => {})   // "came back" for the notifications agent
     const p = (e) => { e.preventDefault(); setInstall(e) }; window.addEventListener('beforeinstallprompt', p)
     return () => { window.removeEventListener('meet:whatsnew', wn); window.removeEventListener('hashchange', go); window.removeEventListener('beforeinstallprompt', p) }
   }, [load])
@@ -122,6 +125,7 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
     <InstallSteps />
     {!queue.length && !news && ann ? <Announce all={ann === 'all'} onClose={() => setAnn(false)} onTour={startTour} /> : null}
     <Tour ready={!!h && !queue.length && !news && ann === false && new Date(h.me.since || 0) >= new Date(ANNOUNCE.newFrom)} setDrawer={setDrawer} />   {/* the tour starts by itself for new accounts; others open it from Help or the update */}
+    <PushAsk ready={!!h && !queue.length && !news && ann === false && page !== 'settings'} waitTour={!!h && new Date(h.me.since || 0) >= new Date(ANNOUNCE.newFrom)} setToast={setToast} />
     {toast ? <p className="toast" role="status">{toast}</p> : null}
   </div>)
 }

@@ -512,3 +512,10 @@ html.ma-lock{overflow:hidden}
   .ma .lbhero .tabs button{white-space:normal;line-height:1.2;padding:9px 10px}
 }
 .ma[data-theme=light] .del-link{color:#c62828}
+/* Phone notifications: Settings card and the one-time ask (components/meet/app/PushCard.jsx) */
+.ma .push-prefs{display:grid;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.ma .push-prefs .sl-h{margin:8px 0 0;font-weight:800;font-size:14px}.ma .push-prefs .check b{color:var(--fg)}
+.ma .push-prefs select.in.sm{min-width:96px;min-height:40px}
+.ma .push-ask{position:fixed;z-index:80;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 16px);width:min(440px,calc(100vw - 24px));display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:20px;background:var(--card2,var(--card));border:1px solid var(--line2);box-shadow:0 20px 50px rgba(0,0,0,.35);backdrop-filter:blur(14px);animation:ma-up .4s var(--ease) both}
+.ma .push-ask .ni{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none}.ma .push-ask>div{min-width:0;flex:1}
+.ma .push-ask b{display:block;font-size:15px}.ma .push-ask span{display:block;color:var(--dim);font-size:13.5px;line-height:1.45;margin:2px 0 10px}

@@ -7,6 +7,7 @@ import { PRO_LIST } from './ProLock'
 import { InstallButton } from './Install'
 import { startTour } from './Tour'
 import { openWhatsNew } from './Announce'
+import { PushCard } from './PushCard'                                  // phone notifications
 
 export default function HelpPage({ ctx }) {
   const { h, setToast, reload } = ctx
@@ -86,6 +87,7 @@ export function SettingsPage({ ctx }) {
     <div className="pghead"><div><h1>Settings</h1><p className="dim">{user.email || ''}</p></div></div>
     <section className="card"><div className="ch"><h3>Plan and payments</h3></div><p className="dim" style={{ marginTop: 0 }}>You’re on {d.plan.owner ? 'the owner plan' : d.plan.pro ? 'Pro' : 'Free'}. Your plan, buying Pro and your payments are on the Billing page.</p>
       <div className="row-btns"><button className="btn" onClick={() => nav('billing')}><I n="coin" />Open Billing</button></div></section>
+    <PushCard setToast={ctx.setToast} />
     <section className="card"><div className="ch"><h3>Look</h3></div><div className="row-btns"><button className="btn" onClick={toggleTheme}><I n="sun" />{theme === 'dark' ? 'Switch to light' : 'Switch to dark'}</button>
       <InstallButton big /></div></section>
     <section className="card"><div className="ch"><h3>Account</h3></div><div className="row-btns">{user.role === 'owner' ? <a className="btn" href="https://olexweb.com/admin">Open the admin</a> : null}<button className="btn quiet" onClick={signOut}>Sign out</button></div>
