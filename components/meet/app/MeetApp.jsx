@@ -19,13 +19,18 @@ import { PushAsk } from './PushCard'                                     // phon
 
 const PAGES = [['home', 'Home', 'home'], ['meetings', 'Meetings', 'cal'], ['room', 'My room', 'door'], ['notes', 'Recordings and notes', 'spark'],
   ['-Grow'], ['profile', 'My profile', 'user'], ['leaders', 'Leaderboard', 'trophy'], ['community', 'Community', 'users'], ['earn', 'Earn', 'wallet'], ['-More'], ['billing', 'Billing', 'coin'], ['help', 'Help', 'help'], ['whatsnew', 'What’s new', 'rocket'], ['settings', 'Settings', 'gear']]
+// forget the copy of the app the phone keeps for opening fast (public/meet/sw.js): on signing out
+function forgetPage() { try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('forget-page'); return caches.delete('olexweb-meet-page-v1').catch(() => {}) } catch { return Promise.resolve() } }
 const ALIAS = { dashboard: 'home', '': 'home', whatsnew: 'home' }
 
 export default function MeetApp({ user, meetings: initial, pricing, morePast = 0, notice = '' }) {
   const [page, setPage] = useState('home'), [drawer, setDrawer] = useState(false), [theme, setTheme] = useState('dark')
   const [h, setH] = useState(null), [list, setList] = useState(initial || []), [bell, setBell] = useState(false), [toast, setToast] = useState(notice || ''), [newMenu, setNewMenu] = useState(false)
   const [queue, setQueue] = useState([]), [news, setNews] = useState(null), [install, setInstall] = useState(null), [ann, setAnn] = useState(null)   // ann: Install 67 (null = not checked yet)
-  const load = useCallback(async () => { try { setH(await api('/api/meet/home')) } catch {} }, [])
+  const load = useCallback(async () => {
+    try { setH(await api('/api/meet/home')) }
+    catch (e) { if (e && e.status === 401) { let again = false; try { again = Date.now() - Number(sessionStorage.getItem('meet-relogin') || 0) < 60_000; sessionStorage.setItem('meet-relogin', String(Date.now())) } catch {} if (!again) { await forgetPage(); location.reload() } } }   // signed out meanwhile (an old copy opened from the phone): show the real page
+  }, [])
   const refresh = useCallback(async () => { try { setList((await api('/api/meet/mine', { action: 'list' })).meetings) } catch {} }, [])
   useEffect(() => {
     try { const t = localStorage.getItem('meet-theme'); if (t === 'light' || t === 'dark') setTheme(t) } catch {}
@@ -33,7 +38,7 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
       const p = k === 'room' ? 'home' : ALIAS[k] ?? k; setPage(PAGES.some((x) => x[0] === p) ? p : 'home'); setDrawer(false); setBell(false) }
     go(); window.addEventListener('hashchange', go)
     const wn = () => { setDrawer(false); setAnn('all') }; window.addEventListener('meet:whatsnew', wn)   // Install 71: What's new, any time
-    load()
+    load(); refresh()                                                       // the list too: the page may have opened from the phone's copy
     const sp = new URLSearchParams(location.search)
     if (sp.get('paid')) { setToast(sp.get('paid') === '1' ? (sp.get('member') ? 'Payment received. Welcome to the community!' : 'Payment received. Thank you!') : 'The payment didn’t go through. Nothing was charged.'); history.replaceState(null, '', location.pathname + location.hash) }
     const then = sp.get('then')                                              // after signing in from "New meeting": carry on
@@ -77,11 +82,11 @@ export default function MeetApp({ user, meetings: initial, pricing, morePast = 0
     catch (e) { setToast(e.message) }
   }
   function nav(p) { if (p === 'room') return openRoom(); location.hash = p === 'home' ? 'home' : p }
-  async function signOut() { await api('/api/meet/me', { action: 'sign-out' }).catch(() => {}); location.assign(homePath()) }
+  async function signOut() { forgetPage(); await api('/api/meet/me', { action: 'sign-out' }).catch(() => {}); location.assign(homePath()) }
 
   const lvl = h ? h.level : null, me = h ? h.me : { name: user.name, picture: user.picture }, unread = h ? h.dash.unread : 0
   const ctx = { user, h, me, list, setList, refresh, reload: load, setToast, nav, startNow, openRoom, pricing, morePast, newMeeting: () => setNewMenu(true), theme, toggleTheme, signOut, install, setInstall }
-  return (<div className="ma" data-theme={theme}>
+  return (<div className="ma" id="meet-app" data-theme={theme}>   {/* id: the service worker keeps only this signed-in page (public/meet/sw.js) */}
     <div className="mesh" aria-hidden="true" />
     <div className={'app' + (drawer ? ' drawer' : '')}>
       <div className="scrim" onClick={() => setDrawer(false)} />

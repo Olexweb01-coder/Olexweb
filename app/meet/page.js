@@ -19,12 +19,12 @@ export default async function MeetHomePage({ searchParams }) {
   const mh = meetHost(), here = String(headers().get('x-forwarded-host') || headers().get('host') || '')
   if (mh && here !== mh) redirect(meetBase() + '/')                       // the Meet app has its own address
   const user = await currentMeetUser()
-  const all = user ? await myMeetings(user).catch(() => []) : []
-  const plans = await pricing().catch(() => ({ on: false, prices: {} }))
-  const free = user && plans.on && !(await planOf(user)).pro, past = all.filter((m) => m.endedAt)   // Free (pricing on): the last 3 ended meetings
+  const [all, plans, plan, spot] = await Promise.all([                    // asked together, not one after another (opens faster)
+    user ? myMeetings(user).catch(() => []) : [], pricing().catch(() => ({ on: false, prices: {} })), user ? planOf(user).catch(() => ({ pro: false })) : null, spotlight().catch(() => null)])
+  const free = user && plans.on && !plan.pro, past = all.filter((m) => m.endedAt)   // Free (pricing on): the last 3 ended meetings
   const meetings = free ? all.filter((m) => !m.endedAt || past.indexOf(m) < 3) : all, morePast = free ? Math.max(0, past.length - 3) : 0
   return (<>
     {structuredData('app').map((d, i) => <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(d).replace(/</g, '\\u003c') }} />)}
-    <MeetHome user={user} providers={providers()} emailOn={emailSignInReady()} meetings={meetings} morePast={morePast} pricing={plans} spotlight={await spotlight().catch(() => null)} faq={FAQ} base={mh ? '' : '/meet'} notice={typeof searchParams.signin === 'string' ? searchParams.signin.slice(0, 200) : ''} />
+    <MeetHome user={user} providers={providers()} emailOn={emailSignInReady()} meetings={meetings} morePast={morePast} pricing={plans} spotlight={spot} faq={FAQ} base={mh ? '' : '/meet'} notice={typeof searchParams.signin === 'string' ? searchParams.signin.slice(0, 200) : ''} />
   </>)
 }
