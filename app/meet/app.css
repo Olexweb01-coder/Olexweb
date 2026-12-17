@@ -541,3 +541,9 @@ html.ma-lock{overflow:hidden}
 .memres span{overflow-wrap:anywhere;line-height:1.45}
 .memres mark{background:rgba(143,227,106,.35);color:inherit;border-radius:3px;padding:0 2px}
 .ma .opt .probadge,.ma .seg .probadge{margin:0 0 0 8px}   /* a PRO badge after the words (video meetings) */
+/* What's new, 17 Dec 2026: six short items that fit one screen with no scrolling, phones included; Pro ones get a gold PRO tag */
+.ma .ann-pro{display:inline-block;margin-left:8px;padding:2px 7px 1px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:.1em;vertical-align:2px;color:#1d1503;background:linear-gradient(135deg,#ffe08a,#f2b33d)}
+.ma .ann-six{padding:20px 16px 14px}.ma .ann-six h2{margin-top:10px;font-size:24px}.ma .ann-six>p{margin:2px 0 10px}.ma .ann-six .row{margin-top:8px}.ma .ann-six .ann-never{margin-top:8px}
+.ma .ann-six .ann-item{padding:9px 12px;margin-bottom:6px;gap:11px;align-items:center}.ma .ann-six .ann-item .ni{width:34px;height:34px}.ma .ann-six .ann-item small{margin-top:1px;font-size:12.5px;line-height:1.35}
+@media (max-height:720px){.ma .ann-six .rays{display:none}.ma .ann-six .btn{min-height:44px;padding-top:0;padding-bottom:0}.ma .ann-six .ann-item small{font-size:12px}}
+@media (max-height:660px){.ma .ann-six .combo-tag{display:none}.ma .ann-six h2{margin-top:0;font-size:21px}.ma .ann-six .ann-item{padding:7px 10px;margin-bottom:5px}.ma .ann-six .ann-item .ni{width:30px;height:30px}}
