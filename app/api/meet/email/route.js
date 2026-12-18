@@ -19,7 +19,10 @@ export async function POST(request) {
     else if (b.action === 'verify') r = await E.verifyCode({ email: b.email, code: b.code, password: b.password })
     else if (b.action === 'password') r = await E.passwordSignIn({ email: b.email, password: b.password }, ip)
     else return refuse('Unknown action.', 400)
-    if (r.token) { const res = NextResponse.json({ ok: true, created: !!r.created }); res.cookies.set(sessionCookie(r.token)); return res }
+    if (r.token) {
+      const native = request.headers.get('x-olexweb-app') === '1'           // the native app keeps the sign-in itself (sent only same-site, with this header)
+      const res = NextResponse.json({ ok: true, created: !!r.created, ...(native ? { token: r.token } : {}) }, { headers: { 'Cache-Control': 'no-store' } }); res.cookies.set(sessionCookie(r.token)); return res
+    }
     return NextResponse.json(r)
   } catch (e) {
     if (e instanceof Refused || e instanceof MailError) return refuse(e.message, e.status || 400)   // (class names are shortened in production builds: compare types, not names)
