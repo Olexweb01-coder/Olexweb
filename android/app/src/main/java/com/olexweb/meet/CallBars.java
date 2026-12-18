@@ -64,7 +64,7 @@ final class CallBars {
         bottom.setBackgroundColor(Ui.CARD);
         bottom.setPadding(Ui.dp(a, 4), Ui.dp(a, 8), Ui.dp(a, 4), Ui.dp(a, 10));
         mic = control("🎤", "Mute", v -> js("mic", null));
-        cam = control("📷", "Camera", v -> js("cam", null));
+        cam = control("📷", "Camera", v -> js(s.optBoolean("camOk") ? "cam" : "ask", null));
         hand = control("✋", "Hand", v -> js("hand", null));
         TextView react = control("😊", "React", v -> reactions());
         chat = control("💬", "Chat", v -> openChat());
@@ -109,8 +109,10 @@ final class CallBars {
         mic.setVisibility(speak ? View.VISIBLE : View.GONE);
         mic.setText(st.optBoolean("mic") ? "🎤\nMute" : "🔇\nUnmute");
         mic.setTextColor(st.optBoolean("mic") ? Ui.TEXT : Ui.RED);
-        cam.setVisibility(st.optBoolean("camOk") ? View.VISIBLE : View.GONE);
-        cam.setText(st.optBoolean("cam") ? "📷\nCamera off" : "📷\nCamera");
+        boolean camOk = st.optBoolean("camOk"), canAsk = st.optBoolean("canAsk");
+        cam.setVisibility(camOk || canAsk ? View.VISIBLE : View.GONE);
+        if (camOk) cam.setText(st.optBoolean("cam") ? "📷\nCamera off" : "📷\nCamera");
+        else cam.setText(st.optBoolean("asked") ? "📷\nAsked" : "📷\nAsk cam");
         hand.setTextColor(st.optBoolean("hand") ? Ui.GOLD : Ui.TEXT);
         hand.setText(st.optBoolean("hand") ? "✋\nLower" : "✋\nHand");
         int unread = st.optInt("unread", 0);
@@ -140,9 +142,25 @@ final class CallBars {
         List<String> items = new ArrayList<>(); List<Runnable> acts = new ArrayList<>();
         String link = s.optString("link", "");
         if (!link.isEmpty()) { items.add("Invite people (share the link)"); acts.add(() -> Ui.share(a, s.optString("title"), link)); }
+        boolean pro = s.optBoolean("pro"), boss = s.optBoolean("boss");
+        String P = pro ? "" : "  · PRO";
+        if (s.optBoolean("canRec")) {
+            if (s.optBoolean("myRec")) {
+                items.add("■ Stop recording (saves to your phone)"); acts.add(() -> js("rec", null));
+                items.add(s.optBoolean("myRecPaused") ? "● Resume recording" : "❚❚ Pause recording"); acts.add(() -> js("pause", null));
+            } else { items.add("● Record this meeting"); acts.add(() -> js("rec", null)); }
+            items.add(s.optBoolean("noting") ? "Stop AI notes" : "AI notes"); acts.add(() -> js("notes", null));
+        }
+        if (boss) {
+            items.add("Poll or quiz" + P); acts.add(() -> js("poll", null));
+            items.add("Share a file" + P); acts.add(() -> js("file", null));
+            items.add((s.optBoolean("cc") ? "Live captions: on (turn off)" : "Live captions") + (s.optBoolean("cc") ? "" : P)); acts.add(() -> js("captions", null));
+        }
+        if (s.optBoolean("videoSwitch")) { items.add("Switch to video" + P); acts.add(() -> js("video", null)); }
+        if (s.optBoolean("qa")) { items.add("Questions"); acts.add(() -> js("questions", null)); }
         items.add(s.optBoolean("saver") ? "Data saver: on (turn off)" : "Data saver (voices only, no cameras)"); acts.add(() -> js("saver", null));
         items.add("Safety check (encryption)"); acts.add(() -> js("security", null));
-        items.add("Meeting tools (record, polls, slides, files…)"); acts.add(() -> js("tools", null));
+        items.add("More tools (slides, music, breakout rooms…)"); acts.add(() -> js("tools", null));
         items.add("Back to Meet home (the call carries on)"); acts.add(a::goHome);
         new AlertDialog.Builder(a).setItems(items.toArray(new String[0]), (d, i) -> acts.get(i).run()).show();
     }
