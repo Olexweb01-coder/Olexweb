@@ -38,3 +38,24 @@ export function keepAlive({ onHide, onShow } = {}) {
     try { if (ms) ms.playbackState = 'none' } catch {}
   }
 }
+
+// The phone's Back button (or a back swipe) during a call: instead of leaving the call page (which hung up), it asks
+// first: "Leave the call?" with Stay as the easy choice. An extra history entry (same address) catches the first Back.
+// In the Olexweb Meet Android app, Back sends the app to the background instead and the call carries on.
+export function backGuard(onBack) {
+  if (typeof window === 'undefined' || !window.history || !history.pushState) return () => {}
+  const mark = { olexCall: Date.now() + Math.random() }
+  let off = false
+  try { history.pushState({ ...(history.state || {}), olexCall: mark.olexCall }, '') } catch { return () => {} }
+  const pop = (e) => {
+    if (off || (e.state && e.state.olexCall)) return                           // still on a call entry (an older call screen's): nothing to do
+    try { history.pushState({ ...(e.state || {}), olexCall: mark.olexCall }, '') } catch {}
+    onBack()
+  }
+  window.addEventListener('popstate', pop)
+  return () => {
+    if (off) return
+    off = true; window.removeEventListener('popstate', pop)
+    if (history.state && history.state.olexCall === mark.olexCall) try { history.back() } catch {}
+  }
+}

@@ -19,7 +19,7 @@ import { MiniWindow, canMini, callControls, callState } from './pip'
 import DataMeter from './DataMeter'                                         // how much data this call has used
 import P2PRoom from './P2PRoom'                                             // stage 1: peer-to-peer test calls
 import { deviceKey, p2pSupported } from './p2p/engine'
-import { keepAlive, onPhone } from './keepalive'
+import { keepAlive, onPhone, backGuard } from './keepalive'
 import { saved as savedFx, remember as rememberFx, setNoise, setBlur, canCleanNoise, canBlur } from './effects'
 
 const SAVED_NAME = 'olexweb-meet-name'
@@ -372,8 +372,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           }
           if (t && canCleanNoise() && !(t.getProcessor && t.getProcessor())) setNoise(t, fxRef.current.noise).catch(() => {})   // the voice chain again
         } })
-      awayOff.current = () => { before(); stopAwake() }
-      room.once(lk.RoomEvent.Disconnected, stopAwake)                          // the call ended: the screen may sleep again
+      const unguard = backGuard(() => setLeaving(true))                       // the phone's Back button asks before leaving the call
+      awayOff.current = () => { before(); stopAwake(); unguard() }
+      room.once(lk.RoomEvent.Disconnected, () => { stopAwake(); unguard() })                          // the call ended: the screen may sleep again
     }
     setStartedAt(Date.now()); setPhase('in'); setConn({ reconnecting: false, weak: false, audioBlocked: !room.canPlaybackAudio })
     if (saverRef.current) applySaver(true)
@@ -917,14 +918,24 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     {brMake ? <BreakoutMaker count={all.length - 1} onStart={breakout} onClose={() => setBrMake(false)} /> : null}
     {reporting ? <ReportBox onSend={sendReport} onClose={() => setReporting(false)} /> : null}
 
-    {leaving ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the meeting" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
+    {leaving && host ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the meeting" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
       <div className="mt-card mt-dialog">
         <h2 className="mt-h2">Leave or end the meeting?</h2>
         <p className="mt-p">Ending it removes everyone and closes the link.{rec ? ' Your recording is saved first.' : ''}</p>
         <div className="mt-col">
           <button className="mt-btn mt-danger" onClick={endForAll}>End for everyone</button>
           <button className="mt-btn" onClick={leave}>Leave, keep it running</button>
-          <button className="mt-btn mt-ghost" onClick={() => setLeaving(false)}>Cancel</button>
+          <button className="mt-btn mt-ghost" onClick={() => setLeaving(false)}>Stay in the call</button>
+        </div>
+      </div>
+    </div> : null}
+    {leaving && !host ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the call" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
+      <div className="mt-card mt-dialog">
+        <h2 className="mt-h2">Leave the call?</h2>
+        <p className="mt-p">You pressed Back. If you stay, the call carries on.</p>
+        <div className="mt-col">
+          <button className="mt-btn mt-go" onClick={() => setLeaving(false)} autoFocus>Stay in the call</button>
+          <button className="mt-btn mt-danger" onClick={leave}>Leave</button>
         </div>
       </div>
     </div> : null}

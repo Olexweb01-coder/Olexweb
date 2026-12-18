@@ -22,7 +22,7 @@ import { MusicBox } from './Music'                                              
 import { useSlideHint, SlideHint, hintOff } from './SlideHint'                   // sharing slides on a free plan: suggest Present slides (Pro), once
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
-import { keepAlive, onPhone } from './keepalive'
+import { keepAlive, onPhone, backGuard } from './keepalive'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
 
 // the mini window, fed from this call instead of a LiveKit room
@@ -124,11 +124,12 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     const bye = () => call.leave('left')
     window.addEventListener('pagehide', bye)
     const awake = keepAlive({ onHide: () => { if (onPhone()) call.background(true) }, onShow: () => call.background(false) })   // screen off / back
+    const unguard = backGuard(() => setLeaving(true))                     // the phone's Back button asks before leaving the call
     const actions = { mic: () => call.setMic(!call.state.mic).catch(() => {}), cam: () => call.setCam(!call.state.cam).catch(() => {}), leave: () => call.leave('left'),
       state: () => ({ micOn: call.state.mic, camOn: call.state.cam, title }) }
     miniRef.current = new P2PMini({ call, actions })
     const controlsOff = callControls({ title, ...actions, mini: () => { if (miniRef.current) miniRef.current.show().catch(() => {}) } })
-    return () => { window.removeEventListener('pagehide', bye); awake(); controlsOff(); if (miniRef.current) miniRef.current.close(); call.leave('left') }
+    return () => { window.removeEventListener('pagehide', bye); awake(); unguard(); controlsOff(); if (miniRef.current) miniRef.current.close(); call.leave('left') }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!pop) return; const k = (e) => { if (e.key === 'Escape') setPop(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pop])
   useEffect(() => { const c = callRef.current; if (c) callState(c.state.mic, c.state.cam) })
@@ -454,14 +455,24 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       <button className="mt-c mt-leave" onClick={() => (host ? setLeaving(true) : leave())}>{I.leave}<span>Leave</span></button>
     </nav>
 
-    {leaving ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the meeting" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
+    {leaving && host ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the meeting" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
       <div className="mt-card mt-dialog">
         <h2 className="mt-h2">Leave or end the meeting?</h2>
         <p className="mt-p">Ending it removes everyone and closes the link.</p>
         <div className="mt-col">
           <button className="mt-btn mt-danger" onClick={endForAll}>End for everyone</button>
           <button className="mt-btn" onClick={leave}>Leave, keep it running</button>
-          <button className="mt-btn mt-ghost" onClick={() => setLeaving(false)}>Cancel</button>
+          <button className="mt-btn mt-ghost" onClick={() => setLeaving(false)}>Stay in the call</button>
+        </div>
+      </div>
+    </div> : null}
+    {leaving && !host ? <div className="mt-modal" role="dialog" aria-modal="true" aria-label="Leave the call" onClick={(e) => { if (e.target === e.currentTarget) setLeaving(false) }}>
+      <div className="mt-card mt-dialog">
+        <h2 className="mt-h2">Leave the call?</h2>
+        <p className="mt-p">You pressed Back. If you stay, the call carries on.</p>
+        <div className="mt-col">
+          <button className="mt-btn mt-go" onClick={() => setLeaving(false)} autoFocus>Stay in the call</button>
+          <button className="mt-btn mt-danger" onClick={leave}>Leave</button>
         </div>
       </div>
     </div> : null}
