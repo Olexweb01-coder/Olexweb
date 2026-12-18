@@ -27,7 +27,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.Toast;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -74,6 +77,7 @@ public class CallScreen extends Activity {
 
     protected WebView web;
     protected FrameLayout root;
+    private CallBars bars;                       // the app's own call controls (call screen only)
     private PermissionRequest pendingPerm;
     private boolean callPermsLater = false;      // Android shows one permission question at a time: the call's own ones wait for the microphone's
     private boolean askedAgain = false;
@@ -99,7 +103,13 @@ public class CallScreen extends Activity {
             root.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
         } else {
             current = this;
-            root.addView(web, wl);
+            bars = new CallBars(this, web);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(bars.top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            col.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            col.addView(bars.bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(col, wl);
         }
         setContentView(root);
         String url = getIntent().getStringExtra("url");
@@ -235,6 +245,7 @@ public class CallScreen extends Activity {
         } else {
             CallService.stop(this);
             setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
+            if (bars != null) bars.show(false);
         }
     }
 
@@ -307,6 +318,11 @@ public class CallScreen extends Activity {
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void callState(boolean on, String title) { if (!isBrowse) runOnUiThread(() -> callOn(on, title)); }
         @JavascriptInterface public boolean inCall() { return inCall; }
+        @JavascriptInterface public boolean nativeCall() { return !isBrowse; }     // this screen draws its own call controls
+        @JavascriptInterface public void callUi(String json) {
+            if (isBrowse) return;
+            runOnUiThread(() -> { try { if (bars != null && inCall) bars.update(new JSONObject(json)); } catch (Exception ignored) { } });
+        }
         @JavascriptInterface public void openHome() { runOnUiThread(CallScreen.this::goHome); }
         @JavascriptInterface public void backToCall() { runOnUiThread(() -> back(CallScreen.this)); }
         @JavascriptInterface public boolean saveStart(String id, String name, String mime) {
