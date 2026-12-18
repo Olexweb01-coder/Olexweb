@@ -61,7 +61,7 @@ export default function MeetDash({ user }) {
       <div className="md-card md-plan">
         <span className="md-lab">Your plan</span>
         <b>{d.plan.pro ? 'Pro' : 'Free'}</b>
-        <small>{d.plan.owner ? 'Everything, always.' : d.plan.pro ? `Until ${day(d.plan.proUntil)}` : 'Unlimited hours, audio and video up to 100 people, MP3 recording, AI notes, screen sharing.'}</small>
+        <small>{d.plan.owner ? 'Everything, always.' : d.plan.pro ? `Until ${day(d.plan.proUntil)}` : 'Unlimited hours, audio meetings up to 100 people with up to 5 cameras, MP3 recording, AI notes, screen sharing.'}</small>
         {p.on && !d.plan.pro && d.payReady ? <div className="md-acts">
           <button className="mh-btn mh-go mh-sm" disabled={!!busy} onClick={() => pay({ kind: 'month' })}>{busy === 'month' ? 'Opening…' : `Pro ${naira(p.prices.month)}/month`}</button>
           <button className="mh-btn mh-sm" disabled={!!busy} onClick={() => pay({ kind: 'year' })}>{busy === 'year' ? 'Opening…' : `${naira(p.prices.year)}/year`}</button>
@@ -104,8 +104,8 @@ export function MeetPricing({ pricing }) {
   return (<section className="md-pricing" aria-labelledby="md-pr-h">
     <h2 id="md-pr-h">Free for real. Pro when you need more.</h2>
     <div className="md-plans">
-      <div className="md-planbox md-free"><b>Free</b><strong>₦0</strong><ul><li>Unlimited hours</li><li>Audio and video meetings, up to 100 people</li><li>Free MP3 recordings</li><li>AI meeting notes</li><li>Screen sharing, chat, reactions</li></ul></div>
-      <div className="md-planbox md-pro"><b>Pro</b><strong>{naira(p.month)}<small>/month</small></strong><span>or {naira(p.year)} a year, or {naira(p.meeting)} for one meeting</span><ul><li>Everything in Free</li><li>Video recording</li><li>All your past meetings and transcripts</li><li>More Pro tools coming</li></ul></div>
+      <div className="md-planbox md-free"><b>Free</b><strong>₦0</strong><ul><li>Unlimited hours</li><li>Audio meetings up to 100 people, up to 5 cameras</li><li>Free MP3 recordings</li><li>AI meeting notes</li><li>Screen sharing, chat, reactions</li></ul></div>
+      <div className="md-planbox md-pro"><b>Pro</b><strong>{naira(p.month)}<small>/month</small></strong><span>or {naira(p.year)} a year, or {naira(p.meeting)} for one meeting</span><ul><li>Everything in Free</li><li>Video meetings, everyone on camera</li><li>Video recording</li><li>All your past meetings and transcripts</li><li>More Pro tools coming</li></ul></div>
       <div className="md-planbox"><b>Big meetings</b><strong>{naira(p.extra)}<small>/person</small></strong><span>for every 30 minutes, only past 100 people</span><ul><li>The host chooses to let more in</li><li>Up to 500 people</li><li>One invoice when the meeting ends</li></ul></div>
     </div>
   </section>)
@@ -132,7 +132,7 @@ function Community() {
     <div><span className="md-lab">Badges ({c.badges.filter((b) => b.earned).length} of {c.badges.length}) · 10 badges = a free Pro meeting</span>
       <div className="pf-badges" style={{ marginTop: 8 }}>{c.badges.map((b) => <span key={b.id} className={'pf-badge' + (b.earned ? '' : ' off')} title={b.desc}>{b.earned ? '🏅' : '🔒'} {b.name}</span>)}</div></div>
     <div><span className="md-lab">Invite friends: earn 15% of their Pro payments for 6 months</span>
-      <div className="mc-invite" style={{ marginTop: 8 }}><input className="md-in" readOnly value={c.invite} onFocus={(e) => e.target.select()} /><button className="mh-btn mh-sm mh-go" onClick={() => share(`Free audio and video meetings with no time limit. Join me on Olexweb Meet: ${c.invite}`)}>Share invite</button></div></div>
+      <div className="mc-invite" style={{ marginTop: 8 }}><input className="md-in" readOnly value={c.invite} onFocus={(e) => e.target.select()} /><button className="mh-btn mh-sm mh-go" onClick={() => share(`Free online meetings with no time limit. Join me on Olexweb Meet: ${c.invite}`)}>Share invite</button></div></div>
     <div className="mc-row"><span><span className="md-lab">This month’s leaders</span><br /><small className="md-dim">{top('hours') ? `Most hours: ${top('hours').name}` : 'No leaders yet this month'}{top('rated') ? ` · Best rated: ${top('rated').name}` : ''}</small></span><a className="mh-btn mh-sm" href="/meet/leaders">Leaderboard</a></div>
     {!edit ? <div className="mc-row"><span><span className="md-lab">Public profile</span><br /><small className="md-dim">{c.public && c.handle ? <>Shown at <a href={'/meet/h/' + c.handle}>/meet/h/{c.handle}</a> · {c.followers} follower{c.followers === 1 ? '' : 's'}</> : 'Off: you’re not on the leaderboard and nobody can follow you.'}</small></span>
       <button className="mh-btn mh-sm" onClick={() => setEdit({ handle: c.handle, bio: c.bio, public: c.public })}>Edit</button></div>

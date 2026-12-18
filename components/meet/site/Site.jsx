@@ -28,7 +28,7 @@ export function SiteNav({ base = '', active = '' }) {
 export function SiteFooter({ base = '' }) {
   return (<footer><div className="wrap fgrid">
     <div><a className="brand" href={at(base, '/')}><img src="/meet/logo-96.png" alt="" width="34" height="34" /><span>Olexweb&nbsp;</span><b>Meet</b></a>
-      <p style={{ color: 'var(--faint)', maxWidth: '24em', fontSize: 14 }}>Free audio and video meetings that work on real networks. Part of <a href="https://olexweb.com" style={{ textDecoration: 'underline' }}>Olexweb</a>.</p></div>
+      <p style={{ color: 'var(--faint)', maxWidth: '24em', fontSize: 14 }}>Free voice-first meetings that work on real networks. Part of <a href="https://olexweb.com" style={{ textDecoration: 'underline' }}>Olexweb</a>.</p></div>
     <div><h4>Product</h4><a href={at(base, '/features')}>Features</a><a href={at(base, '/for')}>For you</a><a href={at(base, '/pricing')}>Pricing</a><a href={at(base, '/earn')}>Earn</a></div>
     <div><h4>Community</h4><a href={at(base, '/community')}>Find a meeting</a><a href={at(base, '/mentors')}>Find a mentor</a><a href={at(base, '/leaders')}>Leaderboard</a><a href={at(base, '/reviews')}>Reviews</a><a href={at(base, '/help')}>Help</a><a href={at(base, '/about')}>About</a></div>
     <div><h4>Policies</h4><a href="/meet/legal/earnings">Earnings and payouts</a><a href="/meet/legal/refunds">Refunds</a><a href="/meet/legal/community">Community rules</a></div>

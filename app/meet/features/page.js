@@ -30,7 +30,7 @@ export default function Features() {
     <Section alt>
       <Head eyebrow="How it works" title="Live in under a minute" center />
       <div className="steps"><div className="step rv"><h3>Start or schedule</h3><p>Tap New meeting, or pick a time. You get a link straight away.</p></div><div className="step rv d1"><h3>Share the link</h3><p>WhatsApp, email, anywhere. Guests tap and join from any phone or computer.</p></div><div className="step rv d2"><h3>Meet, then follow up</h3><p>Talk, share, poll. Afterwards, AI notes and certificates go out by themselves.</p></div></div>
-      <p className="dim" style={{ maxWidth: 680, margin: '22px auto 0', textAlign: 'center' }}>Every meeting starts audio first. The host and co-hosts can turn on their camera, and anyone else can ask. Up to 5 people can use a camera at once, and one person shares their screen at a time. Audio is free at any size. Video for everyone (up to 25 people on camera) will be a paid option, shown with its price before anyone pays.</p>
+      <p className="dim" style={{ maxWidth: 680, margin: '22px auto 0', textAlign: 'center' }}>Every meeting starts audio first. The host and co-hosts can turn on their camera, and anyone else can ask. Up to 5 people can use a camera at once, and one person shares their screen at a time. Audio is free at any size. Video meetings, where everyone can be on camera, are part of Pro, with the price shown before anyone pays.</p>
     </Section>
     <Final base={base} second={<a className="btn" href={at(base, '/pricing')}>See pricing</a>} />
     <div style={{ height: 60 }} />
