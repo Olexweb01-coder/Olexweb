@@ -15,6 +15,18 @@
     }
     OlexApp.saveEnd(id, true); return true
   }
+  // if something on a page breaks, show it on screen (so a screenshot tells what went wrong), at most 3 lines
+  var shown = 0
+  function oops(msg) {
+    if (shown >= 3) return; shown++
+    var d = document.createElement('div')
+    d.textContent = 'Olexweb Meet app note: ' + String(msg).slice(0, 300)
+    d.setAttribute('style', 'position:fixed;left:8px;right:8px;bottom:' + (8 + (shown - 1) * 64) + 'px;z-index:2147483647;background:#3a1212;color:#fff;font:12px/1.4 sans-serif;padding:8px 10px;border-radius:10px;opacity:.95')
+    d.onclick = function () { d.remove() }
+    ;(document.body || document.documentElement).appendChild(d)
+  }
+  window.addEventListener('error', function (e) { oops((e.message || 'error') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')) })
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason; oops('promise: ' + (r && (r.message || r.name) || r)) })
   document.addEventListener('click', function (e) {
     const a = e.target && e.target.closest ? e.target.closest('a[download]') : null
     if (!a || !/^(blob|data):/.test(a.href)) return

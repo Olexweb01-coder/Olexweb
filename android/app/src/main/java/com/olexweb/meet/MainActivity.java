@@ -65,6 +65,8 @@ public class MainActivity extends Activity {
     private boolean inCall = false;
     private String callTitle = "";
     private PermissionRequest pendingPerm;
+    private boolean callPermsLater = false;      // Android shows one permission question at a time: the call's own ones wait for the microphone's
+    private boolean askedAgain = false;
     private ValueCallback<Uri[]> fileCb;
     private String signInVerifier;                 // the secret half of a sign-in started in the browser (never leaves the app)
     private final Map<String, OutputStream> saving = new ConcurrentHashMap<>();
@@ -199,7 +201,11 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (code != REQ_PERM || pendingPerm == null) return;
+        if (results.length == 0 && !askedAgain) { askedAgain = true; requestPermissions(perms, REQ_PERM); return; }   // the question was cut off by another one: ask again
+        askedAgain = false;
         PermissionRequest r = pendingPerm; pendingPerm = null;
+        if (inCall) CallService.start(this, callTitle);                          // now allowed the microphone: the call notice keeps it on in the background too
+        if (callPermsLater) { callPermsLater = false; askCallPerms(); }
         List<String> ok = new ArrayList<>();
         for (String res : r.getResources()) {
             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) ok.add(res);
@@ -221,7 +227,7 @@ public class MainActivity extends Activity {
             List<String> ask = new ArrayList<>();
             if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.POST_NOTIFICATIONS);
             if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.BLUETOOTH_CONNECT);
-            if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), REQ_CALL_PERMS);
+            if (!ask.isEmpty()) { if (pendingPerm != null) callPermsLater = true; else requestPermissions(ask.toArray(new String[0]), REQ_CALL_PERMS); }
             CallService.start(this, callTitle);
             setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
         } else {
@@ -229,6 +235,13 @@ public class MainActivity extends Activity {
             setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
             closeBrowse();
         }
+    }
+
+    private void askCallPerms() {
+        List<String> ask = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) ask.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), REQ_CALL_PERMS);
     }
 
     private void askLeaveFor(String url) {
