@@ -542,3 +542,16 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .sn-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 .mt-apphome{padding-left:10px;padding-right:10px}
+
+/* call top bar on small phones: badges get short words (REC, AI, the lock alone) and the title area gives way, so nothing sits on the people count */
+.mt-ts{display:none}
+.mt-top .mt-title{flex:1 1 auto;overflow:hidden}
+@media (max-width:480px){
+  .mt-top{gap:6px;padding-left:10px;padding-right:10px}.mt-title{gap:6px}.mt-top-end{gap:6px}
+  .mt-recbadge .mt-tl{display:none}.mt-recbadge .mt-ts{display:inline}
+  .mt-recbadge{padding:3px 7px}.mt-recbadge.mt-notesbadge{margin-left:0}
+  .mt-recbadge.mt-notesbadge:not(.mt-secbtn) .mt-ts{display:none}.mt-recbadge.mt-notesbadge:not(.mt-secbtn){gap:0;padding:3px 6px}   /* AI notes: the green dot alone */
+  .mt-title>b{flex:1 1 auto;min-width:0}
+  .mt-title>*:not(b){flex:none}
+}
+@media (max-width:340px){.mt-title .mt-time{display:none}.mt-top .mt-recbadge{padding:3px 5px;font-size:12px}.mt-top,.mt-title,.mt-top-end{gap:5px}}   /* the smallest phones: the clock gives way to the badges */
