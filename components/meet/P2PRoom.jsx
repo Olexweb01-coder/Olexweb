@@ -191,6 +191,18 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     return () => { off = true; clearTimeout(t) }
   }, [!!call]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The Olexweb Meet Android app (version 2 and later) draws its own call screen around this page: top bar, controls,
+  // chat and people. The page then shows only the meeting itself and takes the app's button presses. Nothing here runs
+  // on the website or in older versions of the app.
+  const [native] = useState(() => { const a = meetApp(); try { return !!(a && a.nativeCall && a.nativeCall()) } catch { return false } })
+  const actRef = useRef({})
+  useEffect(() => {
+    if (!native) return
+    const a = meetApp(); if (!a || !callRef.current || !actRef.current.snap) return
+    window.__olexCall = (k, v) => { try { const f = actRef.current[k]; if (f) f(v) } catch {} }
+    try { a.callUi(JSON.stringify(actRef.current.snap())) } catch {}
+  })
+
   if (!call) return <div className="mt mt-in-room" />
   const all = call.list(), me = all[0], st = call.state
   const host = !!info.host, boss = call.boss, canSpeak = st.speak || boss
@@ -229,6 +241,15 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const sendChat = (text) => { const ok = call.chat(text); if (ok) setMessages((m) => [...m.slice(-199), { id: Math.random(), who: me.id, name: 'You', text: String(text).trim().slice(0, 1000) }]); return ok }
   const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.') } catch { toast(link) } }
   const leave = async () => { setLeaving(false); if (miniRef.current) miniRef.current.close(); await stopAll(true); call.leave('left') }   // a recording pauses (held 10 minutes), see recHold.js
+  actRef.current = {
+    mic: toggleMic, cam: toggleCam, hand: toggleHand, react, chat: (t) => { sendChat(t) }, read: () => setUnread(0),
+    leave: () => (host ? setLeaving(true) : leave()), panel: (x) => setPanel(x || null), tools: () => { seeTools(); setPop('more') },
+    security: () => setSecurity(true), saver: toggleSaver,
+    snap: () => ({ v: 1, title, link, code, mic: !!st.mic, cam: !!st.cam, hand: !!st.hand, canSpeak, camOk, host, boss, saver, secured: !!call.secured, keyBad, weak,
+      recording, recPaused, unread, panel: panel || '', count: all.length, startedAt, reactions: REACTIONS,
+      people: all.slice(0, 300).map((p) => ({ id: p.id, name: p.name || 'Guest', me: !!p.me, host: !!p.host, co: !!p.co, mic: !!p.st.mic, hand: !!p.st.hand, talk: !!call.isSpeaking(p.id), link: p.link || '' })),
+      chat: messages.slice(-60).map((m) => ({ id: String(m.id), name: m.name || '', me: m.who === me.id, text: String(m.text || '') })) }),
+  }
 
 
   // recording and AI notes, on the host's device: the file saves here; everyone sees the marks
@@ -352,7 +373,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   brEndRef.current = breakoutEnd
   const askCam = () => { const on = !st.ask; call.askCam(on); toast(on ? 'You asked to use your camera. The host will see it.' : 'You took back your camera request.') }
 
-  return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
+  return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '') + (native ? ' mt-native' + (pop ? ' mt-native-pop' : '') : '')} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
     <header className="mt-top">
       <div className="mt-title"><span className="mt-brand3" aria-label="Olexweb Meet"><img src="/meet/logo-96.png" alt="" width="28" height="28" /><span>Olexweb <b>Meet</b></span></span><b>{title}</b><Elapsed from={startedAt} /><DataMeter roomRef={callRef} bytesOf={bytesOf} />
         {recording ? <span className={'mt-recbadge' + (recPaused ? ' mt-paused' : '')} role="status"><i aria-hidden="true" />{recPaused ? <><span className="mt-tl">Recording paused</span><span className="mt-ts">Paused</span></> : <><span className="mt-tl">Recording</span><span className="mt-ts">REC</span></>}</span> : null}{notesOn ? <span className="mt-recbadge mt-notesbadge" role="status" title="AI notes are on" aria-label="AI notes are on"><i aria-hidden="true" /><span className="mt-tl">AI notes</span><span className="mt-ts">AI</span></span> : null}

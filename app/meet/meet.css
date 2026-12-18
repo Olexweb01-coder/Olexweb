@@ -555,3 +555,6 @@ input::-ms-reveal,input::-ms-clear{display:none}
   .mt-title>*:not(b){flex:none}
 }
 @media (max-width:340px){.mt-title .mt-time{display:none}.mt-top .mt-recbadge{padding:3px 5px;font-size:12px}.mt-top,.mt-title,.mt-top-end{gap:5px}}   /* the smallest phones: the clock gives way to the badges */
+
+/* inside the Olexweb Meet Android app: the app draws the top bar and the controls itself (the Tools menu still opens here) */
+.mt-native .mt-top{display:none}.mt-native:not(.mt-native-pop) .mt-bar{display:none}.mt-native.mt-in-room{padding-top:0}
