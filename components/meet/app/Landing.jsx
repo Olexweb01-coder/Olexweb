@@ -6,6 +6,7 @@ import { I } from './icons'
 import EmailSignIn from '../EmailSignIn'
 import { pathFor, Sheet, homePath } from './ui'
 import Site, { Section, Head, Final, at, startHref } from '../site/Site'
+import GetApp from '../site/GetApp'
 import { PlanCards } from '../site/Plans'
 import { Stage, Calc, Notes, Poll, Signal, Rooms, Lock } from '../site/Bits'
 
@@ -98,6 +99,8 @@ export default function Landing({ providers, emailOn, spotlight = null, notice =
 
     {winners.length ? <Section tight><Head eyebrow="Spotlight" title="Hosts of the month" />
       <div className="ways">{winners.map((w, i) => <a key={w.label} className={'way rv' + (i ? ' d' + i : '')} href={'/meet/h/' + w.handle}><span className="ni bg-y"><I n="trophy" className="ico" /></span><h3>{w.name}</h3><p>{w.label}</p></a>)}</div></Section> : null}
+
+    <Section id="app"><GetApp base={base === '/meet' ? '/meet' : ''} /></Section>
 
     <Final base={base} second={<a className="btn" href={at(base, '/mentors')}>Find a mentor</a>} />
     <div style={{ height: 60 }} />
