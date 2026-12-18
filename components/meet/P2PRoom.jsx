@@ -168,6 +168,29 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     const n = people, at = n >= info.free - 10 ? info.free - 10 : n >= info.free - 20 ? info.free - 20 : 0
     if (at && at > warned.current) { warned.current = at; toast(`${n} people are in. Up to ${info.free} is free. Past ${info.free}, each extra person costs ₦${info.extraPrice} for every 30 minutes, only if you let them in.`) }
   }, [people, extraOk])   // eslint-disable-line react-hooks/exhaustive-deps
+  // the host is back within 10 minutes: their recording carries on in the same file (held on this page, or saved pieces
+  // when the page had closed). Others see the recording mark again.
+  useEffect(() => {
+    if (!call || !info.host || !canRecord()) return                       // (a hook: stays above the early return below)
+    let off = false
+    const t = setTimeout(async () => {
+      const call = callRef.current; if (off || !call || recRef.current) return
+      const h = takeHeld(code)
+      if (h) {
+        const r = h.r; r.tracks = () => call.audioTracks(); r.stage = stageRef.current; r.resume()
+        recRef.current = r; setRec({ ...h.rec, pausedAt: 0, pausedTotal: (h.rec.pausedTotal || 0) + (Date.now() - h.rec.pausedAt) }); call.setMarks({ rec: 'on' })
+        toast('Welcome back. Your recording carries on in the same file.'); return
+      }
+      const c = await resumable(code, HOST_HOLD_MS); if (off || !c || recRef.current) return
+      try {
+        const r = new MeetRecorder({ tracks: () => call.audioTracks(), title: c.meta.title || title, audioOnly: c.audioOnly, stage: stageRef.current, code, kbps: recHigh ? 96 : 64, cont: c })
+        await r.start(); recRef.current = r; setRec({ at: c.meta.startedAt, audioOnly: c.audioOnly, pausedTotal: r.meta.pausedMs || 0 }); call.setMarks({ rec: 'on' })
+        toast('Welcome back. Your recording carries on in the same file.')
+      } catch {}
+    }, 400)
+    return () => { off = true; clearTimeout(t) }
+  }, [!!call]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!call) return <div className="mt mt-in-room" />
   const all = call.list(), me = all[0], st = call.state
   const host = !!info.host, boss = call.boss, canSpeak = st.speak || boss
@@ -207,28 +230,6 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.') } catch { toast(link) } }
   const leave = async () => { setLeaving(false); if (miniRef.current) miniRef.current.close(); await stopAll(true); call.leave('left') }   // a recording pauses (held 10 minutes), see recHold.js
 
-  // the host is back within 10 minutes: their recording carries on in the same file (held on this page, or saved pieces
-  // when the page had closed). Others see the recording mark again.
-  useEffect(() => {
-    if (!info.host || !canRecord()) return
-    let off = false
-    const t = setTimeout(async () => {
-      const call = callRef.current; if (off || !call || recRef.current) return
-      const h = takeHeld(code)
-      if (h) {
-        const r = h.r; r.tracks = () => call.audioTracks(); r.stage = stageRef.current; r.resume()
-        recRef.current = r; setRec({ ...h.rec, pausedAt: 0, pausedTotal: (h.rec.pausedTotal || 0) + (Date.now() - h.rec.pausedAt) }); call.setMarks({ rec: 'on' })
-        toast('Welcome back. Your recording carries on in the same file.'); return
-      }
-      const c = await resumable(code, HOST_HOLD_MS); if (off || !c || recRef.current) return
-      try {
-        const r = new MeetRecorder({ tracks: () => call.audioTracks(), title: c.meta.title || title, audioOnly: c.audioOnly, stage: stageRef.current, code, kbps: recHigh ? 96 : 64, cont: c })
-        await r.start(); recRef.current = r; setRec({ at: c.meta.startedAt, audioOnly: c.audioOnly, pausedTotal: r.meta.pausedMs || 0 }); call.setMarks({ rec: 'on' })
-        toast('Welcome back. Your recording carries on in the same file.')
-      } catch {}
-    }, 400)
-    return () => { off = true; clearTimeout(t) }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // recording and AI notes, on the host's device: the file saves here; everyone sees the marks
   const startRec = async (audioOnly) => {
