@@ -14,7 +14,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); saved = e; tell() })
   window.addEventListener('appinstalled', () => { saved = null; try { sessionStorage.setItem('meet-installed', '1') } catch {} tell() })
 }
-// The Android app (android/ in this repository, downloaded from /api/meet/android): offered instead of "add to home
+// The Android app (android/ in this repository, downloaded from /app.apk, served by /api/meet/android): offered instead of "add to home
 // screen" on Android phones once a build exists. Inside the app itself, nothing is offered.
 export const inMeetApp = () => typeof navigator !== 'undefined' && /OlexwebMeetApp\//.test(navigator.userAgent)
 const ANDROID = ['android', 'samsung', 'android-firefox']
@@ -91,7 +91,7 @@ export function InstallSteps() {
       <li><span className="n">4</span><span>Tap Install, then Open.</span></li>
     </ol>
     <p className="dim">Your phone may say the app isn’t from the Play Store. That’s expected: Olexweb Meet isn’t on the Play Store yet. Updates come the same way.</p>
-    <a className="btn go" href="/api/meet/android" onClick={() => setTimeout(() => setStepsOpen(false), 400)}>{DL}<span>Download{app.mb ? ` (${app.mb} MB)` : ''}</span></a>
+    <a className="btn go" href="/app.apk" onClick={() => setTimeout(() => setStepsOpen(false), 400)}>{DL}<span>Download{app.mb ? ` (${app.mb} MB)` : ''}</span></a>
     <button className="btn" onClick={() => setWeb(true)}>Or add Meet to your home screen</button></div></Sheet>)
   return (<Sheet title="Install Olexweb Meet" onClose={() => setStepsOpen(false)}><div className="inst">
     <p className="dim">It opens like an app, straight from your {device === 'mac-safari' || device === 'computer' ? 'computer' : 'home screen'}, and it’s free.</p>
