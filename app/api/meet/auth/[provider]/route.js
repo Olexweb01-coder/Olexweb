@@ -8,7 +8,7 @@ export async function GET(request, { params }) {
   if (!PROVIDERS[p]) return new NextResponse('Not found', { status: 404 })
   const origin = meetOrigin(request)
   try {
-    const s = startSignIn(p, origin, new URL(request.url).searchParams.get('next'))
+    const sp = new URL(request.url).searchParams, s = startSignIn(p, origin, sp.get('next'), sp.get('app'))   // app: from the Android app
     const res = NextResponse.redirect(s.url, 302); res.cookies.set(s.cookie); return res
   } catch (e) { return NextResponse.redirect(`${origin}${meetHome(request)}?signin=${encodeURIComponent(e.message)}`, 302) }
 }

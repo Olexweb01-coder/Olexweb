@@ -22,7 +22,7 @@ import { MusicBox } from './Music'                                              
 import { useSlideHint, SlideHint, hintOff } from './SlideHint'                   // sharing slides on a free plan: suggest Present slides (Pro), once
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
-import { keepAlive, onPhone, backGuard } from './keepalive'
+import { keepAlive, onPhone, backGuard, app as meetApp } from './keepalive'
 import { saved as savedFx, remember as rememberFx, canCleanNoise, canBlur, voiceChain, blurChain } from './effects'
 
 // the mini window, fed from this call instead of a LiveKit room
@@ -358,6 +358,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
         <button type="button" className={'mt-recbadge mt-notesbadge mt-secbtn' + (keyBad ? ' mt-keybad' : '')} onClick={() => setSecurity(true)} title="Voices and video go between devices (through a relay only when a network blocks a direct link), locked with a key only the devices in this call hold. Tap for the safety check.">{keyBad ? '⚠ Check security' : call.secured ? '🔒 Encrypted' : 'Securing…'}</button>
         <span className="mt-recbadge" role="status" title="This is a test of Olexweb’s new peer-to-peer calls">Test call</span></div>
       <div className="mt-top-end">
+        {meetApp() ? <button className="mt-btn mt-sm mt-apphome" onClick={() => { try { meetApp().openHome() } catch {} }} title="Open Meet while the call carries on" aria-label="Meet home (the call carries on)"><svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg></button> : null}
         <span className="mt-count" title="People in the meeting">{I.people}{all.length}</span>
         <button className="mt-btn mt-sm" onClick={copyLink}>{I.link}<span>Copy link</span></button>
       </div>

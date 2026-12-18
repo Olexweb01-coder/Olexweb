@@ -9,8 +9,21 @@
 // call can't be heard there until the screen is on again. onShow then brings the microphone and sound back by itself.
 export const onPhone = () => typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
 
+// The Olexweb Meet Android app (android/): told when a call starts and ends, so it keeps the call running in the
+// background (an "ongoing call" notice), plays it on the loudspeaker and makes Back keep the call. A call that ends and
+// starts again at once (moving to a breakout room) isn't reported as ended in between.
+export const app = () => (typeof window !== 'undefined' && window.OlexApp) || null
+let appOff = null
+function appCall(on) {
+  const a = app(); if (!a) return
+  clearTimeout(appOff)
+  if (on) { try { a.callState(true, (document.title || 'Olexweb Meet').replace(/ \| Olexweb Meet$/, '')) } catch {} }
+  else appOff = setTimeout(() => { try { a.callState(false, '') } catch {} }, 1500)
+}
+
 export function keepAlive({ onHide, onShow } = {}) {
   if (typeof document === 'undefined') return () => {}
+  appCall(true)
   let lock = null, off = false, hidden = document.visibilityState === 'hidden'
   const want = async () => {
     if (off || document.visibilityState !== 'visible' || !navigator.wakeLock) return
@@ -32,7 +45,7 @@ export function keepAlive({ onHide, onShow } = {}) {
   window.addEventListener('pageshow', seen)
   want(); playing()
   return () => {
-    off = true
+    off = true; appCall(false)
     document.removeEventListener('visibilitychange', seen); document.removeEventListener('resume', back); window.removeEventListener('pageshow', seen)
     if (lock) lock.release().catch(() => {})
     try { if (ms) ms.playbackState = 'none' } catch {}

@@ -541,3 +541,4 @@ input::-ms-reveal,input::-ms-clear{display:none}
 .sn-card p{margin:0 0 14px;color:var(--dim);font-size:14px;line-height:1.45}
 .sn-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
+.mt-apphome{padding-left:10px;padding-right:10px}

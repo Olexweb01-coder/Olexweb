@@ -10,6 +10,10 @@ export async function GET(request, { params }) {
   try {
     const r = await finishSignIn(p, origin, new URL(request.url).searchParams, cookies().get(stateCookieName)?.value)
     const to = r.next === '/' ? home : (home === '/meet' && !r.next.startsWith('/meet') ? '/meet' + r.next : r.next)
+    if (r.app) {                                                                  // started in the Android app: back to the app with a one-time code
+      const code = await (await import('@/lib/meet/apphandoff')).makeHandoff(r.user.id, r.app, to)
+      const res = NextResponse.redirect(`olexwebmeet://signin?c=${code}`, 302); res.cookies.set(clearStateCookie()); return res
+    }
     const res = NextResponse.redirect(origin + to, 302); res.cookies.set(sessionCookie(r.token)); res.cookies.set(clearStateCookie()); return res
   } catch (e) {
     const msg = e instanceof AuthError ? e.message : 'Sign-in didn’t work. Try again.'

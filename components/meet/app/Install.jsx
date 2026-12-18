@@ -14,6 +14,15 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); saved = e; tell() })
   window.addEventListener('appinstalled', () => { saved = null; try { sessionStorage.setItem('meet-installed', '1') } catch {} tell() })
 }
+// The Android app (android/ in this repository, downloaded from /api/meet/android): offered instead of "add to home
+// screen" on Android phones once a build exists. Inside the app itself, nothing is offered.
+export const inMeetApp = () => typeof navigator !== 'undefined' && /OlexwebMeetApp\//.test(navigator.userAgent)
+const ANDROID = ['android', 'samsung', 'android-firefox']
+let apk = null, apkAsked = false
+function askApk() {
+  if (apkAsked) return; apkAsked = true
+  fetch('/api/meet/android?check=1').then((r) => r.json()).then((j) => { if (j && j.ok) { apk = j; tell() } }).catch(() => {})
+}
 function deviceOf() {
   const ua = navigator.userAgent
   const ios = /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
@@ -31,6 +40,8 @@ export function useInstall() {
     const work = () => {
       if (!alive) return
       const device = deviceOf()
+      if (inMeetApp()) return setS({ show: false, offer: null, device })
+      if (ANDROID.includes(device)) { askApk(); if (apk) return setS({ show: true, offer: null, device, apk }) }
       let just = false; try { just = sessionStorage.getItem('meet-installed') === '1' } catch {}
       if (standalone() || installedHere || (just && !saved)) return setS({ show: false, offer: null, device })
       if (saved) return setS({ show: true, offer: saved, device })
@@ -58,18 +69,30 @@ const STEPS = {
 let stepsOpen = false                                               // the steps sheet lives outside the top bar (InstallSteps)
 const setStepsOpen = (v) => { stepsOpen = v; tell() }
 export function InstallButton({ big = false }) {
-  const { show, offer } = useInstall()
+  const { show, offer, apk: app } = useInstall()
   if (!show) return null
   async function go() {
+    if (app) { setStepsOpen(true); return }                         // Android: the app download (InstallSteps)
     if (offer) { try { offer.prompt(); const c = await offer.userChoice; if (c && c.outcome === 'accepted') { saved = null; try { sessionStorage.setItem('meet-installed', '1') } catch {} tell() } } catch { setStepsOpen(true) } return }
     setStepsOpen(true)
   }
   return <button className={big ? 'btn' : 'btn sm install-btn'} onClick={go} aria-label="Install the Olexweb Meet app">{DL}<span>{big ? 'Install the app' : 'Install'}</span></button>
 }
 export function InstallSteps() {
-  const { device } = useInstall(), [, bump] = useState(0)
+  const { device, apk: app } = useInstall(), [, bump] = useState(0), [web, setWeb] = useState(false)
   useEffect(() => { const f = () => bump((n) => n + 1); subs.add(f); return () => subs.delete(f) }, [])
   if (!stepsOpen) return null
+  if (app && !web) return (<Sheet title="Get the Android app" onClose={() => setStepsOpen(false)}><div className="inst">
+    <p className="dim">Calls keep going with the screen off or while you use other apps, and voices come through the loudspeaker. Free.</p>
+    <ol>
+      <li><span className="n">1</span><span>Tap Download below.</span></li>
+      <li><span className="n">2</span><span>Open the file when it finishes (tap the download notice, or find olexweb-meet.apk in Downloads).</span></li>
+      <li><span className="n">3</span><span>If your phone asks, allow your browser to install apps, then go back.</span></li>
+      <li><span className="n">4</span><span>Tap Install, then Open.</span></li>
+    </ol>
+    <p className="dim">Your phone may say the app isn’t from the Play Store. That’s expected: Olexweb Meet isn’t on the Play Store yet. Updates come the same way.</p>
+    <a className="btn go" href="/api/meet/android" onClick={() => setTimeout(() => setStepsOpen(false), 400)}>{DL}<span>Download{app.mb ? ` (${app.mb} MB)` : ''}</span></a>
+    <button className="btn" onClick={() => setWeb(true)}>Or add Meet to your home screen</button></div></Sheet>)
   return (<Sheet title="Install Olexweb Meet" onClose={() => setStepsOpen(false)}><div className="inst">
     <p className="dim">It opens like an app, straight from your {device === 'mac-safari' || device === 'computer' ? 'computer' : 'home screen'}, and it’s free.</p>
     <ol>{(STEPS[device] || STEPS.computer).map((t, i) => <li key={i}><span className="n">{i + 1}</span><span>{t}</span></li>)}</ol>

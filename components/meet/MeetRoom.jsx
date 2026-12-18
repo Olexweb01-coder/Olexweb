@@ -19,7 +19,7 @@ import { MiniWindow, canMini, callControls, callState } from './pip'
 import DataMeter from './DataMeter'                                         // how much data this call has used
 import P2PRoom from './P2PRoom'                                             // stage 1: peer-to-peer test calls
 import { deviceKey, p2pSupported } from './p2p/engine'
-import { keepAlive, onPhone, backGuard } from './keepalive'
+import { keepAlive, onPhone, backGuard, app as meetApp } from './keepalive'
 import { saved as savedFx, remember as rememberFx, setNoise, setBlur, canCleanNoise, canBlur } from './effects'
 
 const SAVED_NAME = 'olexweb-meet-name'
@@ -809,6 +809,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     <header className="mt-top">
       <div className="mt-title"><span className="mt-brand3" aria-label="Olexweb Meet"><img src="/meet/logo-96.png" alt="" width="28" height="28" /><span>Olexweb <b>Meet</b></span></span><b>{title}</b><Elapsed from={startedAt} /><DataMeter roomRef={roomRef} />{recording ? <span className={'mt-recbadge' + (recPaused ? ' mt-paused' : '')} role="status"><i aria-hidden="true" />{recPaused ? 'Recording paused' : 'Recording'}</span> : null}{notesOn ? <span className="mt-recbadge mt-notesbadge" role="status"><i aria-hidden="true" />AI notes</span> : null}{joinInfo.current && joinInfo.current.e2eeKey ? <span className="mt-recbadge mt-notesbadge" title="Only people in this meeting can see and hear it" role="status">🔒 Encrypted</span> : null}</div>
       <div className="mt-top-end">
+        {meetApp() ? <button className="mt-btn mt-sm mt-apphome" onClick={() => { try { meetApp().openHome() } catch {} }} title="Open Meet while the call carries on" aria-label="Meet home (the call carries on)"><svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg></button> : null}
         <span className="mt-count" title="People in the meeting">{I.people}{all.length}</span>
         <button className="mt-btn mt-sm" onClick={copyLink}>{I.link}<span>Copy link</span></button>
       </div>
