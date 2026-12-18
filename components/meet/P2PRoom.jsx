@@ -11,7 +11,9 @@ import { P2PCall, FREE_CAMERAS } from './p2p/engine'
 import DataMeter from './DataMeter'
 import { waText, waOpen } from './waInvite'
 import { MiniWindow, canMini, callControls, callState } from './pip'
-import { MeetRecorder, canRecord, canMp3 } from './recorder'
+import { MeetRecorder, canRecord, canMp3, resumable } from './recorder'
+import { holdRecording, takeHeld } from './recHold'
+import { HOST_HOLD_MS } from './p2p/engine'
 import P2PCaptions from './P2PCaptions'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'
 import ProSheet from './ProSheet'
@@ -103,13 +105,15 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'peer-ready') { liveRef.current.onJoin(d); filesRef.current.onJoin(d) }
       else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
       else if (t === 'audio-blocked') setBlocked(true)
+      else if (t === 'host-back') toast(`${d} (the host) is back.`)
+      else if (t === 'host-gone') toast('The host hasn’t come back yet. The meeting carries on.')
       else if (t === 'mic-lost') toast('Your phone stopped the microphone. Tap Unmute to talk again.')
       else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
       else if (t === 'breakout') brRef.current(d)
       else if (t === 'closed' && movingRef.current) { const mv = movingRef.current; stopAllRef.current().catch(() => false).then((notes) => onDone('room', { ...call.state, mic: mv.mic, cam: mv.cam, notes: !!notes || hadNotes.current, next: mv.next, room: mv.k })) }
       else if (t === 'closed' && d === 'ended' && inRoom) moveToRef.current(0, true)   // a small room closed: back to the main room (or the ended page)
       else if (t === 'closed') { const why = d === 'moved' ? 'moved' : d === 'ended' ? 'ended' : d === 'removed' ? 'removed' : d === 'full' ? 'full' : d === 'elsewhere' ? 'elsewhere' : 'left'
-        stopAllRef.current().catch(() => false).then((notes) => onDone(why, { ...call.state, notes: !!notes || hadNotes.current })) }   // a recording is saved first
+        stopAllRef.current(why === 'left' || why === 'elsewhere').catch(() => false).then((notes) => onDone(why, { ...call.state, notes: !!notes || hadNotes.current })) }   // a recording is saved first
     } })
     callRef.current = call
     if (info.back) setTimeout(() => toast('You’re back in the main room.'), 300)
@@ -200,7 +204,30 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const react = (e) => { if (Date.now() - lastReact.current < 700) return; lastReact.current = Date.now(); call.react(e); float(e, 'You'); setPop(null) }
   const sendChat = (text) => { const ok = call.chat(text); if (ok) setMessages((m) => [...m.slice(-199), { id: Math.random(), who: me.id, name: 'You', text: String(text).trim().slice(0, 1000) }]); return ok }
   const copyLink = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied.') } catch { toast(link) } }
-  const leave = async () => { setLeaving(false); if (miniRef.current) miniRef.current.close(); await stopAll(); call.leave('left') }
+  const leave = async () => { setLeaving(false); if (miniRef.current) miniRef.current.close(); await stopAll(true); call.leave('left') }   // a recording pauses (held 10 minutes), see recHold.js
+
+  // the host is back within 10 minutes: their recording carries on in the same file (held on this page, or saved pieces
+  // when the page had closed). Others see the recording mark again.
+  useEffect(() => {
+    if (!info.host || !canRecord()) return
+    let off = false
+    const t = setTimeout(async () => {
+      const call = callRef.current; if (off || !call || recRef.current) return
+      const h = takeHeld(code)
+      if (h) {
+        const r = h.r; r.tracks = () => call.audioTracks(); r.stage = stageRef.current; r.resume()
+        recRef.current = r; setRec({ ...h.rec, pausedAt: 0, pausedTotal: (h.rec.pausedTotal || 0) + (Date.now() - h.rec.pausedAt) }); call.setMarks({ rec: 'on' })
+        toast('Welcome back. Your recording carries on in the same file.'); return
+      }
+      const c = await resumable(code, HOST_HOLD_MS); if (off || !c || recRef.current) return
+      try {
+        const r = new MeetRecorder({ tracks: () => call.audioTracks(), title: c.meta.title || title, audioOnly: c.audioOnly, stage: stageRef.current, code, kbps: recHigh ? 96 : 64, cont: c })
+        await r.start(); recRef.current = r; setRec({ at: c.meta.startedAt, audioOnly: c.audioOnly, pausedTotal: r.meta.pausedMs || 0 }); call.setMarks({ rec: 'on' })
+        toast('Welcome back. Your recording carries on in the same file.')
+      } catch {}
+    }, 400)
+    return () => { off = true; clearTimeout(t) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // recording and AI notes, on the host's device: the file saves here; everyone sees the marks
   const startRec = async (audioOnly) => {
@@ -217,9 +244,10 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     if (rec.pausedAt) { r.resume(); setRec({ ...rec, pausedAt: 0, pausedTotal: (rec.pausedTotal || 0) + (Date.now() - rec.pausedAt) }); call.setMarks({ rec: 'on' }); toast('Recording again.') }
     else { r.pause(); setRec({ ...rec, pausedAt: Date.now() }); call.setMarks({ rec: 'paused' }); toast('Recording paused. Nothing is recorded until you resume.') }
   }
-  const stopRec = async (quiet) => {
+  const stopRec = async (quiet, hold) => {
     const r = recRef.current; if (!r) return false
     recRef.current = null; setRec(null); call.setMarks({ rec: '' })
+    if (hold && info.host) { holdRecording(code, r, rec || { at: Date.now() }); return false }   // the host left: paused, not stopped
     try { const f = await r.stop(); if (!quiet) toast(f ? 'Recording saved to this device: ' + f.name : 'Nothing was recorded.'); if (f && f.notes && (canNotes || call.co.has(call.me))) { (hadNotes.current = true, setNotesReady(true)); return true } }
     catch { toast('The recording couldn’t be saved. Reopen this page to try again.') }
     return false
@@ -240,7 +268,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     if (on && !proNow) { setProAsk('Live captions'); return }
     call.setMarks({ cc: on }); toast(on ? 'Live captions are on for everyone. Speech is captioned on each speaker’s own device, so the call stays private.' : 'Live captions are off.')
   }
-  async function stopAll() { const a = await stopRec(true); const b = notesRef.current ? await toggleNotes() : false; return a || b }
+  async function stopAll(hold = false) { const a = await stopRec(true, hold); const b = notesRef.current ? await toggleNotes() : false; return a || b }
   stopAllRef.current = stopAll
   const toggleFx = (kind) => run(async () => {
     const on = !fx[kind]
@@ -335,6 +363,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     </header>
 
     {!call.wsUp && Date.now() - startedAt > 3000 ? <p className="mt-banner" role="status">Reconnecting… Your call keeps going: voices travel straight between devices.</p>
+      : call.hostAway ? <p className="mt-banner" role="status">{call.hostAway.name} (the host) lost their connection. Their place is held while they reconnect, and the meeting carries on.</p>
       : weak ? <p className="mt-banner mt-warn" role="status">{I.weak}Someone’s connection is weak.{!saver ? <> <button className="mt-link" onClick={toggleSaver}>Turn on Data saver</button> to keep voices clear.</> : ' Voices come first.'}</p> : null}
     {host && info.free && !extraOk && all.length >= info.free ? <p className="mt-banner mt-warn" role="status">Your meeting is full ({info.free} people), so new people can’t get in. <button className="mt-link" onClick={allowExtra}>Let more people in</button> (₦{info.extraPrice} per extra person for every 30 minutes, on one invoice after the meeting)</p> : null}
     {br || inRoom ? <div className="mt-banner mt-brbar" role="status">

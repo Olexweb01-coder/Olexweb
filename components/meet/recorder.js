@@ -54,6 +54,11 @@ export async function saveRecording(id) {
   if (!rec || !parts.length) { await discardRecording(id).catch(() => {}); return null }
   parts.sort((a, b) => a.seq - b.seq)
   const blobs = parts.map((x) => x.blob)
+  if (/webm/.test(rec.mime) && rec.sessions && rec.sessions.length > 1) {   // a recording carried on after the host came back: one file
+    const groups = rec.sessions.map((from, i) => parts.filter((x) => x.seq >= from && (i + 1 >= rec.sessions.length || x.seq < rec.sessions[i + 1])).map((x) => x.blob)).filter((g) => g.length)
+    const joined = await joinWebm(groups.map((g) => new Blob(g)), rec.mime).catch(() => null)
+    if (joined) blobs.splice(0, blobs.length, joined)
+  }
   if (/webm/.test(rec.mime)) {                                       // the length goes into the file's Info section
     const ms = Math.max(1000, (parts[parts.length - 1].at || Date.now()) - rec.startedAt - (rec.pausedMs || 0))   // paused time isn't in the file
     blobs.splice(0, blobs.length, ...(await lengthWritten(blobs, ms, rec.mime)))
@@ -64,6 +69,85 @@ export async function saveRecording(id) {
   setTimeout(() => URL.revokeObjectURL(url), 120_000)
   await discardRecording(id)
   return { name: a.download, bytes: blob.size }
+}
+
+// A recording on this device for this meeting that the host can carry on (they left, dropped or the page closed less
+// than `ms` ago): WebM and MP3 can be joined into one file; MP4 (Safari) can't, so it's saved as it is and a new one starts.
+export async function resumable(code, ms) {
+  if (!code) return null
+  try {
+    const d = await open(), t = d.transaction(['recs', 'chunks', 'notes'])
+    const recs = await new Promise((ok) => { const r = t.objectStore('recs').getAll(); r.onsuccess = () => ok(r.result || []) })
+    let best = null
+    for (const m of recs) {
+      if (m.code !== code || m.notesOnly || !/webm|mpeg/.test(m.mime || '')) continue
+      const last = await new Promise((ok) => { const r = t.objectStore('chunks').openCursor(IDBKeyRange.bound([m.id, 0], [m.id, Infinity]), 'prev'); r.onsuccess = () => ok(r.result ? r.result.value : null); r.onerror = () => ok(null) })
+      if (!last || Date.now() - last.at > ms) continue
+      if (!best || last.at > best.lastAt) best = { id: m.id, mime: m.mime, audioOnly: !!m.audioOnly, meta: m, lastSeq: last.seq, lastAt: last.at }
+    }
+    if (best) best.nextPart = await new Promise((ok) => { const r = t.objectStore('notes').getAllKeys(IDBKeyRange.bound([code, best.id, 0], [code, best.id, Infinity])); r.onsuccess = () => ok((r.result || []).reduce((n, k) => Math.max(n, k[2] + 1), 0)); r.onerror = () => ok(0) })
+    d.close(); return best
+  } catch { return null }
+}
+
+// Joins WebM recordings made one after another (MediaRecorder starts a new file each time) into one: the first file's
+// start, then every cluster of all of them, each moved later so time runs on without a jump back. Reads in 1 MB windows,
+// so a long recording doesn't need to fit in memory at once.
+class Win {
+  constructor(blob) { this.blob = blob; this.at = 0; this.b = new Uint8Array(0) }
+  async need(p, n) { if (p >= this.at && p + n <= this.at + this.b.length) return; const end = Math.min(this.blob.size, p + Math.max(n, 1 << 20)); this.b = new Uint8Array(await this.blob.slice(p, end).arrayBuffer()); this.at = p }
+  get size() { return this.blob.size }
+}
+const CLUSTER = 0x1f43b675, TOP = new Set([CLUSTER, 0x1c53bb6b, 0x1254c367, 0x114d9b74])   // a Cluster, Cues, Tags, SeekHead: the end of a cluster
+async function head(w, p) { await w.need(p, 16); const o = p - w.at, e = eid(w.b, o), s = e && vint(w.b, o + e.len); return e && s ? { id: e.id, hl: e.len + s.len, size: s.v, unknown: s.unknown } : null }
+async function clustersOf(w) {                                     // [{ start, kids, end, tc, last }] + where the first cluster starts
+  let p = 0, h = await head(w, 0)
+  if (!h || h.id !== 0x1a45dfa3) throw new Error('not webm')
+  p += h.hl + h.size; h = await head(w, p)
+  if (!h || h.id !== 0x18538067) throw new Error('no segment')
+  p += h.hl
+  let first = -1
+  while (p < w.size) { h = await head(w, p); if (!h) throw new Error('bad'); if (h.id === CLUSTER) { first = p; break } if (h.unknown) throw new Error('bad'); p += h.hl + h.size }
+  const out = []
+  while (first >= 0 && p < w.size) {
+    h = await head(w, p); if (!h || h.id !== CLUSTER) break
+    const c = { start: p, kids: p + h.hl, tc: 0, last: 0 }
+    const stop = h.unknown ? w.size : p + h.hl + h.size
+    let q = c.kids, tcEnd = -1
+    while (q < stop) {
+      const k = await head(w, q); if (!k || (h.unknown && TOP.has(k.id))) break
+      if (k.id === 0xe7) { await w.need(q + k.hl, 8); let v = 0; for (let i = 0; i < k.size; i++) v = v * 256 + w.b[q + k.hl - w.at + i]; c.tc = v; c.tcAt = q; tcEnd = q + k.hl + k.size }
+      else if (k.id === 0xa3 || k.id === 0xa0) {                       // SimpleBlock / BlockGroup: the block's own time is after its track number
+        let bp = q + k.hl
+        if (k.id === 0xa0) { const b = await head(w, bp); if (b && b.id === 0xa1) bp += b.hl; else bp = -1 }
+        if (bp >= 0) { await w.need(bp, 12); const o = bp - w.at, tn = vint(w.b, o); if (tn) { const rel = new DataView(w.b.buffer, w.b.byteOffset + o + tn.len, 2).getInt16(0); c.last = Math.max(c.last, rel) } }
+      }
+      q += k.hl + k.size
+    }
+    c.end = Math.min(q, w.size); c.tcEnd = tcEnd
+    out.push(c); p = c.end
+  }
+  return { first, clusters: out }
+}
+export async function joinWebm(files, type) {
+  const parts = []; let offset = 0, endAt = 0
+  for (let i = 0; i < files.length; i++) {
+    const w = new Win(files[i]), { first, clusters } = await clustersOf(w)
+    if (first < 0 || !clusters.length) continue
+    if (!parts.length) parts.push(files[i].slice(0, first))            // the first file's start (header, info, tracks)
+    else offset = Math.max(0, endAt + 40 - clusters[0].tc)             // this part starts 40 ms after the last one ended
+    for (const c of clusters) {                                        // each cluster again, with its time moved on and its size written out
+      const tc = c.tc + offset
+      const tcEl = new Uint8Array(10); tcEl[0] = 0xe7; tcEl[1] = 0x88; new DataView(tcEl.buffer).setBigUint64(2, BigInt(Math.round(tc)))
+      const kids = c.tcEnd > 0 ? [files[i].slice(c.kids, c.tcAt), files[i].slice(c.tcEnd, c.end)] : [files[i].slice(c.kids, c.end)]
+      const size = 10 + kids.reduce((n, x) => n + x.size, 0)
+      const ch = new Uint8Array(12); ch.set([0x1f, 0x43, 0xb6, 0x75, 0x01]); for (let k = 11, v = size; k >= 5; k--) { ch[k] = v % 256; v = Math.floor(v / 256) }
+      parts.push(ch, tcEl, ...kids)
+      endAt = Math.max(endAt, tc + c.last)
+    }
+  }
+  if (!parts.length) throw new Error('nothing')
+  return new Blob(parts, { type })
 }
 
 // ---------- writing the length into a WebM (EBML): Segment → Info gets a Duration (float, in milliseconds) ----------
@@ -158,7 +242,7 @@ const NOTES_MS = () => (typeof window !== 'undefined' && window.__olexNotesPiece
 
 const W = 1280, H = 720, PAD = 16, GAP = 12, FOOT = 34
 export class MeetRecorder {
-  constructor({ room, tracks, title, audioOnly, stage, code, notesOnly = false, kbps = 64 }) { Object.assign(this, { room, tracks, title, audioOnly: audioOnly || notesOnly, stage, code, notesOnly, kbps: kbps === 96 ? 96 : 64 }); this.sources = new Map(); this.writes = []; this.seq = 0; this.part = 0 }
+  constructor({ room, tracks, title, audioOnly, stage, code, notesOnly = false, kbps = 64, cont = null }) { Object.assign(this, { room, tracks, title, audioOnly: audioOnly || notesOnly, stage, code, notesOnly, kbps: kbps === 96 ? 96 : 64, cont }); this.sources = new Map(); this.writes = []; this.seq = 0; this.part = 0 }
 
   async start() {
     this.useMp3 = this.audioOnly && !this.notesOnly && canMp3()
@@ -187,7 +271,14 @@ export class MeetRecorder {
       this.stopTick = ticker(500, () => { if (++k % 2 === 0) { this.syncAudio(); if (this.nr && !this.paused && Date.now() - this.nrAt - (this.nrPaused || 0) >= NOTES_MS()) this.notesPiece() } })
       return this.meta
     }
-    this.meta = { id: this.id, title: this.title, mime, audioOnly: !!this.audioOnly, startedAt: Date.now() }
+    this.meta = { id: this.id, title: this.title, mime, audioOnly: !!this.audioOnly, startedAt: Date.now(), code: this.code || null }
+    const c = this.cont                                                       // the host came back: carry on in the same file (see resumable)
+    if (c && c.mime === mime && !!c.audioOnly === !!this.audioOnly) {
+      this.id = c.id; this.seq = c.lastSeq + 1; this.part = c.nextPart || 0
+      const gap = Math.max(0, Date.now() - c.lastAt)
+      this.meta = { ...c.meta, pausedMs: (c.meta.pausedMs || 0) + gap, sessions: [...(c.meta.sessions || [0]), this.seq] }   // sessions: the first piece of each part (WebM parts are joined on save)
+      delete this.meta.lastSeq
+    }
     await put('recs', this.meta)
     if (this.useMp3) await this.startMp3()
     else {

@@ -19,5 +19,5 @@ export async function POST(request) {
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
   const u = await currentUser().catch(() => null), mu = await currentMeetUser()
   if (b.room != null) return respond(() => moveRoom(b.code, b.name, b.as, b.seat, b.room, b.key))     // Install D: breakout rooms
-  return respond(() => joinMeeting(b.code, b.name, u, mu, b.details && typeof b.details === 'object' ? b.details : null, typeof b.pass === 'string' ? b.pass : null, { key: typeof b.key === 'string' ? b.key.slice(0, 200) : null }))
+  return respond(() => joinMeeting(b.code, b.name, u, mu, b.details && typeof b.details === 'object' ? b.details : null, typeof b.pass === 'string' ? b.pass : null, { key: typeof b.key === 'string' ? b.key.slice(0, 200) : null, again: b.again && typeof b.again === 'object' ? { as: String(b.again.as || '').slice(0, 20), seat: String(b.again.seat || '').slice(0, 40) } : null }))
 }

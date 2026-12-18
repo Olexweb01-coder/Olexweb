@@ -11,7 +11,9 @@ import ProSheet from './ProSheet'                                              /
 import { waText, waOpen } from './waInvite'                                  // WhatsApp invites
 import Captions from './Captions'
 import { MarkLayer } from './Mark'                                         // the meeting's watermark (Pro)                                           // live captions (Pro)
-import { MeetRecorder, canMp3, canRecord, pendingRecordings, saveRecording, discardRecording, fileName } from './recorder'
+import { MeetRecorder, canMp3, canRecord, pendingRecordings, saveRecording, discardRecording, fileName, resumable } from './recorder'
+import { heldFor, finishHeld } from './recHold'
+import { HOST_HOLD_MS } from './p2p/engine'
 import { keepWords, NotesPanel } from './Guests'
 import { MiniWindow, canMini, callControls, callState } from './pip'
 import DataMeter from './DataMeter'                                         // how much data this call has used
@@ -156,7 +158,12 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       if (j && j.host) { setHost(true); setName((n) => n || j.hostName || '') }
     }).catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (canRecord()) pendingRecordings().then(setPending) }, [])
+  const [goesOn, setGoesOn] = useState(null)                             // a recording of this meeting that carries on when the host joins again
+  useEffect(() => { if (canRecord()) Promise.all([pendingRecordings(), resumable(code, HOST_HOLD_MS)]).then(([all, c]) => { setGoesOn(c ? c.id : null); setPending(c ? all.filter((x) => x.id !== c.id) : all) }) }, [phase === 'lobby']) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (phase === 'ended') finishHeld(code).then((f) => { if (f) toast('Recording saved to this device: ' + f.name) }) }, [phase]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [, setHeldTick] = useState(0)
+  useEffect(() => { if (phase !== 'left') return; const t = setInterval(() => setHeldTick((n) => n + 1), 15_000); return () => clearInterval(t) }, [phase])
+  const saveHeld = async () => { const f = await finishHeld(code); toast(f ? 'Recording saved to this device: ' + f.name : 'Nothing was recorded.'); if (f && f.notes && boss) setNotesReady(true); setHeldTick((n) => n + 1) }
   useEffect(() => { if (!pop) return; const k = (e) => { if (e.key === 'Escape') setPop(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pop])
   useEffect(() => { import('livekit-client').then((m) => { lkRef.current = m }).catch(() => {}) }, [])   // ready by the time Join is pressed
   const float = useCallback((e, who) => { const id = Math.random(); setFloats((f) => [...f.slice(-11), { id, e, who, x: 8 + Math.random() * 30 }]); setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 3200) }, [])
@@ -196,7 +203,10 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     try {
       let pass = null; try { if (entryIn.trim()) localStorage.setItem(passKey, entryIn.trim().toUpperCase()); pass = localStorage.getItem(passKey) } catch { pass = entryIn.trim() || null }
       const dev = p2pSupported() ? await deviceKey().catch(() => null) : null   // only used if this meeting runs peer to peer
-      const j = await post('/api/meet', { code, name: n, ...(asks ? { details: det } : {}), ...(pass ? { pass } : {}), ...(dev ? { key: dev.pub } : {}) })
+      const againKey = 'olex-meet-again:' + code                            // this device's place in this meeting, to come back as the same person
+      let again = null; try { const a = JSON.parse(localStorage.getItem(againKey) || 'null'); if (a && Date.now() - a.t < 12 * 3600_000) again = { as: a.as, seat: a.seat } } catch {}
+      const j = await post('/api/meet', { code, name: n, ...(asks ? { details: det } : {}), ...(pass ? { pass } : {}), ...(dev ? { key: dev.pub } : {}), ...(again ? { again } : {}) })
+      if (j.identity && j.seat) try { localStorage.setItem(againKey, JSON.stringify({ as: j.identity, seat: j.seat, t: Date.now() })) } catch {}
       if (j.state === 'register') { setNeedReg(true); setPhase('lobby'); setError(entryIn.trim() ? 'That entry code isn’t right for this meeting. Check it, or register below.' : 'Register to join. You’ll get your own entry code.'); return }
       if (j.state === 'ticket') { setNeedTicket(true); setPhase('lobby'); setError('This is a paid meeting. Get your ticket to join.'); return }
       if (j.state === 'members') { setMembersOf(j); setPhase('lobby'); setError(j.signedIn ? `This meeting is for members of ${j.host || 'the host'}’s community.` : `This meeting is for members of ${j.host || 'the host'}’s community. Sign in to join.`); return }
@@ -703,7 +713,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {boss && notesReady ? <div className="mt-row"><button className="mt-btn mt-go" onClick={() => setShowNotes(true)}>Make AI notes</button></div> : null}</>
         : phase === 'removed' ? <><h1 className="mt-h">You were removed from the meeting</h1><p className="mt-p">The host removed you. If that was a mistake, ask them for the link again.</p></>
         : phase === 'unavailable' ? <><h1 className="mt-h">Meetings aren’t available right now</h1><p className="mt-p">Try again in a little while.</p></>
-        : phase === 'left' ? <><WrapHead title={title} from={startedAt} peak={peak.current} eyebrow="See you soon" /><h1 className="mt-h mt-wrap-h">You left the meeting</h1>{boss && notesReady ? <p className="mt-p mt-wrap-p">Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items.</p> : null}<div className="mt-row">{boss && notesReady ? <button className="mt-btn mt-go" onClick={() => setShowNotes(true)}>Make AI notes</button> : null}<button className={'mt-btn' + (boss && notesReady ? '' : ' mt-go')} onClick={() => { setPhase('lobby'); setMessages([]) }}>Join again</button></div></>
+        : phase === 'left' ? <><WrapHead title={title} from={startedAt} peak={peak.current} eyebrow="See you soon" /><h1 className="mt-h mt-wrap-h">You left the meeting</h1>{heldFor(code) ? <p className="mt-p mt-wrap-p">Your recording is paused, not stopped. Join again before {new Date(heldFor(code).until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} and it carries on in the same file. After that it stops and saves to this device. <button type="button" className="mt-link" onClick={saveHeld}>Stop and save it now</button></p> : null}{boss && notesReady ? <p className="mt-p mt-wrap-p">Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items.</p> : null}<div className="mt-row">{boss && notesReady ? <button className="mt-btn mt-go" onClick={() => setShowNotes(true)}>Make AI notes</button> : null}<button className={'mt-btn' + (boss && notesReady ? '' : ' mt-go')} onClick={() => { setPhase('lobby'); setMessages([]) }}>Join again</button></div></>
         : phase === 'waiting' ? <><h1 className="mt-h">{title}</h1>{startsAt ? <When at={startsAt} minutes={minutes} code={code} title={title} /> : null}{regRequired && !host ? (myEntry ? <p className="mt-p mt-thanks">You’re registered. Your entry code: <b className="mt-code">{myEntry.length === 8 ? myEntry.slice(0, 4) + '-' + myEntry.slice(4) : myEntry}</b></p> : <RegisterBox code={code} required onEntry={(e) => { try { localStorage.setItem(passKey, e.replace('-', '')) } catch {} setMyEntry(e) }} />) : startsAt && new Date(startsAt) > new Date() ? <RegisterBox code={code} /> : null}<p className="mt-p mt-wait"><span className="mt-pulse" aria-hidden="true" />Waiting for the host to start the meeting. You’ll go in by yourself when they do.</p>
           <div className="mt-row"><button className="mt-btn" onClick={() => setPhase('lobby')}>Back</button></div></>
         : <form onSubmit={join} className="mt-lobby">
@@ -722,6 +732,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
           {saver ? <p className="mt-hint">Data saver: you’ll hear everyone and see shared screens, but not cameras. Best on a weak or costly connection.</p> : null}
           </div>
           <div className="mt-gr">
+          {host && goesOn ? <p className="mt-hint" role="status">Your recording of this meeting is paused. Start again within 10 minutes of leaving and it carries on in the same file.</p> : null}
           {pending.length ? <div className="mt-pending" role="status">
             <b>{pending.length === 1 ? 'A recording wasn’t saved' : `${pending.length} recordings weren’t saved`}</b>
             {pending.map((x) => <div key={x.id} className="mt-pending-row"><span>{fileName(x)}</span>

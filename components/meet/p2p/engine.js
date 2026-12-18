@@ -25,6 +25,7 @@ const NOTE_KINDS = new Set(['offer', 'answer', 'cands', 'restart', 'rebuild', 'k
 const RELAYED = new Set(['state', 'chat', 'react', 'cc', 'd', 'bye', 'scmd'])
 const AUTH = new Set(['state', 'd', 'br', 'cam', 'drop', 'mute', 'speak', 'stop-share'])
 const now = () => Date.now()
+export const HOST_HOLD_MS = 10 * 60_000               // the host's place (and their recording) is held this long when they drop
 const unb64 = (x) => Uint8Array.from(atob(String(x).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(x).length + 3) % 4)), (c) => c.charCodeAt(0))
 export const FREE_CAMERAS = 5                           // audio-first calls: at most 5 cameras (the host and co-hosts count), as on LiveKit
 
@@ -174,7 +175,7 @@ export class P2PCall {
     } else if (m.t === 'roster') {
       for (const c of m.add) if (c.i !== this.me) this.arrive(c, false)
       const gone = new Set(m.gone || [])                               // left on purpose or removed by the host: let go at once
-      for (const id of m.del) if (id !== this.me && this.people.has(id)) { if (gone.has(id)) this.depart(id); else this.missing(this.people.get(id)) }
+      for (const id of m.del) if (id !== this.me && this.people.has(id)) { if (gone.has(id)) this.depart(id, 'gone'); else this.missing(this.people.get(id)) }
       this.reroute(); this.keysChanged(); this.changed()
     } else if (m.t === 'meta' && typeof m.i === 'string' && m.i !== this.me) {
       const d = m.d && typeof m.d === 'object' ? m.d : null
@@ -195,6 +196,7 @@ export class P2PCall {
     if (!p) { p = { id: card.i, card, link: null, st: {}, stream: new MediaStream(), audio: null, wantsMyCam: false, wantsMyScreen: true, iWatch: false, since: now(), need: true, fwdWant: [] }; this.people.set(card.i, p) }
     else { if (p.card.k && card.k && p.card.k !== card.k) { p.keyChanged = true; p.keyOk = null; this.emit('key-changed', card.n || 'Someone') } p.card = { ...card, j: Math.min(card.j, p.card.j || card.j) }; p.away = 0 }   // back: keep their first join time (the key keeper doesn't change)
     p.iStart = iStart
+    if (card.h && this.hostAway) { this.hostAway = null; this.emit('host-back', card.n || 'The host') }
     this.checkKeysSoon()
     const held = this.early && this.early.get(card.i)
     if (held) { this.early.delete(card.i); for (const x of held) if (now() - x.at < 10_000) this.onNote(card.i, x.d) }
@@ -206,8 +208,12 @@ export class P2PCall {
     const L = p.link, up = L && L.pc.connectionState === 'connected' && L.dc && L.dc.readyState === 'open'   // their control line closing = their page closed
     if (up || (!p.need && !L)) { if (!p.away) p.away = now() } else this.depart(p.id)   // someone reached through a hub: their goodbye comes through it
   }
-  depart(id) {
+  // why: 'gone' = left on purpose (or removed). The host dropping any other way (network, phone, app closed) leaves a
+  // held place: everyone sees "the host is reconnecting" for up to 10 minutes; their return (the same identity, see
+  // lib/site/meet.js joinMeeting `again`) clears it. this.hostAway = { name, at } or null.
+  depart(id, why = 'drop') {
     const p = this.people.get(id); if (!p) return
+    if (p.card && p.card.h && !p.remote) this.hostAway = why === 'gone' ? null : { name: p.card.n || 'The host', at: now() }
     this.dropLink(p); this.people.delete(id); this.speaking.delete(id); this.fwd.delete(id)
     if (this.pinned === id) this.pinned = null
     this.emit('left', p); this.keysChanged(); this.changed()
@@ -445,6 +451,7 @@ export class P2PCall {
   // every second: links that falter get a route restart quickly; ones that can't recover are rebuilt by whoever started them
   watchLinks() {
     const t = now()
+    if (this.hostAway && t - this.hostAway.at > HOST_HOLD_MS) { this.hostAway = null; this.emit('host-gone') }
     const vc = this.chain.mic   // hidden on a phone and the voice chain paused: send the plain microphone (see background)
     if (this.hidden && !this.bg && vc && t - (this.hiddenAt || 0) > 2500 && !(vc.alive && vc.alive())) { this.bg = true; this.fillAll() }
     for (const p of [...this.people.values()]) {
@@ -455,6 +462,10 @@ export class P2PCall {
       if (!p.need) { if (L.unneeded && t - L.unneeded > 4000) this.dropLink(p); continue }   // reached through a hub now
       const st = L.pc.connectionState, ice = L.pc.iceConnectionState
       const ok = st === 'connected' || ice === 'connected' || ice === 'completed'
+      if (p.card.h && !p.remote) {                                     // the host's line went quiet (their phone lost signal): say so, keep trying
+        if (ok && this.hostAway && this.hostAway.soft) { this.hostAway = null; this.emit('host-back', p.card.n || 'The host') }
+        else if (!ok && L.everUp && L.badSince && t - L.badSince > 8000 && t - L.badSince < HOST_HOLD_MS && !this.hostAway) this.hostAway = { name: p.card.n || 'The host', at: L.badSince, soft: true }
+      }
       if (ok) { L.badSince = 0; continue }
       if (t - L.made < 12_000 && !L.everUp) continue                  // still setting up
       if (!L.badSince) L.badSince = t
@@ -783,7 +794,7 @@ export class P2PCall {
     const fromHost = !opt.via && !!p.card.h, fromBoss = !opt.via && this.isBoss(p), overMe = fromHost || !this.boss   // a co-host can't steer the host or another co-host
     if (direct && !m.one) this.passOn(p, p.id, m, false)                  // a hub passes it on to those not linked with them
     if (direct && this.onIn && RELAYED.has(m.t) && !p.remote) this.onIn(p.id, m, m.one ? this.me : null, p.id)   // a bridge room: another cell's bridge said it
-    if (m.t === 'bye') { this.depart(p.id); return }
+    if (m.t === 'bye') { this.depart(p.id, 'gone'); return }
     if (m.t === 'state') {
       const wasCam = p.st.cam, wasAsk = p.st.ask
       p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ask: !!m.ask, ...(fromBoss ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : opt.via ? { rec: p.st.rec, notes: p.st.notes, cc: p.st.cc } : {}) }
@@ -876,7 +887,7 @@ export class P2PCall {
   bossCam(id, on, deny = false) { if (!this.boss) return false; if (on && !this.videoOn && this.camsUsed(id) >= FREE_CAMERAS) return false; this.camMark(id, on, deny); this.ctlAll({ t: 'cam', id, on, deny }); if (this.info.host) this.sendStateAll(); return true }
   setCohost(id, on) { if (!this.info.host) return; if (on) this.co.add(id); else this.co.delete(id); this.camSet.delete(id); this.sendStateAll(); this.pickWatch(true); this.changed() }
   setVideoOn() { if (!this.info.host) return; this.videoOn = true; this.sendStateAll(); this.pickWatch(true); this.changed() }
-  bossRemove(id) { if (!this.boss) return; if (this.info.host) this.hostRemove(id); this.ctlAll({ t: 'drop', id }); this.banned.add(id); this.depart(id); this.changed() }
+  bossRemove(id) { if (!this.boss) return; if (this.info.host) this.hostRemove(id); this.ctlAll({ t: 'drop', id }); this.banned.add(id); this.depart(id, 'gone'); this.changed() }
   data(k, o, to) { if (to && to.length) { const msg = { t: 'd', k, o, one: 1 }; for (const id of to) { const p = this.people.get(id); if (p) this.ctl(p, msg) } } else this.ctlAll({ t: 'd', k, o }) }
   sendBreakout(b) { if (this.boss) this.ctlAll({ t: 'br', b }) }       // breakout rooms opened (the plan) or closed (null)
   // ---------- the safety check ----------
