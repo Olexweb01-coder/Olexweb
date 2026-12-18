@@ -245,8 +245,12 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     mic: toggleMic, cam: toggleCam, hand: toggleHand, react, chat: (t) => { sendChat(t) }, read: () => setUnread(0),
     leave: () => (host ? setLeaving(true) : leave()), panel: (x) => setPanel(x || null), tools: () => { seeTools(); setPop('more') },
     security: () => setSecurity(true), saver: toggleSaver,
+    rec: () => (rec ? stopRec() : setAskRec(true)), pause: () => pauseRec(), notes: () => toggleNotes(), ask: () => askCam(),
+    poll: () => { if (!proNow) setProAsk('Polls and quizzes'); else setPollMake(true) },
+    file: () => { setPanel('chat'); setTimeout(() => pickFile.current && pickFile.current(), 50) },
+    captions: () => toggleCaptions(), video: () => switchToVideo(), questions: () => setPanel('qa'),
     snap: () => ({ v: 1, title, link, code, mic: !!st.mic, cam: !!st.cam, hand: !!st.hand, canSpeak, camOk, host, boss, saver, secured: !!call.secured, keyBad, weak,
-      recording, recPaused, unread, panel: panel || '', count: all.length, startedAt, reactions: REACTIONS,
+      recording, recPaused, unread, canRec: boss && canRecord(), myRec: !!rec, myRecPaused: !!(rec && rec.pausedAt), noting, canAsk, asked: !!st.ask, pro: proNow, cc: !!st.cc, qa: info.speakers === 'invited', videoSwitch: host && audioFirst, panel: panel || '', count: all.length, startedAt, reactions: REACTIONS,
       people: all.slice(0, 300).map((p) => ({ id: p.id, name: p.name || 'Guest', me: !!p.me, host: !!p.host, co: !!p.co, mic: !!p.st.mic, hand: !!p.st.hand, talk: !!call.isSpeaking(p.id), link: p.link || '' })),
       chat: messages.slice(-60).map((m) => ({ id: String(m.id), name: m.name || '', me: m.who === me.id, text: String(m.text || '') })) }),
   }
