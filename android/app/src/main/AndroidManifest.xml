@@ -35,19 +35,20 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- meeting links open in the app when you choose it -->
+            <!-- meeting links (meet.olexweb.com/abc-defg-hjk) open in the app when you choose it -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="meet.olexweb.com" />
+                <data android:scheme="https" android:host="meet.olexweb.com" android:pathPattern="/...-....-..." />
+                <data android:scheme="https" android:host="meet.olexweb.com" android:pathPattern="/meet/...-....-..." />
             </intent-filter>
             <!-- back from signing in with Google, LinkedIn or GitHub in the browser -->
             <intent-filter>
@@ -57,6 +58,17 @@
                 <data android:scheme="olexwebmeet" android:host="signin" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".CallScreen"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".WebPage"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".CallService"
             android:exported="false"
