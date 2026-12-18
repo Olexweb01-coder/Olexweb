@@ -31,7 +31,7 @@ export function SiteFooter({ base = '' }) {
       <p style={{ color: 'var(--faint)', maxWidth: '24em', fontSize: 14 }}>Free voice-first meetings that work on real networks. Part of <a href="https://olexweb.com" style={{ textDecoration: 'underline' }}>Olexweb</a>.</p></div>
     <div><h4>Product</h4><a href={at(base, '/features')}>Features</a><a href={at(base, '/for')}>For you</a><a href={at(base, '/pricing')}>Pricing</a><a href={at(base, '/earn')}>Earn</a></div>
     <div><h4>Community</h4><a href={at(base, '/community')}>Find a meeting</a><a href={at(base, '/mentors')}>Find a mentor</a><a href={at(base, '/leaders')}>Leaderboard</a><a href={at(base, '/reviews')}>Reviews</a><a href={at(base, '/help')}>Help</a><a href={at(base, '/about')}>About</a></div>
-    <div><h4>Policies</h4><a href="/meet/legal/earnings">Earnings and payouts</a><a href="/meet/legal/refunds">Refunds</a><a href="/meet/legal/community">Community rules</a></div>
+    <div><h4>Policies</h4><a href="/meet/legal/earnings">Earnings and payouts</a><a href="/meet/legal/refunds">Refunds</a><a href="/meet/legal/community">Community rules</a><a href="/meet/legal/privacy">Privacy</a></div>
     <div><h4>Olexweb</h4><a href="https://olexweb.com">olexweb.com</a><a href="https://olexweb.com/terms">Terms</a><a href="https://olexweb.com/privacy">Privacy</a></div>
   </div><div className="wrap" style={{ marginTop: 22 }} dangerouslySetInnerHTML={{ __html: VERIFIED_HTML }} /><div className="wrap" style={{ color: 'var(--faint)', fontSize: 13, marginTop: 14 }}>© {new Date().getFullYear()} Olexweb</div></footer>)
 }

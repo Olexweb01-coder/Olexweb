@@ -7,7 +7,7 @@ const MEET_ORIGIN_HOST = (() => { try { return MEET_ORIGIN ? new URL(MEET_ORIGIN
 const CODE = '[a-hj-km-np-z]{3}-[a-hj-km-np-z]{4}-[a-hj-km-np-z]{3}'
 // Install D: personal rooms (meet.olexweb.com/<profile name>), never the main site's own top-level pages
 const ROOM = '(?!(?:about|aoc|cookies|courses|doc|guides|insights|me|media|olex-ai|olex-runner|portfolio|preview|privacy|review|services|start|stories|terms|tools|updates|ventures|work-with-me|alerts|studio|blog|admin|api|meet|book|mentors|features|for|earn|pricing|help|leaders|community|reviews|feed\\.xml|robots\\.txt|sitemap\\.xml)$)[a-z0-9][a-z0-9-]{1,28}[a-z0-9]'
-const MEET_KEEP = ['meet(?:/|$)', 'api/', '_next/', 'sw\\.js$', 'manifest\\.webmanifest$', 'favicon\\.ico$', 'robots\\.txt$', 'sitemap\\.xml$', 'apple-touch-icon\\.png$', 'app\\.apk$', 'book$', 'mentors$', 'features$', 'for$', 'earn$', 'pricing$', 'help$', 'about$', 'leaders$', 'community$', 'reviews$', 'v/', 'l/', CODE + '$', ROOM + '$'].join('|')
+const MEET_KEEP = ['meet(?:/|$)', 'api/', '_next/', 'sw\\.js$', 'manifest\\.webmanifest$', 'favicon\\.ico$', 'robots\\.txt$', 'sitemap\\.xml$', 'apple-touch-icon\\.png$', 'app\\.apk$', 'privacy$', 'book$', 'mentors$', 'features$', 'for$', 'earn$', 'pricing$', 'help$', 'about$', 'leaders$', 'community$', 'reviews$', 'v/', 'l/', CODE + '$', ROOM + '$'].join('|')
 const nextConfig = {
   reactStrictMode: true,
   images: { unoptimized: true },
@@ -35,6 +35,7 @@ const nextConfig = {
     { source: '/', has: [MEET_HOST], destination: '/meet' },
     { source: `/:code(${CODE})`, has: [MEET_HOST], destination: '/meet/:code' },
     { source: '/book', has: [MEET_HOST], destination: '/meet/book' },
+    { source: '/privacy', has: [MEET_HOST], destination: '/meet/legal/privacy' },     // Meet's own privacy policy (app store listings link here)
     { source: '/mentors', has: [MEET_HOST], destination: '/meet/mentors' },           // Install 58: Find a mentor
     { source: '/:page(features|for|earn|pricing|help|about|leaders|community|reviews)', has: [MEET_HOST], destination: '/meet/:page' },   // Install 58g: the website's pages
     { source: '/v/:serial', has: [MEET_HOST], destination: '/meet/v/:serial' },       // Install 58: certificate check
