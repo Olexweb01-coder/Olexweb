@@ -41,7 +41,7 @@ export default function AdminMeetServer() {
           (<code>LIVEKIT_SELF_URL</code> stays the same), then Redeploy.</li>
         <li><b>Check.</b> Here, under Usage this month, “Your server” should say <b>Working</b>. Start a test meeting.</li>
         <li><b>Close AWS so it can’t charge.</b> In AWS: EC2 → Instances → select the server → Instance state → <b>Terminate</b>. Then EC2 → Elastic IPs →
-          select it → Actions → <b>Release</b>. Then change the date at the top of components/admin/AdminMeetServer.jsx, or ask Claude to remove this reminder.</li>
+          select it → Actions → <b>Release</b>. Then change the date at the top of components/admin/AdminMeetServer.jsx, or remove this reminder.</li>
       </ol>
     </details>
     <style dangerouslySetInnerHTML={{ __html: `.ms p{margin:0 0 10px;line-height:1.6}.ms h2{margin:0 0 10px}.ms details summary{cursor:pointer;font-weight:700}.ms ol{margin:10px 0 0;padding-left:20px;display:grid;gap:10px;line-height:1.6}
