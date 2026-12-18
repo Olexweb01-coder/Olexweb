@@ -349,7 +349,10 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       let micWasOn = false
       const before = awayOff.current
       const stopAwake = keepAlive({
-        onHide: () => { micWasOn = room.localParticipant.isMicrophoneEnabled; const t = micPub(); if (onPhone() && t && t.getProcessor && t.getProcessor()) t.stopProcessor().catch(() => {}) },
+        onHide: () => {                                                         // phones: keep the voice chain (full loudness) unless the phone pauses it
+          micWasOn = room.localParticipant.isMicrophoneEnabled
+          if (onPhone()) setTimeout(() => { const t = micPub(), p = t && t.getProcessor && t.getProcessor(); if (document.visibilityState === 'hidden' && p && !(p.alive && p.alive())) t.stopProcessor().catch(() => {}) }, 2500)
+        },
         onShow: async () => {
           room.startAudio().catch(() => {})
           const t = micPub(), mt = t && t.mediaStreamTrack

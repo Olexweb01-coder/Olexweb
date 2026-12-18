@@ -445,6 +445,8 @@ export class P2PCall {
   // every second: links that falter get a route restart quickly; ones that can't recover are rebuilt by whoever started them
   watchLinks() {
     const t = now()
+    const vc = this.chain.mic   // hidden on a phone and the voice chain paused: send the plain microphone (see background)
+    if (this.hidden && !this.bg && vc && t - (this.hiddenAt || 0) > 2500 && !(vc.alive && vc.alive())) { this.bg = true; this.fillAll() }
     for (const p of [...this.people.values()]) {
       const L = p.link
       if (p.remote) { if (t - (p.seen || 0) > 120_000 && !p.st.mic) this.dropRemote(p.id); continue }
@@ -565,13 +567,15 @@ export class P2PCall {
   }
   // what goes out: the processed track when an effect runs, else the plain one
   out(kind) { return (!(kind === 'mic' && this.bg) && this.chain[kind] && this.chain[kind].track) || this.local[kind] }
-  // the screen went off / came back (keepalive.js). Phones: while hidden the voice goes out as the plain microphone,
-  // because some phones pause sound processing in the background (the voice went silent). Back: everything is checked.
+  // the screen went off / came back (keepalive.js). Phones: the voice chain keeps running while hidden (so the voice stays
+  // as loud as on screen); only if the phone pauses it (no "still running" sign for ~2.5 s, see watchLinks) does the voice
+  // go out as the plain microphone, so it never goes silent. Back: everything is checked and the chain is used again.
   background(on) {
     if (this.closed) return
-    const was = this.bg; this.bg = !!on
-    if (was !== this.bg && this.chain.mic) this.fillAll()
-    if (on) return
+    this.hidden = !!on
+    if (on) { this.hiddenAt = now(); return }
+    if (this.bg) { this.bg = false; if (this.chain.mic) this.fillAll() }
+    if (this.chain.mic && this.chain.mic.wake) this.chain.mic.wake()
     if (this.analyser && this.analyser.ctx.state !== 'running') this.analyser.ctx.resume().catch(() => {})
     const replay = (a) => { if (a && a.srcObject && a.paused) a.play().catch(() => this.emit('audio-blocked')) }
     for (const p of this.people.values()) { replay(p.audio); const L = p.link; if (L && L.slotAudio) L.slotAudio.forEach(replay) }

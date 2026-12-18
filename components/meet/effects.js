@@ -15,26 +15,37 @@ export const canCleanNoise = () => typeof window !== 'undefined' && typeof Audio
 export async function canBlur() { try { const m = await import('@livekit/track-processors'); return m.supportsBackgroundProcessors() } catch { return false } }
 
 // a LiveKit audio track processor: microphone → RNNoise (48 kHz, its native rate; only while Noise cancellation is on)
-// → voice leveller → the track everyone hears. The leveller (Install 73) evens out each voice and brings quiet or distant
-// voices up (a gentle compressor: the Web Audio compressor adds its own make-up gain, about +10 dB for soft speech), and
-// a limiter after it stops loud voices from distorting. It runs whether Noise cancellation is on or off.
+// → voice leveller → the track everyone hears. The leveller (public/meet/level-worklet.js, 18 Dec) brings every voice to
+// one steady, phone-call-loud level: quiet or distant voices up (up to +18 dB), loud ones down, silence left alone; a
+// limiter after it stops anything from distorting. It runs whether Noise cancellation is on or off. It runs on the sound
+// thread and says "still running" about every 0.4 s, so a phone that pauses sound processing in the background is
+// noticed (alive() false) and the plain microphone is sent instead. Older browsers get the earlier gentle compressor.
 class VoiceProcessor {
   constructor(clean) { this.name = 'olexweb-voice'; this.clean = !!clean }
   async init({ track }) {
     this.ctx = new AudioContext({ sampleRate: 48000 })
     this.src = this.ctx.createMediaStreamSource(new MediaStream([track]))
-    const c = this.ctx.createDynamicsCompressor()               // leveller: soft voices up, loud ones down
-    c.threshold.value = -24; c.knee.value = 12; c.ratio.value = 3; c.attack.value = 0.005; c.release.value = 0.25
+    try {
+      await this.ctx.audioWorklet.addModule('/meet/level-worklet.js')
+      this.lev = new AudioWorkletNode(this.ctx, 'olex-level', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
+      this.beat = Date.now(); this.lev.port.onmessage = (e) => { if (e.data) this.beat = Date.now() }
+    } catch {
+      const c = this.ctx.createDynamicsCompressor()               // earlier leveller: soft voices up, loud ones down
+      c.threshold.value = -24; c.knee.value = 12; c.ratio.value = 3; c.attack.value = 0.005; c.release.value = 0.25
+      this.lev = c; this.beat = 0
+    }
     const l = this.ctx.createDynamicsCompressor()               // limiter: nothing ever clips
     l.threshold.value = -2; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0.001; l.release.value = 0.1
-    this.lev = c; this.lim = l
+    this.lim = l
     this.dest = this.ctx.createMediaStreamDestination()
-    c.connect(l); l.connect(this.dest)
+    this.lev.connect(l); l.connect(this.dest)
     if (this.clean) await this.loadNoise()
     this.wire()
     if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => {})
     this.processedTrack = this.dest.stream.getAudioTracks()[0]
   }
+  // is the voice chain still turning the microphone into sound? (false: paused by the phone, or no heartbeat to check)
+  alive() { return !!this.ctx && this.ctx.state === 'running' && !!this.beat && Date.now() - this.beat < 2500 }
   async loadNoise() {
     if (this.node) return
     const { loadRnnoise, RnnoiseWorkletNode } = await import('@sapphi-red/web-noise-suppressor')
@@ -85,7 +96,7 @@ export async function voiceChain(track, clean) {
   if (!canCleanNoise()) return null
   const p = new VoiceProcessor(!!clean)
   await p.init({ track })
-  return { track: p.processedTrack, setClean: (on) => p.setClean(on), stop: () => p.destroy() }
+  return { track: p.processedTrack, setClean: (on) => p.setClean(on), stop: () => p.destroy(), alive: () => p.alive(), wake: () => p.ctx && p.ctx.state !== 'closed' && p.ctx.resume().catch(() => {}) }
 }
 export async function blurChain(track) {
   const [{ LocalVideoTrack }, m] = await Promise.all([import('livekit-client'), import('@livekit/track-processors')])
