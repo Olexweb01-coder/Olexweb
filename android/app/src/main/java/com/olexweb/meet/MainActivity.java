@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -171,9 +172,25 @@ public class MainActivity extends Activity {
             signInVerifier = b64u(raw);
             String challenge = b64u(MessageDigest.getInstance("SHA-256").digest(signInVerifier.getBytes("UTF-8")));
             Uri out = u.buildUpon().appendQueryParameter("app", challenge).build();
-            startActivity(new Intent(Intent.ACTION_VIEW, out).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Intent i = new Intent(Intent.ACTION_VIEW, out).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            String browser = browserPackage();                              // always the phone's browser, never back into this app
+            if (browser != null) i.setPackage(browser);
+            startActivity(i);
         } catch (Exception e) { Toast.makeText(this, "Couldn’t open the browser to sign in.", Toast.LENGTH_SHORT).show(); }
     }
+
+    // the phone's web browser (its default one when set), so a sign-in page is never opened by this app or another app
+    // that also claims meet.olexweb.com links. Null: none found (Android then asks which app to use).
+    private String browserPackage() {
+        PackageManager pm = getPackageManager();
+        Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com/")).addCategory(Intent.CATEGORY_BROWSABLE);
+        ResolveInfo def = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+        if (def != null && def.activityInfo != null && isBrowser(def.activityInfo.packageName)) return def.activityInfo.packageName;
+        List<ResolveInfo> all = pm.queryIntentActivities(probe, 0);
+        for (ResolveInfo r : all) if (r.activityInfo != null && isBrowser(r.activityInfo.packageName)) return r.activityInfo.packageName;
+        return null;
+    }
+    private boolean isBrowser(String pkg) { return pkg != null && !pkg.equals(getPackageName()) && !pkg.equals("android"); }
 
     static String b64u(byte[] b) { return Base64.encodeToString(b, Base64.NO_WRAP | Base64.NO_PADDING | Base64.URL_SAFE); }
 
