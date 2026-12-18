@@ -435,7 +435,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       <span className="mt-popwrap">
         <button className={'mt-c mt-tools' + (pop === 'more' ? ' mt-on' : '')} aria-expanded={pop === 'more'} aria-label="Meeting tools" onClick={() => { seeTools(); setPop((x) => (x === 'more' ? null : 'more')) }}>{I.tools}<span>Tools</span>{toolsNew ? <i className="mt-spark" aria-hidden="true" /> : null}</button>
         {pop === 'more' ? <span className="mt-pop mt-menu" role="menu"><span className="mt-mhead" aria-hidden="true">Meeting tools</span>
-          {canSpeak ? <button role="menuitem" onClick={() => { setPop(null); if (deck) stopSlides(); else pickSlides() }}>{I.share}{deck ? 'Stop presenting' : 'Present slides (PDF)'}{deck || proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
+          {canSpeak && (boss || proNow || deck) ? <button role="menuitem" onClick={() => { setPop(null); if (deck) stopSlides(); else pickSlides() }}>{I.share}{deck ? 'Stop presenting' : 'Present slides (PDF)'}{deck || proNow ? '' : <b className="mt-pro">PRO</b>}</button> : null}
           {canShare ? <button className="mt-narrow" role="menuitem" onClick={() => { setPop(null); toggleShare() }}>{I.share}{st.screen ? 'Stop sharing' : 'Share screen'}</button> : null}
           <button className="mt-narrow" role="menuitemcheckbox" aria-checked={saver} onClick={() => { setPop(null); toggleSaver() }}>{I.leaf}Data saver{saver ? ': on' : ''}</button>
           <button role="menuitem" onClick={() => { setPop(null); waOpen(waText({ title, link, live: true })) }}>{I.link}Invite on WhatsApp</button>
