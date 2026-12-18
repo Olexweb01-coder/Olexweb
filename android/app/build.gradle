@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+// The version comes from the GitHub build (its run number), so every new build installs over the last one.
+def code = (System.getenv('APP_VERSION_CODE') ?: '1') as Integer
+android {
+    namespace 'com.olexweb.meet'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.olexweb.meet'
+        minSdk 24
+        targetSdk 34
+        versionCode code
+        versionName "1.0.${code}"
+    }
+    signingConfigs {
+        release {
+            def ks = System.getenv('APP_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storeType 'pkcs12'
+                storePassword System.getenv('APP_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('APP_KEY_ALIAS') ?: 'olexweb-meet'
+                keyPassword System.getenv('APP_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

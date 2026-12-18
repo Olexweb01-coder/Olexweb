@@ -1,0 +1,7 @@
+// Olexweb Meet for Android: a small app around meet.olexweb.com (the website does everything; the app adds what a
+// browser can't: calls that keep going with the screen off or in the background, loudspeaker sound, Back that doesn't
+// hang up, recordings saved to Downloads). Built and signed on GitHub (.github/workflows/android.yml).
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+rootProject.name = 'OlexwebMeet'
+include ':app'

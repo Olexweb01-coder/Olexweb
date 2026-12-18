@@ -1,0 +1,53 @@
+# Olexweb Meet for Android: builds the app (android/), signs it with your own app key, and puts it on this repository's
+# Releases page, where meet.olexweb.com's "Get the Android app" button downloads it from. Free (public repository).
+# Needs two repository secrets, made once on your computer (the meet-app-key paste): ANDROID_KEYSTORE (the key file, as
+# text) and ANDROID_KEYSTORE_PASSWORD. Keep the key file safe: every update of the app must be signed with the same key,
+# or phones won't install it over the old one. Without the secrets this does nothing.
+# Runs by itself when the app's files change, or from Actions → "Android app" → Run workflow.
+name: Android app
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+concurrency: { group: android-app, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Is the app key set?
+        id: ready
+        env: { KS: '${{ secrets.ANDROID_KEYSTORE }}', PW: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
+        run: |
+          if [ -z "$KS" ] || [ -z "$PW" ]; then echo "The app key isn't set yet (ANDROID_KEYSTORE, ANDROID_KEYSTORE_PASSWORD). Nothing to do."; exit 0; fi
+          echo "ok=1" >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.ok == '1'
+        uses: actions/checkout@v4
+      - if: steps.ready.outputs.ok == '1'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - if: steps.ready.outputs.ok == '1'
+        uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Build and sign
+        if: steps.ready.outputs.ok == '1'
+        env: { KS: '${{ secrets.ANDROID_KEYSTORE }}', APP_KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}', APP_VERSION_CODE: '${{ github.run_number }}' }
+        run: |
+          set -e
+          echo "$KS" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/app.p12"
+          export APP_KEYSTORE_FILE="$RUNNER_TEMP/app.p12"
+          export APP_KEY_ALIAS="$(keytool -list -storetype pkcs12 -keystore "$APP_KEYSTORE_FILE" -storepass "$APP_KEYSTORE_PASSWORD" 2>/dev/null | grep -i 'PrivateKeyEntry' | head -1 | cut -d, -f1)"
+          if [ -z "$APP_KEY_ALIAS" ]; then echo "The app key file or its password isn't right."; exit 1; fi
+          gradle -p android --no-daemon assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/olexweb-meet.apk"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/olexweb-meet.apk" | grep -i 'SHA-256' || true
+          rm -f "$APP_KEYSTORE_FILE"
+      - name: Put it on the Releases page
+        if: steps.ready.outputs.ok == '1'
+        env: { GH_TOKEN: '${{ github.token }}', N: '${{ github.run_number }}' }
+        run: |
+          gh release create "android-1.0.$N" "$RUNNER_TEMP/olexweb-meet.apk" --repo "$GITHUB_REPOSITORY" --title "Olexweb Meet for Android 1.0.$N" \
+            --notes "Download olexweb-meet.apk on your Android phone and open it to install. Or use the Get the Android app button on meet.olexweb.com." --latest
