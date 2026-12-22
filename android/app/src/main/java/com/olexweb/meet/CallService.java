@@ -37,12 +37,19 @@ public class CallService extends Service {
     private AudioDeviceCallback devices;
     private int modeBefore = AudioManager.MODE_NORMAL;
     private boolean started;
+    private static String lastTitle;
 
     static void start(Context c, String title) {
         Intent i = new Intent(c, CallService.class).putExtra("title", title == null ? "" : title);
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (Exception ignored) { }
+    }
+
+    /** sharing the screen: Android lets screen recording start only from a service that says so */
+    static void screen(Context c, int code, Intent data) {
+        Intent i = new Intent(c, CallService.class).putExtra("screenCode", code).putExtra("screenData", data);
+        try { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); } catch (Exception e) { ScreenShare.stop(true); }
     }
 
     static void stop(Context c) {
@@ -52,18 +59,22 @@ public class CallService extends Service {
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        String title = intent != null ? intent.getStringExtra("title") : null;
+        Intent shot = intent != null && intent.hasExtra("screenData") ? (Intent) intent.getParcelableExtra("screenData") : null;
+        if (intent != null && intent.getStringExtra("title") != null) lastTitle = intent.getStringExtra("title");
+        String title = intent != null && intent.getStringExtra("title") != null ? intent.getStringExtra("title") : lastTitle;
         Notification n = notification(title == null || title.isEmpty() ? "Olexweb Meet" : title);
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK | (mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0);
+                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK | (mic ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0)
+                    | (shot != null || ScreenShare.on() ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0);
                 startForeground(ID, n, type);
             } else startForeground(ID, n);
         } catch (Exception e) {
             try { startForeground(ID, n); } catch (Exception ignored) { }
         }
         if (!started) { started = true; hold(); route(); }
+        if (shot != null) ScreenShare.begin(this, intent.getIntExtra("screenCode", 0), shot);   // after startForeground, as Android requires
         return START_NOT_STICKY;
     }
 
@@ -143,6 +154,7 @@ public class CallService extends Service {
     }
 
     @Override public void onDestroy() {
+        ScreenShare.stop(true);
         try { if (cpu != null && cpu.isHeld()) cpu.release(); } catch (Exception ignored) { }
         try { if (wifi != null && wifi.isHeld()) wifi.release(); } catch (Exception ignored) { }
         if (audio != null) {

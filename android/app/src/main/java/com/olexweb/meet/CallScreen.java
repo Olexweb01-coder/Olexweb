@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.media.projection.MediaProjectionManager;
 import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -55,7 +56,7 @@ public class CallScreen extends Activity {
     static final String HOME = Api.BASE + "/";
     static final Pattern MEETING = Pattern.compile("^/(meet/)?[a-hj-km-np-z]{3}-[a-hj-km-np-z]{4}-[a-hj-km-np-z]{3}(/.*)?$");
     static final Pattern SIGN_IN = Pattern.compile("^/api/meet/auth/(google|linkedin|github|facebook|microsoft)/?$");
-    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_CALL_PERMS = 3;
+    static final int REQ_PERM = 1, REQ_FILE = 2, REQ_CALL_PERMS = 3, REQ_SCREEN = 4;
 
     static CallScreen current;                     // the open call screen (one at a time)
     static boolean inCall = false;                 // the website says a call is going on
@@ -231,6 +232,25 @@ public class CallScreen extends Activity {
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code == REQ_FILE && fileCb != null) { fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); fileCb = null; }
+        if (code == REQ_SCREEN) {
+            if (result == RESULT_OK && data != null && inCall) CallService.screen(this, result, data);
+            else screenFrame(null, 0, 0);                                              // not allowed: the page stops waiting
+        }
+    }
+
+    // ---------- sharing the phone's screen (ScreenShare.java) ----------
+    private void startScreen() {
+        if (!inCall) { screenFrame(null, 0, 0); return; }
+        ScreenShare.sink = (b64, w, h) -> { CallScreen c = current; if (c != null) c.runOnUiThread(() -> c.screenFrame(b64, w, h)); };
+        try {
+            MediaProjectionManager m = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            startActivityForResult(m.createScreenCaptureIntent(), REQ_SCREEN);
+        } catch (Exception e) { screenFrame(null, 0, 0); }
+    }
+    private void screenFrame(String b64, int w, int h) {
+        if (web == null) return;
+        web.evaluateJavascript(b64 == null ? "window.__olexFrame&&window.__olexFrame(null)" : "window.__olexFrame&&window.__olexFrame('" + b64 + "'," + w + "," + h + ")", null);
+        if (b64 == null && inCall) CallService.start(this, callTitle);               // back to a plain call notice
     }
 
     // ---------- the call ----------
@@ -243,7 +263,7 @@ public class CallScreen extends Activity {
             CallService.start(this, callTitle);
             setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
         } else {
-            CallService.stop(this);
+            ScreenShare.stop(false); CallService.stop(this);
             setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
             if (bars != null) bars.show(false);
         }
@@ -323,6 +343,8 @@ public class CallScreen extends Activity {
             if (isBrowse) return;
             runOnUiThread(() -> { try { if (bars != null && inCall) bars.update(new JSONObject(json)); } catch (Exception ignored) { } });
         }
+        @JavascriptInterface public void startScreen() { if (!isBrowse) runOnUiThread(CallScreen.this::startScreen); }
+        @JavascriptInterface public void stopScreen() { ScreenShare.stop(false); runOnUiThread(() -> { if (inCall) CallService.start(CallScreen.this, callTitle); }); }
         @JavascriptInterface public void openHome() { runOnUiThread(CallScreen.this::goHome); }
         @JavascriptInterface public void backToCall() { runOnUiThread(() -> back(CallScreen.this)); }
         @JavascriptInterface public boolean saveStart(String id, String name, String mime) {

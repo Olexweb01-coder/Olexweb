@@ -40,8 +40,9 @@ jobs:
           export APP_KEYSTORE_FILE="$RUNNER_TEMP/app.p12"
           export APP_KEY_ALIAS="$(keytool -list -storetype pkcs12 -keystore "$APP_KEYSTORE_FILE" -storepass "$APP_KEYSTORE_PASSWORD" 2>/dev/null | grep -i 'PrivateKeyEntry' | head -1 | cut -d, -f1)"
           if [ -z "$APP_KEY_ALIAS" ]; then echo "The app key file or its password isn't right."; exit 1; fi
-          gradle -p android --no-daemon assembleDirectRelease
+          gradle -p android --no-daemon assembleDirectRelease assembleStoreRelease
           cp android/app/build/outputs/apk/direct/release/app-direct-release.apk "$RUNNER_TEMP/olexweb-meet.apk"
+          cp android/app/build/outputs/apk/store/release/app-store-release.apk "$RUNNER_TEMP/olexweb-meet-store.apk"   # for app stores (Uptodown): no updater
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/olexweb-meet.apk" | grep -i 'SHA-256' || true
           rm -f "$APP_KEYSTORE_FILE"
@@ -49,5 +50,5 @@ jobs:
         if: steps.ready.outputs.ok == '1'
         env: { GH_TOKEN: '${{ github.token }}', N: '${{ github.run_number }}' }
         run: |
-          gh release create "android-1.0.$N" "$RUNNER_TEMP/olexweb-meet.apk" --repo "$GITHUB_REPOSITORY" --title "Olexweb Meet for Android 1.0.$N" \
+          gh release create "android-1.0.$N" "$RUNNER_TEMP/olexweb-meet.apk" "$RUNNER_TEMP/olexweb-meet-store.apk" --repo "$GITHUB_REPOSITORY" --title "Olexweb Meet for Android 1.0.$N" \
             --notes "Download olexweb-meet.apk on your Android phone and open it to install. Or use the Get the Android app button on meet.olexweb.com." --latest

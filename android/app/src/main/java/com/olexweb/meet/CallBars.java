@@ -149,6 +149,7 @@ final class CallBars {
         List<String> items = new ArrayList<>(); List<Runnable> acts = new ArrayList<>();
         String link = s.optString("link", "");
         if (!link.isEmpty()) { items.add("Invite people (share the link)"); acts.add(() -> Ui.share(a, s.optString("title"), link)); }
+        if (s.optBoolean("canShare")) { items.add(s.optBoolean("screen") ? "■ Stop sharing your screen" : "Share your screen"); acts.add(() -> js("share", null)); }
         boolean pro = s.optBoolean("pro"), boss = s.optBoolean("boss");
         String P = pro ? "" : "  · PRO";
         if (s.optBoolean("canRec")) {
