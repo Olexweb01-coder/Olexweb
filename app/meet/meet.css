@@ -213,6 +213,7 @@
   .mt-c.mt-recording{width:auto;padding:0 12px;border-radius:999px}
   .mt-c.mt-recording span{position:static;width:auto;height:auto;clip:auto;font-size:12px;margin-left:6px}
   .mt-c.mt-recording{flex-direction:row}
+  .mt-c.mt-recording{flex:none}.mt-c.mt-recording span{overflow:visible}   /* phones: the recording time shows in full (it was squeezed to its first digit) */
 }
 @media (prefers-reduced-motion:reduce){.mt-float{animation:none!important;bottom:40%;opacity:1}}
 
