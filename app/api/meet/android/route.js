@@ -14,6 +14,18 @@ let cache = { at: 0, app: null }
 async function newest() {
   if (Date.now() - cache.at < 600_000) return cache.app
   let app = cache.app
+  // first: GitHub's own "latest download" address, which points at the newest app version. No GitHub API involved, so
+  // its hourly limit for unsigned requests (shared by everything on this server's address) can't leave an old answer.
+  try {
+    const r = await fetch(`https://github.com/${REPO}/releases/latest/download/olexweb-meet.apk`, { method: 'HEAD', redirect: 'manual', headers: { 'User-Agent': 'olexweb-meet' }, cache: 'no-store', signal: AbortSignal.timeout(8000) })
+    const m = /\/releases\/download\/android-([0-9]+\.[0-9]+\.[0-9]+)\/olexweb-meet\.apk$/.exec(r.headers.get('location') || '')
+    if (m) {
+      const url = `https://github.com/${REPO}/releases/download/android-${m[1]}/olexweb-meet.apk`
+      const h = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': 'olexweb-meet' }, cache: 'no-store', signal: AbortSignal.timeout(8000) })
+      const size = h.ok ? Number(h.headers.get('content-length') || 0) : 0
+      if (h.ok) { cache = { at: Date.now(), app: { url, size, mb: Math.round((size / 1048576) * 10) / 10, version: m[1] } }; return cache.app }
+    }
+  } catch {}
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=20`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'olexweb-meet' }, cache: 'no-store', signal: AbortSignal.timeout(8000) })
     if (r.ok) {
