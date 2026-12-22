@@ -20,6 +20,7 @@ import ProSheet from './ProSheet'
 import { useFiles, FilesBox } from './FileShare'
 import { MusicBox } from './Music'                                                  // background music (Pro): songs from the host's device under the meeting
 import { useSlideHint, SlideHint, hintOff } from './SlideHint'                   // sharing slides on a free plan: suggest Present slides (Pro), once
+import { browserCanShare, appCanShare, startAppScreen, noShareText } from './appScreen'   // screen sharing on every device
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone, backGuard, app as meetApp } from './keepalive'
@@ -208,7 +209,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const host = !!info.host, boss = call.boss, canSpeak = st.speak || boss
   const audioFirst = !call.videoOn, camOk = canSpeak && call.myCamOk, canAsk = canSpeak && !camOk && audioFirst
   const proNow = proPaid || (info.pro != null ? !!info.pro : pro)
-  const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices && !phone
+  const canShare = canSpeak   // every device shows the button: computers share with the browser, the Android app with Android's own screen sharing, others get a plain message (appScreen.js)
   const share = all.find((p) => p.screen)
   const limit = phone ? PHONE_TILES : MAX_TILES
   const speakers = all.filter((p) => p.host || p.co || p.st.speak || p.me && canSpeak)
@@ -224,7 +225,10 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const run = async (fn, msg) => { try { await fn() } catch (e) { toast(msg || (e && e.message) || 'That didn’t work.') } }
   const toggleMic = () => run(() => call.setMic(!st.mic), 'Your microphone couldn’t start. Check the browser’s permission.')
   const toggleCam = () => run(() => call.setCam(!st.cam), 'Your camera couldn’t start. Check the browser’s permission.')
-  const toggleShare = () => run(async () => { if (deck) { deck.stop(); setDeck(null) } await call.setScreen(!st.screen) }, 'Screen sharing didn’t start.')
+  const toggleShare = () => {
+    if (!st.screen && !browserCanShare() && !appCanShare()) { toast(noShareText()); return }
+    return run(async () => { if (deck) { deck.stop(); setDeck(null) } if (!st.screen && !browserCanShare()) await call.setScreen(true, await startAppScreen()); else await call.setScreen(!st.screen) }, 'Screen sharing didn’t start.')
+  }
   const pickSlides = () => { if (!proNow) { setProAsk('Presenting slides'); return } if (slideInput.current) slideInput.current.click() }
   const presentSlides = (files) => run(async () => {
     if (!files || !files.length) return
@@ -248,8 +252,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     rec: () => (rec ? stopRec() : setAskRec(true)), pause: () => pauseRec(), notes: () => toggleNotes(), ask: () => askCam(),
     poll: () => { if (!proNow) setProAsk('Polls and quizzes'); else setPollMake(true) },
     file: () => { setPanel('chat'); setTimeout(() => pickFile.current && pickFile.current(), 50) },
-    captions: () => toggleCaptions(), video: () => switchToVideo(), questions: () => setPanel('qa'),
-    snap: () => ({ v: 1, title, link, code, mic: !!st.mic, cam: !!st.cam, hand: !!st.hand, canSpeak, camOk, host, boss, saver, secured: !!call.secured, keyBad, weak,
+    captions: () => toggleCaptions(), video: () => switchToVideo(), questions: () => setPanel('qa'), share: () => toggleShare(),
+    snap: () => ({ v: 1, title, link, code, mic: !!st.mic, cam: !!st.cam, screen: !!st.screen, canShare, hand: !!st.hand, canSpeak, camOk, host, boss, saver, secured: !!call.secured, keyBad, weak,
       recording, recPaused, unread, canRec: boss && canRecord(), myRec: !!rec, myRecPaused: !!(rec && rec.pausedAt), noting, canAsk, asked: !!st.ask, pro: proNow, cc: !!st.cc, qa: info.speakers === 'invited', videoSwitch: host && audioFirst, panel: panel || '', count: all.length, startedAt, reactions: REACTIONS,
       people: all.slice(0, 300).map((p) => ({ id: p.id, name: p.name || 'Guest', me: !!p.me, host: !!p.host, co: !!p.co, mic: !!p.st.mic, hand: !!p.st.hand, talk: !!call.isSpeaking(p.id), link: p.link || '' })),
       chat: messages.slice(-60).map((m) => ({ id: String(m.id), name: m.name || '', me: m.who === me.id, text: String(m.text || '') })) }),

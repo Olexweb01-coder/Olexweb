@@ -4,6 +4,7 @@
 // protected first (speech audio with redundancy and silence detection), video is 360p at most and drops to smaller
 // layers on its own, only the people on screen get video, and Data saver turns other people's cameras off entirely.
 // LiveKit's library loads after the page appears, so the first load stays light.
+import { browserCanShare, appCanShare, startAppScreen, noShareText } from './appScreen'   // screen sharing on every device
 import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
@@ -94,6 +95,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const idleRef = useRef({ endAt: 0, sent: 0, ending: 0 }), [idleLeft, setIdleLeft] = useState(null)   // Install 61: the quiet-meeting clock
   const [picBroken, setPicBroken] = useState(false)   // Install 60: their photo in the lobby (letters if it won't load)
   const [p2p, setP2P] = useState(null)                                       // a peer-to-peer test call (lib/meet/p2p.js decides)
+  const takeOverRef = useRef(false)                                          // one account, one device: "Switch to this device"
   const [rejoin, setRejoin] = useState(0), rejoinRef = useRef(false)        // a peer-to-peer call that moved to LiveKit: join again, mic and camera as they were (no new-meeting prompts)
   const [phase, setPhase] = useState(initialState === 'ended' ? 'ended' : initialState === 'unavailable' ? 'unavailable' : 'lobby')
   const [name, setName] = useState(hostName || ''), [micOn, setMicOn] = useState(false), [camOn, setCamOn] = useState(false), [saver, setSaver] = useState(false)
@@ -204,9 +206,11 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       let pass = null; try { if (entryIn.trim()) localStorage.setItem(passKey, entryIn.trim().toUpperCase()); pass = localStorage.getItem(passKey) } catch { pass = entryIn.trim() || null }
       const dev = p2pSupported() ? await deviceKey().catch(() => null) : null   // only used if this meeting runs peer to peer
       const againKey = 'olex-meet-again:' + code                            // this device's place in this meeting, to come back as the same person
-      let again = null; try { const a = JSON.parse(localStorage.getItem(againKey) || 'null'); if (a && Date.now() - a.t < 12 * 3600_000) again = { as: a.as, seat: a.seat } } catch {}
-      const j = await post('/api/meet', { code, name: n, ...(asks ? { details: det } : {}), ...(pass ? { pass } : {}), ...(dev ? { key: dev.pub } : {}), ...(again ? { again } : {}) })
-      if (j.identity && j.seat) try { localStorage.setItem(againKey, JSON.stringify({ as: j.identity, seat: j.seat, t: Date.now() })) } catch {}
+      let again = null, hold = null; try { const a = JSON.parse(localStorage.getItem(againKey) || 'null'); if (a && Date.now() - a.t < 12 * 3600_000) { again = { as: a.as, seat: a.seat }; hold = a.hold || null } } catch {}
+      const takeOver = takeOverRef.current; takeOverRef.current = false             // "Switch to this device": the other device leaves
+      const j = await post('/api/meet', { code, name: n, ...(asks ? { details: det } : {}), ...(pass ? { pass } : {}), ...(dev ? { key: dev.pub } : {}), ...(again ? { again } : {}), ...(hold ? { hold } : {}), ...(takeOver ? { takeOver: true } : {}) })
+      if (j.state === 'elsewhere') { setPhase('twice'); return }                   // already in on another device: switch or keep
+      if (j.identity && j.seat) try { localStorage.setItem(againKey, JSON.stringify({ as: j.identity, seat: j.seat, hold: j.hold || null, t: Date.now() })) } catch {}
       if (j.state === 'register') { setNeedReg(true); setPhase('lobby'); setError(entryIn.trim() ? 'That entry code isn’t right for this meeting. Check it, or register below.' : 'Register to join. You’ll get your own entry code.'); return }
       if (j.state === 'ticket') { setNeedTicket(true); setPhase('lobby'); setError('This is a paid meeting. Get your ticket to join.'); return }
       if (j.state === 'members') { setMembersOf(j); setPhase('lobby'); setError(j.signedIn ? `This meeting is for members of ${j.host || 'the host'}’s community.` : `This meeting is for members of ${j.host || 'the host'}’s community. Sign in to join.`); return }
@@ -332,7 +336,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         roomRef.current = null; levelEls.current.clear()
         if (miniRef.current) miniRef.current.close(); controlsOff.current()
         if (recRef.current && !closing.current) { const r = recRef.current; recRef.current = null; setRec(null); r.stop().then((f) => { if (f) { toast('Recording saved: ' + f.name); if (f.notes && canNotes) setNotesReady(true) } }).catch(() => toast('The recording couldn’t be saved. Reopen this page to try again.')) }
-        setPhase(endedRef.current || reason === R.ROOM_DELETED ? 'ended' : reason === R.PARTICIPANT_REMOVED ? 'removed' : 'left')
+        setPhase(endedRef.current || reason === R.ROOM_DELETED ? 'ended' : reason === R.PARTICIPANT_REMOVED ? 'removed' : reason === R.DUPLICATE_IDENTITY ? 'away' : 'left')   // away: the same person joined on another device
       })
     await room.connect(info.url, info.token)
     if (info.pic) room.localParticipant.setAttributes({ pic: info.pic }).catch(() => {})   // Install 59: everyone sees their photo
@@ -516,6 +520,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function toggleShare() {
     if (!room) return
     const on = !me.isScreenShareEnabled
+    if (on && !browserCanShare() && !appCanShare()) { toast(noShareText()); return }
     if (on) {                                                                   // Install 67: one screen at a time; the host (or a co-host) can take over
       const Src = lkRef.current.Track.Source.ScreenShare
       const other = [...room.remoteParticipants.values()].find((p) => { const s = p.getTrackPublication(Src); return s && !s.isMuted })
@@ -524,6 +529,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
         if (!window.confirm(`${other.name || 'Someone'} is sharing their screen. Stop theirs and share yours?`)) return
         try { await post('/api/meet/host', { action: 'stop-share', code, identity: other.identity, ...seat() }) } catch (e) { toast(e.message); return }
       }
+    }
+    if (on && !browserCanShare()) {                                           // the Android app: Android's own screen sharing
+      try { const t = await startAppScreen(); await me.publishTrack(t, { source: lkRef.current.Track.Source.ScreenShare, name: 'screen', videoEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }); t.addEventListener('ended', () => { me.setScreenShareEnabled(false).catch(() => {}); bump() }) } catch (e) { toast((e && e.message) || 'Screen sharing couldn’t start. Try again.') } bump(); return
     }
     try { await me.setScreenShareEnabled(on, { audio: false, contentHint: 'detail', resolution: { width: 1920, height: 1080, frameRate: 5 } }, { screenShareEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }) } /* sharp text, few updates: readable on weak data */ catch (e) { if (e && e.name !== 'NotAllowedError') toast('Screen sharing couldn’t start. Try again.') } bump()
   }
@@ -712,11 +720,11 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       mic: toggleMic, cam: () => (camOk ? toggleCam() : askCam()), ask: askCam, hand: toggleHand, react: (e) => react(e), chat: (t) => { sendChat(t) }, read: () => setUnread(0),
       leave: () => (host ? setLeaving(true) : leave()), panel: (x) => setPanel(x || null), tools: () => { seeTools(); setPop('more') }, saver: toggleSaver,
       rec: () => (rec ? stopRec() : setAskRec(true)), pause: () => pauseRec(), notes: () => toggleNotes(),
-      poll: () => { if (!proNow) setProAsk('Polls and quizzes'); else setPollMake(true) }, captions: () => toggleCaptions(), video: () => switchToVideo(),
+      poll: () => { if (!proNow) setProAsk('Polls and quizzes'); else setPollMake(true) }, captions: () => toggleCaptions(), video: () => switchToVideo(), share: () => toggleShare(),
     }
     window.__olexCall = (k, v) => { try { const f = acts[k]; if (f) f(v) } catch {} }
     const all = [me, ...room.remoteParticipants.values()], at = (p, k) => p.attributes && p.attributes[k]
-    const snap = { v: 1, title, link: hereLink(code), code, mic: !!me.isMicrophoneEnabled, cam: !!me.isCameraEnabled, hand: !!at(me, 'hand'), canSpeak, camOk, canAsk: canSpeak && !camOk, asked: !!at(me, 'cam'),
+    const snap = { v: 1, title, link: hereLink(code), code, mic: !!me.isMicrophoneEnabled, cam: !!me.isCameraEnabled, screen: !!me.isScreenShareEnabled, canShare: canSpeak, hand: !!at(me, 'hand'), canSpeak, camOk, canAsk: canSpeak && !camOk, asked: !!at(me, 'cam'),
       host, boss, saver, secured: !!(joinInfo.current && joinInfo.current.e2eeKey), keyBad: false, weak: !!conn.weak, startedAt: startedAt || Date.now(), unread, panel: panel || '', count: all.length, reactions: REACTIONS,
       recording: !!rec || all.some((p) => isBoss(p) && at(p, 'rec')), recPaused: rec ? !!rec.pausedAt : false, canRec: boss && canRecord(), myRec: !!rec, myRecPaused: !!(rec && rec.pausedAt), noting, pro: proNow,
       cc: at(me, 'cc') === '1', qa: false, videoSwitch: host && !videoOk, files: false, safety: false,
@@ -728,7 +736,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   // ---------- screens other than the room ----------
   if (phase === 'p2p' && p2p) return <P2PRoom key={p2p.n || 0} {...p2p} code={code} title={title} link={hereLink(code)} ui={{ I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox, NotesPanel, RecTime, BreakoutMaker }} pro={proNow} audioStart={audioStart} canNotes={canNotes}
     onDone={(why, st) => { if (why === 'room' && st && st.next) { setP2P((x) => ({ ...x, info: st.next, mic: !!st.mic, cam: !!st.cam, inRoom: st.room, n: (x.n || 0) + 1 })); if (st.notes && boss) setNotesReady(true); return }   // breakout rooms: the same screen, another room
-      setP2P(null); if (st && st.notes && boss) setNotesReady(true); if (why === 'moved') { setMicOn(!!(st && st.mic)); setCamOn(!!(st && st.cam)); setPhase('joining'); rejoinRef.current = true; setRejoin((n) => n + 1); return } if (why === 'full') { setPhase('lobby'); setError('This call is full (5,000 people).') } else setPhase(why === 'ended' ? 'ended' : why === 'removed' ? 'removed' : 'left') }} />
+      setP2P(null); if (st && st.notes && boss) setNotesReady(true); if (why === 'moved') { setMicOn(!!(st && st.mic)); setCamOn(!!(st && st.cam)); setPhase('joining'); rejoinRef.current = true; setRejoin((n) => n + 1); return } if (why === 'full') { setPhase('lobby'); setError('This call is full (5,000 people).') } else setPhase(why === 'ended' ? 'ended' : why === 'removed' ? 'removed' : why === 'elsewhere' ? 'away' : 'left') }} />
   if (phase !== 'in') return (<div className="mt mt-solo">{showNotes ? <NotesPanel code={code} title={title} make who={seat()} onClose={() => setShowNotes(false)} /> : null}
     <header className="mt-top2"><BackButton home="/meet" className="mt-back" /><a className="mt-brand2" href="/meet"><img src="/meet/logo-96.png" alt="" width="30" height="30" /><span>Olexweb <b>Meet</b></span></a>
       <span className="mt-sp" />{code ? <button type="button" className="mt-code2" onClick={() => { try { navigator.clipboard.writeText(location.href.split('?')[0]) } catch {} setCopied(true); setTimeout(() => setCopied(false), 1800) }} title="Copy the meeting link">{I.link || null}<span>{copied ? 'Link copied' : code}</span></button> : null}</header>
@@ -736,6 +744,11 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       {phase === 'ended' ? <><WrapHead title={title} from={startedAt} peak={peak.current} eyebrow="That’s a wrap" /><h1 className="mt-h mt-wrap-h">This meeting has ended</h1><p className="mt-p mt-wrap-p">{boss && notesReady ? 'Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items.' : 'Thanks for being here. We hope it was a good one.'}</p>
           {boss && notesReady ? <div className="mt-row"><button className="mt-btn mt-go" onClick={() => setShowNotes(true)}>Make AI notes</button></div> : null}</>
         : phase === 'removed' ? <><h1 className="mt-h">You were removed from the meeting</h1><p className="mt-p">The host removed you. If that was a mistake, ask them for the link again.</p></>
+        : phase === 'twice' ? <><h1 className="mt-h">You’re already in this meeting on another device</h1><p className="mt-p">Use this device instead, or keep the call where it is. You can’t be in on both at once.</p>
+          <button type="button" className="mt-btn mt-go" onClick={() => { takeOverRef.current = true; join() }}>Switch to this device</button>
+          <a className="mt-btn" href="/meet" style={{ marginTop: 10, display: 'block', textAlign: 'center' }}>Keep the other device</a></>
+        : phase === 'away' ? <><h1 className="mt-h">This call moved to your other device</h1><p className="mt-p">You joined from another device, so this one left the call. Anything you were recording here was saved on this device.</p>
+          <button type="button" className="mt-btn mt-go" onClick={() => { takeOverRef.current = true; join() }}>Switch back to this device</button></>
         : phase === 'unavailable' ? <><h1 className="mt-h">Meetings aren’t available right now</h1><p className="mt-p">Try again in a little while.</p></>
         : phase === 'left' ? <><WrapHead title={title} from={startedAt} peak={peak.current} eyebrow="See you soon" /><h1 className="mt-h mt-wrap-h">You left the meeting</h1>{heldFor(code) ? <p className="mt-p mt-wrap-p">Your recording is paused, not stopped. Join again before {new Date(heldFor(code).until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} and it carries on in the same file. After that it stops and saves to this device. <button type="button" className="mt-link" onClick={saveHeld}>Stop and save it now</button></p> : null}{boss && notesReady ? <p className="mt-p mt-wrap-p">Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items.</p> : null}<div className="mt-row">{boss && notesReady ? <button className="mt-btn mt-go" onClick={() => setShowNotes(true)}>Make AI notes</button> : null}<button className={'mt-btn' + (boss && notesReady ? '' : ' mt-go')} onClick={() => { setPhase('lobby'); setMessages([]) }}>Join again</button></div></>
         : phase === 'waiting' ? <><h1 className="mt-h">{title}</h1>{startsAt ? <When at={startsAt} minutes={minutes} code={code} title={title} /> : null}{regRequired && !host ? (myEntry ? <p className="mt-p mt-thanks">You’re registered. Your entry code: <b className="mt-code">{myEntry.length === 8 ? myEntry.slice(0, 4) + '-' + myEntry.slice(4) : myEntry}</b></p> : <RegisterBox code={code} required onEntry={(e) => { try { localStorage.setItem(passKey, e.replace('-', '')) } catch {} setMyEntry(e) }} />) : startsAt && new Date(startsAt) > new Date() ? <RegisterBox code={code} /> : null}<p className="mt-p mt-wait"><span className="mt-pulse" aria-hidden="true" />Waiting for the host to start the meeting. You’ll go in by yourself when they do.</p>
@@ -821,7 +834,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const camsUsed = boss && !videoOk ? all.filter((p) => isBoss(p) || (speaksNow(p) && camAllowed(p.permissions))).length : 0   // Install 67: at most 5
   const camAsks = boss ? all.filter((p) => p !== me && p.attributes && p.attributes.cam && !(p.attributes && p.attributes.hand)) : []   // Install 67: asking to use a camera
   const audioPubs = [...room.remoteParticipants.values()].flatMap((p) => [...p.audioTrackPublications.values()].filter((x) => x.track))
-  const canShare = canSpeak && typeof navigator !== 'undefined' && navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices
+  const canShare = canSpeak   // every device shows the button (appScreen.js): browser sharing, the Android app's own, or a plain message
   const recording = !!rec || all.some((p) => isBoss(p) && p.attributes && p.attributes.rec)
   const notesOn = noting || all.some((p) => isBoss(p) && p.attributes && p.attributes.notes)
   const recPaused = rec ? !!rec.pausedAt : all.some((p) => isBoss(p) && p.attributes && p.attributes.rec === 'paused')
