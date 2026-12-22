@@ -7,6 +7,7 @@ import EmailSignIn from '../EmailSignIn'
 import { pathFor, Sheet, homePath } from './ui'
 import Site, { Section, Head, Final, at, startHref } from '../site/Site'
 import GetApp from '../site/GetApp'
+import AppButton from '../site/AppButton'   // Download the app (Android), or how to get it (computers)
 import { PlanCards } from '../site/Plans'
 import { Stage, Calc, Notes, Poll, Signal, Rooms, Lock } from '../site/Bits'
 
@@ -53,6 +54,7 @@ export default function Landing({ providers, emailOn, spotlight = null, notice =
           <div className="cta"><a className="btn go" href={startHref(base)}>Start a free meeting<I n="arrow" className="ico" /></a>
             <form className="join" onSubmit={join}><I n="link" className="ico" /><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Have a code? Join here" aria-label="Meeting code or link" autoComplete="off" spellCheck="false" /><button className="btn" style={{ minHeight: 38, padding: '6px 14px' }}>Join</button></form>
             <form className="join" action={at(base, '/community')} role="search"><I n="search" className="ico" /><input name="q" placeholder="Find a public meeting" aria-label="Find a public meeting or host" maxLength={60} /><button className="btn" style={{ minHeight: 38, padding: '6px 14px' }}>Search</button></form></div>
+          <AppButton base={base === '/meet' ? '/meet' : ''} />
           <div className="trust"><span><I n="check" className="ico" />No account to join</span><span><I n="check" className="ico" />Encrypted</span><span><I n="check" className="ico" />Up to 100 people free</span></div>
         </div>
         <Stage />
