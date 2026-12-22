@@ -37,11 +37,18 @@ export { deviceKey }
 // a key's fingerprint, as Olexweb's key log writes it (lib/meet/p2p.js fingerprint)
 export async function fpOf(key) { const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(key)))); let x = ''; for (const c of b) x += String.fromCharCode(c); return btoa(x).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 22) }
 
-// Opus for speech: in-band error recovery, silence nearly free, mono, a bitrate that suits the call size
+// Opus for speech: in-band error recovery, mono, a bitrate that suits the call size. Silence is sent as quiet sound
+// (no DTX) except in big calls: switching sound off and on between words made voices choppy on shaky networks.
+// Voices are played with at least this much sound held back (ms). With none held back, any late packet on Wi-Fi or
+// mobile data made the voice speed up, stretch or break up; a small cushion keeps it smooth for a tiny delay.
+const VOICE_BUFFER_MS = 120
+// a new meeting key is used this long after it is handed out (ms), so slow phones have it before anyone seals with it
+// (before, a phone that got the key late lost everyone's voice for a moment whenever someone left)
+const KEY_SWITCH_MS = 4000
 function tuneOpus(sdp, kbps) {
   const m = sdp.match(/a=rtpmap:(\d+) opus\/48000/i)
   if (!m) return sdp
-  const pt = m[1], want = `useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=${kbps * 1000}`
+  const pt = m[1], want = `useinbandfec=1;usedtx=${kbps <= 16 ? 1 : 0};stereo=0;sprop-stereo=0;maxaveragebitrate=${kbps * 1000}`
   const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`)
   if (re.test(sdp)) return sdp.replace(re, (_, p) => `a=fmtp:${pt} ` + [...p.split(';').filter((x) => !/^(useinbandfec|usedtx|stereo|sprop-stereo|maxaveragebitrate)=/.test(x.trim())), want].filter(Boolean).join(';'))
   return sdp.replace(`a=rtpmap:${pt} opus/48000/2`, `a=rtpmap:${pt} opus/48000/2\r\na=fmtp:${pt} ${want}`)
@@ -544,13 +551,13 @@ export class P2PCall {
     this.secure(e.receiver, 'recv', kind, p.id)
     if (idx >= 3) {                                                      // a lane a hub passes voices or pictures on
       if (kind === 'audio') { const a = (L.slotAudio = L.slotAudio || [])[idx] || (L.slotAudio[idx] = new Audio()); a.autoplay = true; a.srcObject = new MediaStream([e.track]); a.play().catch(() => this.emit('audio-blocked')) }
-      try { e.receiver.jitterBufferTarget = kind === 'audio' ? 0 : null } catch {}
+      try { e.receiver.jitterBufferTarget = kind === 'audio' ? VOICE_BUFFER_MS : null } catch {}
       this.mapFwd(); return
     }
     if (idx === 0) { p.mic = e.track; if (!p.audio) { p.audio = new Audio(); p.audio.autoplay = true } p.audio.srcObject = new MediaStream([e.track]); p.audio.play().catch(() => this.emit('audio-blocked')) }
     else if (idx === 1) p.cam = e.track
     else if (idx === 2) p.screen = e.track
-    try { e.receiver.jitterBufferTarget = idx === 0 ? 0 : null } catch {}
+    try { e.receiver.jitterBufferTarget = idx === 0 ? VOICE_BUFFER_MS : null } catch {}
     this.changed()
   }
 
@@ -935,8 +942,8 @@ export class P2PCall {
     K.lastIds = ids
     if (kp.i !== this.me) { this.askKeySoon(); return }
     // I keep the key
-    if (!K.cur || was !== this.me) return this.rotate(K.cur ? 1200 : 0)   // the first key, or taking over from a keeper who left
-    if (left && !(this.people.size > MESH_MAX && K.rotateTimer)) { clearTimeout(K.rotateTimer); K.rotateTimer = setTimeout(() => { K.rotateTimer = null; this.rotate(1200) }, this.people.size > MESH_MAX ? 5000 : 800) }   // someone left: a new key (grouped; in big calls at most every 5 s)
+    if (!K.cur || was !== this.me) return this.rotate(K.cur ? KEY_SWITCH_MS : 0)   // the first key, or taking over from a keeper who left
+    if (left && !(this.people.size > MESH_MAX && K.rotateTimer)) { clearTimeout(K.rotateTimer); K.rotateTimer = setTimeout(() => { K.rotateTimer = null; this.rotate(KEY_SWITCH_MS) }, this.people.size > MESH_MAX ? 5000 : 800) }   // someone left: a new key (grouped; in big calls at most every 5 s)
     for (const id of joined) this.giveKey(id)
   }
   async rotate(switchAfter) {
@@ -967,7 +974,7 @@ export class P2PCall {
     this.useKey(got.kid, got.key)
     if (this.keys.cur && this.keys.cur.kid >= this.bestKid()) return
     clearTimeout(this.keys.sendTimer)
-    this.keys.sendTimer = setTimeout(() => this.sendWith(this.bestKid()), first ? 0 : 1000)
+    this.keys.sendTimer = setTimeout(() => this.sendWith(this.bestKid()), first ? 0 : KEY_SWITCH_MS - 500)
   }
   bestKid() { let b = 0; for (const k of this.keys.have.keys()) if (k > b) b = k; return b }
   useKey(kid, key) {

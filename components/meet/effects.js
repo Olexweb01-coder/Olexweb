@@ -23,7 +23,8 @@ export async function canBlur() { try { const m = await import('@livekit/track-p
 class VoiceProcessor {
   constructor(clean) { this.name = 'olexweb-voice'; this.clean = !!clean }
   async init({ track }) {
-    this.ctx = new AudioContext({ sampleRate: 48000 })
+    this.track = track
+    this.ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'balanced' })   // a little more room on busy phones: no crackle
     this.src = this.ctx.createMediaStreamSource(new MediaStream([track]))
     try {
       await this.ctx.audioWorklet.addModule('/meet/level-worklet.js')
@@ -55,6 +56,9 @@ class VoiceProcessor {
   wire() {                                                       // mic → (RNNoise) → leveller
     try { this.src.disconnect(); this.node && this.node.disconnect() } catch {}
     if (this.clean && this.node) { this.src.connect(this.node); this.node.connect(this.lev) } else this.src.connect(this.lev)
+    // one noise remover at a time: with ours on, the browser's own is switched off (both together made voices
+    // watery and broken up); with ours off, the browser's comes back
+    try { const t = this.track; if (t && t.applyConstraints && t.readyState === 'live') t.applyConstraints({ ...(t.getConstraints ? t.getConstraints() : {}), noiseSuppression: !(this.clean && this.node) }).catch(() => {}) } catch {}
   }
   async setClean(on) { if (on) await this.loadNoise(); this.clean = !!on; this.wire() }
   async restart(opts) { await this.destroy(); await this.init(opts) }

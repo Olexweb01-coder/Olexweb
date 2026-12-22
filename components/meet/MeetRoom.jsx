@@ -252,7 +252,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       videoCaptureDefaults: { resolution: lk.VideoPresets.h360.resolution },
       audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       publishDefaults: { simulcast: true, videoSimulcastLayers: [lk.VideoPresets.h90, lk.VideoPresets.h180], videoEncoding: { maxBitrate: 400_000, maxFramerate: 24 },
-        audioPreset: { maxBitrate: 32_000 }, red: true, dtx: true },   // voice first (32 kbps: fuller than the 24 kbps speech preset): redundancy against lost packets, silence costs nothing
+        audioPreset: { maxBitrate: 32_000 }, red: true, dtx: false },   // voice first (32 kbps: fuller than the 24 kbps speech preset): redundancy against lost packets; no DTX (it made voices choppy on shaky networks)
     })
     roomRef.current = room
     if (e2ee) await room.setE2EEEnabled(true)
@@ -270,7 +270,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     }
     const holdVideo = (pub) => { if (saverRef.current && pub && pub.source === cam && pub.kind === 'video') pub.setSubscribed(false) }
     room
-      .on(E.ParticipantConnected, (p) => { setTimeout(() => liveRef.current.onJoin(p), 1500); bump() }).on(E.ParticipantDisconnected, bump).on(E.TrackSubscribed, (t, pub) => { holdVideo(pub); bump() }).on(E.TrackUnsubscribed, bump)
+      .on(E.ParticipantConnected, (p) => { setTimeout(() => liveRef.current.onJoin(p), 1500); bump() }).on(E.ParticipantDisconnected, bump).on(E.TrackSubscribed, (t, pub) => { holdVideo(pub); if (t.kind === 'audio') try { t.receiver.jitterBufferTarget = 120 } catch {} bump() })   // voices: a small cushion against late packets (smooth on shaky networks).on(E.TrackUnsubscribed, bump)
       .on(E.TrackPublished, (pub, p) => {
         holdVideo(pub)
         if (pub.source === lk.Track.Source.ScreenShare) toast(isHostId(p.identity) ? 'The host is now sharing their screen.' : `${p.name || 'Someone'}${isCoId(p) ? ' (co-host)' : ''} is now sharing their screen.`)   // Install 67
