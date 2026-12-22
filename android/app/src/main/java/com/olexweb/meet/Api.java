@@ -82,7 +82,7 @@ final class Api {
         h.setInstanceFollowRedirects(false);
         h.setUseCaches(false);
         h.setRequestProperty("Accept", "application/json");
-        h.setRequestProperty("User-Agent", "OlexwebMeetApp/" + BuildConfig.VERSION_NAME + " (Android)");
+        h.setRequestProperty("User-Agent", "OlexwebMeetApp/" + BuildConfig.VERSION_NAME + (BuildConfig.UPDATER ? " (Android; upd)" : " (Android; store)"));
         h.setRequestProperty("Origin", BASE);                                   // the site only accepts changes from itself
         h.setRequestProperty("x-olexweb-app", "1");
         if (t != null) h.setRequestProperty("Cookie", COOKIE + "=" + t);

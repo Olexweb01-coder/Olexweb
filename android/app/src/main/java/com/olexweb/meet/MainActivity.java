@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (Api.signedIn(this) && home != null) { showMain(); refresh(); }   // back from a call or a page: fresh numbers, call bar
+        Updater.check(this, () -> { if (Api.signedIn(this) && home != null && "home".equals(tab)) showMain(); });   // once a day; app from meet.olexweb.com only
     }
 
     private void start() {
@@ -347,6 +348,7 @@ public class MainActivity extends Activity {
         wl.leftMargin = Ui.dp(this, 12);
         hi.addView(who, wl);
         col.addView(hi);
+        if (Updater.available(this)) Ui.add(col, Updater.card(this), 20);   // never during a call
 
         Ui.add(col, Ui.button(this, "Start a call now", true, v -> startNow()), 24);
         Ui.add(col, Ui.button(this, "Schedule a meeting", false, v -> schedule()), 10);

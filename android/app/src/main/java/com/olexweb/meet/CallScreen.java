@@ -142,7 +142,7 @@ public class CallScreen extends Activity {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setSupportMultipleWindows(false);
-        s.setUserAgentString(s.getUserAgentString() + " OlexwebMeetApp/" + BuildConfig.VERSION_NAME);
+        s.setUserAgentString(s.getUserAgentString() + " OlexwebMeetApp/" + BuildConfig.VERSION_NAME + (BuildConfig.UPDATER ? " upd" : " store"));   // upd/store: the website then knows not to show its own update note
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, false);
         w.setBackgroundColor(Ui.BG);

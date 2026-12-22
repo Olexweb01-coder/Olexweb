@@ -24,6 +24,13 @@ android {
             }
         }
     }
+    // direct: the app from meet.olexweb.com/app.apk, which can update itself. store: for app stores (Google Play,
+    // Uptodown), which update apps themselves, so it has no updater and doesn't ask to install apps.
+    flavorDimensions 'dist'
+    productFlavors {
+        direct { dimension 'dist'; buildConfigField 'boolean', 'UPDATER', 'true' }
+        store { dimension 'dist'; buildConfigField 'boolean', 'UPDATER', 'false' }
+    }
     buildTypes {
         release {
             minifyEnabled false

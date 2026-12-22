@@ -40,8 +40,8 @@ jobs:
           export APP_KEYSTORE_FILE="$RUNNER_TEMP/app.p12"
           export APP_KEY_ALIAS="$(keytool -list -storetype pkcs12 -keystore "$APP_KEYSTORE_FILE" -storepass "$APP_KEYSTORE_PASSWORD" 2>/dev/null | grep -i 'PrivateKeyEntry' | head -1 | cut -d, -f1)"
           if [ -z "$APP_KEY_ALIAS" ]; then echo "The app key file or its password isn't right."; exit 1; fi
-          gradle -p android --no-daemon assembleRelease
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/olexweb-meet.apk"
+          gradle -p android --no-daemon assembleDirectRelease
+          cp android/app/build/outputs/apk/direct/release/app-direct-release.apk "$RUNNER_TEMP/olexweb-meet.apk"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/olexweb-meet.apk" | grep -i 'SHA-256' || true
           rm -f "$APP_KEYSTORE_FILE"
