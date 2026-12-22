@@ -54,7 +54,7 @@ final class CallBars {
         title = Ui.text(a, "", 17, Ui.TEXT, true); title.setSingleLine(true);
         sub = Ui.text(a, "", 13, Ui.SOFT, false); sub.setSingleLine(true);
         names.addView(title); names.addView(sub);
-        names.setOnClickListener(v -> js("security", null));
+        names.setOnClickListener(v -> { if (s.optBoolean("safety", true)) js("security", null); });
         top.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         rec = Ui.text(a, "● REC", 13, Ui.RED, true);
         rec.setVisibility(View.GONE);
@@ -97,12 +97,8 @@ final class CallBars {
         s = st;
         show(true);
         title.setText(st.optString("title", "Meeting"));
-        int n = st.optInt("count", 1);
-        long at = st.optLong("startedAt", System.currentTimeMillis());
-        long sec = Math.max(0, (System.currentTimeMillis() - at) / 1000);
-        String time = sec >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60) : String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
-        String lock = st.optBoolean("keyBad") ? "⚠ Check security" : st.optBoolean("secured") ? "🔒 Encrypted" : "Securing…";
-        sub.setText(lock + "  ·  " + n + (n == 1 ? " person" : " people") + "  ·  " + time + (st.optBoolean("weak") ? "  ·  weak connection" : ""));
+        paintSub();
+        sub.removeCallbacks(tick); sub.postDelayed(tick, 1000);
         rec.setVisibility(st.optBoolean("recording") ? View.VISIBLE : View.GONE);
         rec.setText(st.optBoolean("recPaused") ? "❚❚ REC" : "● REC");
         boolean speak = st.optBoolean("canSpeak");
@@ -123,6 +119,17 @@ final class CallBars {
         people.setText(hands > 0 && st.optBoolean("boss") ? "👥\n" + hands + " ✋" : "👥\nPeople");
         if (chatSheet != null && chatSheet.isShowing()) { fillChat(); js("read", null); }
         if (peopleSheet != null && peopleSheet.isShowing()) fillPeople();
+    }
+
+    // the time keeps moving even when the page has nothing new to say
+    private final Runnable tick = new Runnable() { @Override public void run() { if (top.getVisibility() != View.VISIBLE) return; paintSub(); sub.postDelayed(this, 1000); } };
+    private void paintSub() {
+        int n = s.optInt("count", 1);
+        long at = s.optLong("startedAt", System.currentTimeMillis());
+        long sec = Math.max(0, (System.currentTimeMillis() - at) / 1000);
+        String time = sec >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60) : String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
+        String lock = s.optBoolean("keyBad") ? "⚠ Check security" : s.optBoolean("secured") ? "🔒 Encrypted" : s.optBoolean("safety", true) ? "Securing…" : "🔒 Secure link";
+        sub.setText(lock + "  ·  " + n + (n == 1 ? " person" : " people") + "  ·  " + time + (s.optBoolean("weak") ? "  ·  weak connection" : ""));
     }
 
     private void js(String action, String arg) {
@@ -153,13 +160,13 @@ final class CallBars {
         }
         if (boss) {
             items.add("Poll or quiz" + P); acts.add(() -> js("poll", null));
-            items.add("Share a file" + P); acts.add(() -> js("file", null));
+            if (s.optBoolean("files", true)) { items.add("Share a file" + P); acts.add(() -> js("file", null)); }
             items.add((s.optBoolean("cc") ? "Live captions: on (turn off)" : "Live captions") + (s.optBoolean("cc") ? "" : P)); acts.add(() -> js("captions", null));
         }
         if (s.optBoolean("videoSwitch")) { items.add("Switch to video" + P); acts.add(() -> js("video", null)); }
         if (s.optBoolean("qa")) { items.add("Questions"); acts.add(() -> js("questions", null)); }
         items.add(s.optBoolean("saver") ? "Data saver: on (turn off)" : "Data saver (voices only, no cameras)"); acts.add(() -> js("saver", null));
-        items.add("Safety check (encryption)"); acts.add(() -> js("security", null));
+        if (s.optBoolean("safety", true)) { items.add("Safety check (encryption)"); acts.add(() -> js("security", null)); }
         items.add("More tools (slides, music, breakout rooms…)"); acts.add(() -> js("tools", null));
         items.add("Back to Meet home (the call carries on)"); acts.add(a::goHome);
         new AlertDialog.Builder(a).setItems(items.toArray(new String[0]), (d, i) -> acts.get(i).run()).show();
