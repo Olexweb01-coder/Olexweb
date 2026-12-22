@@ -65,7 +65,7 @@ final class Api {
         final Context app = c.getApplicationContext();
         POOL.execute(() -> {
             try {
-                JSONObject r = send(app, path, body);
+                JSONObject r = Passwords.in(path, body) ? Passwords.send(app, body) : send(app, path, body, token(app));
                 MAIN.post(() -> done.ok(r));
             } catch (Refused e) {
                 MAIN.post(() -> fail.no(e.getMessage(), e.status));
@@ -75,7 +75,7 @@ final class Api {
         });
     }
 
-    static JSONObject send(Context c, String path, JSONObject body) throws Exception {
+    static JSONObject send(Context c, String path, JSONObject body, String t) throws Exception {
         HttpURLConnection h = (HttpURLConnection) new URL(BASE + path).openConnection();
         h.setConnectTimeout(15000);
         h.setReadTimeout(30000);
@@ -85,7 +85,6 @@ final class Api {
         h.setRequestProperty("User-Agent", "OlexwebMeetApp/" + BuildConfig.VERSION_NAME + " (Android)");
         h.setRequestProperty("Origin", BASE);                                   // the site only accepts changes from itself
         h.setRequestProperty("x-olexweb-app", "1");
-        String t = token(c);
         if (t != null) h.setRequestProperty("Cookie", COOKIE + "=" + t);
         if (body != null) {
             h.setRequestMethod("POST");
