@@ -233,6 +233,7 @@ final class Look {
         f.setPadding(p, p, p, p);
         box(v.getContext()).r(radius).shadow(color, dy, blur).inset(blur).on(f);
         f.addView(v, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        f.setTag(Pops.R_GLOWHOLD, Boolean.TRUE);
         return f;
     }
     /** Layout for a glow holder: the size of the view inside, pulled out by the blur on every side. */

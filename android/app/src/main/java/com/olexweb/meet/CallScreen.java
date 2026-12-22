@@ -144,7 +144,8 @@ public class CallScreen extends Activity {
         w.addJavascriptInterface(new Bridge(isPage), "OlexApp");
         w.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return route(r.getUrl()); }
-            @Override public void onPageFinished(WebView v, String url) { inject(v); }
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { if (isPage) remember(v); }
+            @Override public void onPageFinished(WebView v, String url) { if (isPage) remember(v); inject(v); }
         });
         w.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest r) { runOnUiThread(() -> askMedia(r)); }
@@ -179,11 +180,26 @@ public class CallScreen extends Activity {
         }
         boolean home = ("/".equals(path) || "/meet".equals(path) || "/meet/".equals(path) || path.isEmpty()) && u.getFragment() == null;
         if (home) {                                                          // the website's home = the app's own home
-            goHome();
+            String paid = u.getQueryParameter("paid");
+            if (paid != null) {                                              // back from paying: the app's home says how it went, like the website
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("paid", paid).putExtra("member", u.getQueryParameter("member") != null));
+            } else goHome();
             if (isPage() || !inCall) finish();
             return true;
         }
         return false;
+    }
+
+    // the app's own pop-ups already showed the update news and the tour: the website's pages inside the app know it too,
+    // so they don't show them a second time
+    private void remember(WebView v) {
+        String tour = Api.kept(this, Pops.TOUR_KEY), ann = Api.kept(this, Pops.ANN_KEY);
+        StringBuilder js = new StringBuilder("try{");
+        if (tour != null) js.append("localStorage.setItem('").append(Pops.TOUR_KEY).append("',").append(org.json.JSONObject.quote(tour)).append(");");
+        if (ann != null) js.append("localStorage.setItem('").append(Pops.ANN_KEY).append("',").append(org.json.JSONObject.quote(ann)).append(");");
+        js.append("}catch(e){}");
+        v.evaluateJavascript(js.toString(), null);
     }
 
     // small additions to every page: downloads of recordings and files (blob: links) are saved to Downloads

@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -50,6 +51,9 @@ public class MainActivity extends Activity {
     private JSONArray meetings;              // your meetings (/api/meet/mine list)
     private int morePast = 0;
     private boolean busy = false;
+    final Pops pops = new Pops(this);           // the website's pop-ups and little movements
+    private String shownTab = null;             // the tab on screen (the page fades in when it changes)
+    private boolean pinged = false;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -61,7 +65,16 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("tab", tab); }
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); handle(intent); }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent); setIntent(intent);
+        if (intent != null && intent.hasExtra("paid")) {                    // the website's words after a payment
+            boolean ok = "1".equals(intent.getStringExtra("paid"));
+            toast(ok ? (intent.getBooleanExtra("member", false) ? "Payment received. Welcome to the community!" : "Payment received. Thank you!") : "The payment didn’t go through. Nothing was charged.");
+            setIntent(new Intent(this, MainActivity.class));
+            return;
+        }
+        handle(intent);
+    }
 
     @Override protected void onResume() {
         super.onResume();
@@ -76,6 +89,16 @@ public class MainActivity extends Activity {
         if (m != null) { meetings = m.optJSONArray("meetings"); morePast = m.optInt("morePast", 0); }
         if (home != null) showMain(); else showLoading("Opening your meetings…");
         refresh();
+        ping();
+    }
+
+    // "came back" for the notifications agent (the website says it once each time Meet opens)
+    private void ping() { if (pinged || !Api.signedIn(this)) return; pinged = true; post("/api/meet/push", body("action", "open").o); }
+
+    /** The copy kept on the phone: without the one-time pop-ups (they come from the fresh data only). */
+    private static String kept(JSONObject r) {
+        try { JSONObject k = new JSONObject(r.toString()); k.put("celebrate", new JSONObject().put("welcome", false).put("badges", new JSONArray()).put("level", JSONObject.NULL)); k.put("news", JSONObject.NULL); return k.toString(); }
+        catch (Exception e) { return r.toString(); }
     }
 
     // a meeting link, or the way back from signing in with Google, LinkedIn or GitHub in the browser
@@ -107,6 +130,7 @@ public class MainActivity extends Activity {
         tab = "home"; home = null; meetings = null;
         showLoading("Opening your meetings…");
         refresh();
+        ping();
     }
 
     private void signOut() {
@@ -119,13 +143,14 @@ public class MainActivity extends Activity {
     // fresh home and meetings from Meet
     private void refresh() {
         Api.call(this, "/api/meet/home", null, r -> {
-            home = r; Api.keep(this, "home", r.toString());
+            home = r; Api.keep(this, "home", kept(r));
             Api.call(this, "/api/meet/mine", body("action", "list").o, m -> {
                 meetings = m.optJSONArray("meetings"); morePast = m.optInt("morePast", 0);
                 Api.keep(this, "meetings", m.toString());
                 showMain();
             }, (msg, s) -> showMain());
             showMain();
+            pops.after(r);
         }, (msg, s) -> {
             if (s == 401) { Api.forget(this); showSignIn(); return; }
             if (home == null) showProblem(msg); else toast(msg);
@@ -133,7 +158,7 @@ public class MainActivity extends Activity {
     }
 
     // ================= screens =================
-    private void show(View v) { if (closeSheet != null) closeSheet.run(); root.removeAllViews(); toastView = null; root.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)); }
+    private void show(View v) { if (closeSheet != null) closeSheet.run(); pops.closeBell(); menuLayer = null; TextView keep = toastView; root.removeAllViews(); root.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)); pops.reattach(root); if (keep != null) root.addView(keep); }   // a toast stays its six seconds when the screen refreshes
 
     private LinearLayout page(ScrollView[] holder) {
         ScrollView sv = new ScrollView(this);
@@ -185,7 +210,7 @@ public class MainActivity extends Activity {
         top.addView(brandRow(34, 19), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView join = Look.text(this, "Join a meeting", 14, "mona-750", Look.INK, 21, 0);
         join.setPadding(Look.dp(this, 14), Look.dp(this, 9), Look.dp(this, 14), Look.dp(this, 9));
-        Look.box(this).fill(Look.G).r(999).on(join);
+        Look.box(this).fill(Look.G).r(999).on(join); join.setTag(Pops.R_BTN, Boolean.TRUE);
         join.setOnClickListener(v -> askCode());
         top.addView(join);
         screen.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 77)));
@@ -226,30 +251,55 @@ public class MainActivity extends Activity {
 
         if ("signup".equals(mode)) {
             EditText n = field(form, "Your name", Ui.NAME, false, name, 0);
+            n.requestFocus();
             EditText e = field(form, "Email", Ui.EMAIL, false, email, 14);
             EditText p = field(form, "Password (at least 8 characters)", Ui.PASSWORD, true, password, 14);
-            add(form, pill("Create account", v -> {
+            TextView[] cb = new TextView[1];
+            add(form, cb[0] = pill("Create account", v -> {
                 name = n.getText().toString().trim(); email = e.getText().toString().trim(); password = p.getText().toString();
-                send(err, body("action", "signup").put2("name", name).put2("email", email).put2("password", password), r -> showCode(email, "signup", r.optString("message")));
+                sendWith(cb[0], "Sending a code…", err, body("action", "signup").put2("name", name).put2("email", email).put2("password", password), r -> showCode(email, "signup", r.optString("message")));
             }), 17);
             add(form, switchLine("Have an account? ", "Sign in", v -> showSignIn()), 12);
         } else if ("code".equals(mode)) {
-            TextView nt = Look.text(this, (note == null || note.isEmpty() ? "Check your inbox for a 6-digit code." : note) + " The code is for " + email + ".", 14, "mona-400", Look.FG, 21, 0);
+            TextView nt = Look.text(this, codeNote(note), 14, "mona-400", Look.FG, 21, 0);
             nt.setPadding(Look.dp(this, 14), Look.dp(this, 12), Look.dp(this, 14), Look.dp(this, 12));
             Look.box(this).fill(Look.a(0.08f, Look.G)).r(12).on(nt);
             form.addView(nt);
             EditText c = field(form, "6-digit code", Ui.NUMBER, false, "", 14);
             c.setTypeface(android.graphics.Typeface.MONOSPACE); c.setTextSize(26); c.setLetterSpacing(0.35f); c.setGravity(Gravity.CENTER);
+            c.setFilters(new android.text.InputFilter[] { (src, st, en, dst, ds, de) -> { StringBuilder k = new StringBuilder(); for (int i = st; i < en; i++) if (Character.isDigit(src.charAt(i))) k.append(src.charAt(i)); int room = 6 - (dst.length() - (de - ds)); return k.length() > room ? k.substring(0, Math.max(0, room)) : k.toString(); } });
+            c.getLayoutParams().height = Look.dp(this, 65);               // the website's big code box
+            c.requestFocus();
             EditText np = "reset".equals(purpose) ? field(form, "New password (at least 8 characters)", Ui.PASSWORD, true, "", 14) : null;
-            add(form, pill("reset".equals(purpose) ? "Save and sign in" : "signup".equals(purpose) ? "Confirm and create account" : "Sign in", v -> {
+            TextView[] vb = new TextView[1];
+            add(form, vb[0] = pill("reset".equals(purpose) ? "Save and sign in" : "signup".equals(purpose) ? "Confirm and create account" : "Sign in", v -> {
+                if (c.getText().length() != 6) return;
                 Json b = body("action", "verify").put2("email", email).put2("code", c.getText().toString().trim());
                 if (np != null) b.put2("password", np.getText().toString());
-                send(err, b, r -> signedIn(r.optString("token")));
+                sendWith(vb[0], "Checking…", err, b, r -> signedIn(r.optString("token")));
             }), 17);
-            add(form, links("Send the code again", v -> send(err, "signup".equals(purpose)
+            vb[0].setAlpha(0.5f); vb[0].setEnabled(false);                 // like the website: ready once all 6 digits are in
+            c.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence q, int a1, int b1, int c1) { }
+                public void onTextChanged(CharSequence q, int a1, int b1, int c1) { }
+                public void afterTextChanged(android.text.Editable q) { boolean ok = q.length() == 6; vb[0].setEnabled(ok); if (busyBtn != vb[0]) vb[0].setAlpha(ok ? 1f : 0.5f); }
+            });
+            View lk = links("Send the code again", null, "Use another email", v -> showSignIn());
+            TextView again = (TextView) ((ViewGroup) lk).getChildAt(0);
+            int[] wait = { 60 };                                           // the website waits a minute before sending again
+            Runnable[] tick = new Runnable[1];
+            tick[0] = () -> {
+                if (!again.isAttachedToWindow() && wait[0] < 60) return;
+                again.setText(wait[0] > 0 ? "Send again in " + wait[0] + "s" : "Send the code again");
+                again.setTextColor(wait[0] > 0 ? Look.FAINT : Look.FG);
+                again.setEnabled(wait[0] <= 0);
+                if (wait[0] > 0) { wait[0]--; again.postDelayed(tick[0], 1000); }
+            };
+            tick[0].run();
+            again.setOnClickListener(v -> send(err, "signup".equals(purpose)
                     ? body("action", "signup").put2("name", name).put2("email", email).put2("password", password)
-                    : body("action", "code").put2("email", email).put2("purpose", purpose), r -> toast(r.optString("message", "A new code is on its way."))),
-                "Use another email", v -> showSignIn()), 12);
+                    : body("action", "code").put2("email", email).put2("purpose", purpose), r -> { nt.setText(codeNote(r.optString("message"))); wait[0] = 60; again.removeCallbacks(tick[0]); tick[0].run(); }));
+            add(form, lk, 12);
         } else {
             EditText e = field(form, "Email", Ui.EMAIL, false, email, 0);
             EditText p = field(form, "Password", Ui.PASSWORD, true, "", 14);
@@ -259,7 +309,10 @@ public class MainActivity extends Activity {
             };
             p.setImeOptions(EditorInfo.IME_ACTION_GO);
             p.setOnEditorActionListener((v, id, ev) -> { go.onClick(v); return true; });
-            add(form, pill("Sign in", go), 21);
+            TextView[] sb = new TextView[1];
+            View.OnClickListener go2 = v -> { email = e.getText().toString().trim(); sendWith(sb[0], "Signing in…", err, body("action", "password").put2("email", email).put2("password", p.getText().toString()), r -> signedIn(r.optString("token"))); };
+            p.setOnEditorActionListener((v, id, ev) -> { go2.onClick(v); return true; });
+            add(form, sb[0] = pill("Sign in", go2), 21);
             View.OnClickListener code = v -> askEmailCode(e, err, "signin"), reset = v -> askEmailCode(e, err, "reset");
             add(form, links("Email me a code instead", code, "Forgot password?", reset), 12);
             add(form, switchLine("New here? ", "Create an account", v -> { email = e.getText().toString().trim(); showSignUp(); }), 14);
@@ -356,7 +409,7 @@ public class MainActivity extends Activity {
         TextView b = Look.text(this, s, 15, "mona-400", Look.FG, 22.5f, 0);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(Look.dp(this, 49));
-        Look.box(this).border(Look.FG).r(999).on(b);
+        Look.box(this).border(Look.FG).r(999).on(b); b.setTag(Pops.R_BTN, Boolean.TRUE);
         b.setOnClickListener(on);
         return b;
     }
@@ -403,6 +456,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** "Check your inbox…" with the email in bold, like the website. */
+    private CharSequence codeNote(String note) {
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder((note == null || note.isEmpty() ? "Check your inbox for a 6-digit code." : note) + " The code is for ");
+        int at = b.length(); b.append(email); b.setSpan(new Pops.FontSpan(Look.font(this, "mona-700")), at, b.length(), 0); b.append(".");
+        return b;
+    }
+
     private void askEmailCode(EditText e, TextView err, String why) {
         email = e.getText().toString().trim();
         if (email.isEmpty()) { err.setText("Type your email first."); err.setVisibility(View.VISIBLE); return; }
@@ -414,8 +474,16 @@ public class MainActivity extends Activity {
         if (busy) return;
         busy = true;
         err.setVisibility(View.GONE);
-        Api.call(this, "/api/meet/email", b.o, r -> { busy = false; done.ok(r); }, (m, s) -> { busy = false; err.setText(m); err.setVisibility(View.VISIBLE); });
+        Api.call(this, "/api/meet/email", b.o, r -> { busy = false; idle(); done.ok(r); }, (m, s) -> { busy = false; idle(); err.setText(m); err.setVisibility(View.VISIBLE); });
     }
+    // the website's button says what it's doing while it waits (Signing in…, Sending a code…, Checking…)
+    private TextView busyBtn; private CharSequence busyWas;
+    private void sendWith(TextView btn, String label, TextView err, Json b, Api.Done done) {
+        if (busy) return;
+        busyBtn = btn; busyWas = btn.getText(); btn.setText(label); btn.setAlpha(0.5f);
+        send(err, b, done);
+    }
+    private void idle() { if (busyBtn != null) { busyBtn.setText(busyWas); busyBtn.setAlpha(1f); busyBtn = null; } }
 
     private static void add(LinearLayout col, View v, int gapDp) { Ui.add(col, v, gapDp); }
 
@@ -458,7 +526,14 @@ public class MainActivity extends Activity {
         col.setPadding(Look.dp(this, 14), Look.dp(this, 16), Look.dp(this, 14), Look.dp(this, 40));
         col.setClipChildren(false); col.setClipToPadding(false);
         sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        JSONObject pause = home.optJSONObject("pause");
+        if (pause != null && pause.optBoolean("restricted")) {          // the website shows it above every page
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pl.leftMargin = pl.rightMargin = Look.dp(this, 2); pl.bottomMargin = Look.dp(this, 16);
+            col.addView(pops.paused(pause, this::refresh), pl);
+        }
         if ("meetings".equals(tab)) meetingsTab(col); else homeTab(col);
+        if (!tab.equals(shownTab)) { if (shownTab != null) Pops.fadeUp(col, 180, 4); shownTab = tab; }
         frame.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         screen.addView(frame);
         screen.setFocusableInTouchMode(true);
@@ -489,7 +564,11 @@ public class MainActivity extends Activity {
         // the bell is 42 x 42; its holder is 4 bigger all round so the red count isn't cut off
         FrameLayout bell = new FrameLayout(this);
         int o = Look.dp(this, 4);
-        bell.addView(ib("bell", unread > 0 ? unread + " new notifications" : "Notifications", v -> Ui.page(this, "Notifications", "/#home")), new FrameLayout.LayoutParams(Look.dp(this, 42), Look.dp(this, 42), Gravity.CENTER));
+        View bellBtn = ib("bell", unread > 0 ? unread + " new notifications" : "Notifications", null);
+        bellView = bellBtn;
+        bell.addView(bellBtn, new FrameLayout.LayoutParams(Look.dp(this, 42), Look.dp(this, 42), Gravity.CENTER));
+        TextView[] dotRef = new TextView[1];
+        bellBtn.setOnClickListener(v -> pops.bell((FrameLayout) root.getChildAt(0), home, () -> { if (dotRef[0] != null) dotRef[0].setVisibility(View.GONE); bellBtn.setContentDescription("Notifications"); Api.keep(this, "home", kept(home)); }));
         if (unread > 0) {
             TextView dot = Look.text(this, unread > 9 ? "9+" : String.valueOf(unread), 11, "mona-850", Look.WHITE, 16.5f, 0);
             dot.setGravity(Gravity.CENTER);
@@ -497,6 +576,7 @@ public class MainActivity extends Activity {
             dot.setMinWidth(Look.dp(this, 20));
             Look.box(this).fill(Look.CORAL).border(Look.BG, 2).r(10).on(dot);
             bell.addView(dot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Look.dp(this, 20), Gravity.END | Gravity.TOP));
+            dotRef[0] = dot;
         }
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Look.dp(this, 50), Look.dp(this, 50));
         bl.leftMargin = Look.dp(this, 6) - o; bl.topMargin = -o; bl.rightMargin = -o; bl.bottomMargin = -o;
@@ -545,7 +625,9 @@ public class MainActivity extends Activity {
         sv.addView(sb, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         int w = Math.min(Look.dp(this, 310), (int) (getResources().getDisplayMetrics().widthPixels * 0.86f));
         layer.addView(sv, new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT));
-        Runnable close = () -> screen.removeView(layer);
+        menuItems.clear();
+        menuLayer = layer;
+        Runnable close = () -> closeMenu(true);
         scrim.setOnClickListener(v -> close.run());
 
         // brand: logo + "Olexweb Meet" (Meet in green)
@@ -570,6 +652,7 @@ public class MainActivity extends Activity {
         nb.addView(plus, new LinearLayout.LayoutParams(Look.dp(this, 20), Look.dp(this, 20)));
         nb.addView(Look.text(this, "New meeting", 15, "mona-750", Look.INK, 22.5f, 0), lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 8));
         nb.setOnClickListener(v -> { close.run(); newMeeting(); });
+        menuItems.put("new", nb);
         LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nl.leftMargin = Look.dp(this, 2); nl.rightMargin = Look.dp(this, 2); nl.bottomMargin = Look.dp(this, 14);
         sb.setClipChildren(false); sb.setClipToPadding(false);
@@ -610,6 +693,7 @@ public class MainActivity extends Activity {
                 row.addView(b);
             }
             row.setOnClickListener(v -> { close.run(); go(id); });
+            menuItems.put(id, row);
             LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rl.topMargin = Look.dp(this, 3);
             sb.addView(row, rl);
@@ -642,6 +726,30 @@ public class MainActivity extends Activity {
         ml.topMargin = Look.dp(this, 12);
         sb.addView(me, ml);
         screen.addView(layer);
+        if (!Pops.still) {                       // the website's drawer slides in (.38 s) while the dim fades in (.3 s)
+            sv.setTranslationX(-w * 1.04f);
+            sv.animate().translationX(0).setDuration(380).setInterpolator(Pops.EASE).start();
+            scrim.setAlpha(0f);
+            scrim.animate().alpha(1f).setDuration(300).start();
+        }
+    }
+
+    private FrameLayout menuLayer;
+    private final java.util.Map<String, View> menuItems = new java.util.HashMap<>();
+    private View bellView;
+    View menuItem(String id) { return menuLayer == null ? null : menuItems.get(id); }
+    View bellView() { return bellView; }
+    void openMenuNow() { if (menuLayer == null) openMenu(); }
+    /** Closes the menu: it slides back out like the website's (or at once). */
+    void closeMenu(boolean slide) {
+        FrameLayout layer = menuLayer;
+        if (layer == null) return;
+        menuLayer = null;
+        ViewGroup parent = (ViewGroup) layer.getParent();
+        if (!slide || Pops.still || parent == null) { if (parent != null) parent.removeView(layer); return; }
+        View scrim = layer.getChildAt(0), sv = layer.getChildAt(1);
+        scrim.animate().alpha(0f).setDuration(300).start();
+        sv.animate().translationX(-sv.getWidth() * 1.04f).setDuration(380).setInterpolator(Pops.EASE).withEndAction(() -> parent.removeView(layer)).start();
     }
 
     /** A menu choice: Home and Meetings are the app's own screens; the rest are the website's pages, signed in. */
@@ -656,7 +764,7 @@ public class MainActivity extends Activity {
             case "earn": Ui.page(this, "Earn", "/#earn"); return;
             case "billing": Ui.page(this, "Billing", "/#billing"); return;
             case "help": Ui.page(this, "Help", "/#help"); return;
-            case "whatsnew": Ui.page(this, "What’s new", "/#whatsnew"); return;
+            case "whatsnew": pops.announce(true); return;
             case "settings": Ui.page(this, "Settings", "/#settings"); return;
             default: return;
         }
@@ -704,14 +812,30 @@ public class MainActivity extends Activity {
             TextView tt = Look.text(this, nx.optString("title", "Meeting"), 15, "mona-700", Look.WHITE, 22.5f, 0);
             t.addView(tt);
             boolean live = !nx.isNull("startedAt");
-            t.addView(Look.text(this, live ? "Happening now" : "Starts in " + countdown(nx.optString("startsAt")), 12.5f, "mona-400", Look.a(0.75f, Look.WHITE), 18.75f, 0));
+            if (live) t.addView(Look.text(this, "Happening now", 12.5f, "mona-400", Look.a(0.75f, Look.WHITE), 18.75f, 0));
+            else {                                                       // "Starts in" and the website's big ticking clock
+                LinearLayout cdRow = Ui.row(this);
+                cdRow.setGravity(Gravity.NO_GRAVITY); cdRow.setBaselineAligned(true);
+                cdRow.addView(Look.text(this, "Starts in ", 12.5f, "mona-400", Look.a(0.75f, Look.WHITE), 18.75f, 0));
+                TextView cd = Look.text(this, countdown(nx.optString("startsAt")), 22, "mona-850", Look.a(0.75f, Look.WHITE), 33, 0.44f);
+                cd.setFontFeatureSettings("tnum");
+                cdRow.addView(cd);
+                t.addView(cdRow);
+                String at = nx.optString("startsAt");
+                Runnable[] tick = new Runnable[1];
+                tick[0] = () -> { if (!cd.isAttachedToWindow()) return; cd.setText(countdown(at)); cd.postDelayed(tick[0], 1000); };
+                cd.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    public void onViewAttachedToWindow(View v) { cd.removeCallbacks(tick[0]); cd.postDelayed(tick[0], 1000); }
+                    public void onViewDetachedFromWindow(View v) { cd.removeCallbacks(tick[0]); }
+                });
+            }
             r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) {{ leftMargin = Look.dp(MainActivity.this, 10); }});
             card.addView(r);
             TextView join = Look.text(this, live ? "Join" : "Open room", 14, "mona-750", 0xff111111, 21, 0);
             join.setGravity(Gravity.CENTER);
             join.setPadding(Look.dp(this, 15), 0, Look.dp(this, 15), 0);
             join.setMinHeight(Look.dp(this, 41));
-            Look.box(this).fill(Look.WHITE).r(999).on(join);
+            Look.box(this).fill(Look.WHITE).r(999).on(join); join.setTag(Pops.R_BTN, Boolean.TRUE);
             join.setOnClickListener(v -> CallScreen.open(this, Api.BASE + "/" + nx.optString("code")));
             LinearLayout.LayoutParams jl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             jl.gravity = Gravity.END; jl.topMargin = Look.dp(this, 10);
@@ -761,6 +885,7 @@ public class MainActivity extends Activity {
         r2.addView(tile("Earn", "wallet", Look.SUN, Look.a(0.14f, Look.SUN), Look.box(this).grad(135, 0xff2b2a1e, 0xff151510).r(18).decor(Look.a(0.12f, Look.WHITE)), 0xfff2efe9, v -> go("earn")), tl(10));
         add(col, r1, 16);
         add(col, r2, 10);
+        if (Pops.lockedFor(home)) add(col, pops.proLocked(home), 16);   // the website's "You're on Free" card
 
         // Coming up
         LinearLayout card = section("Coming up", "All meetings", v -> { tab = "meetings"; showMain(); });
@@ -775,6 +900,7 @@ public class MainActivity extends Activity {
         View flame = Look.iconBox(this, "flame", 70, 38, Look.SUN, null);
         new Look.Box(this).r(22).radial(0.5f, 0.7f, 49.5f, 49.5f, Look.a(0.45f, Look.SUN), 1f).fill(Look.a(0.1f, Look.G)).on(flame);
         sk.addView(flame, new LinearLayout.LayoutParams(Look.dp(this, 70), Look.dp(this, 70)));
+        Pops.flicker(flame);                                            // the website's flame flickers
         TextView n = Look.text(this, String.valueOf(streak), 34, "mona-850", Look.FG, 34, 0);
         add(sk, center(n), 10);
         add(sk, center(Look.text(this, "week" + (streak == 1 ? "" : "s") + " in a row", 15, "mona-400", Look.DIM, 22.5f, 0)), 10);
@@ -1033,6 +1159,7 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         if (go) Look.box(this).fill(Look.G).border(Look.G).r(999).on(b);
         else Look.box(this).border(Look.LINE).r(999).on(b);
+        b.setTag(Pops.R_BTN, Boolean.TRUE);
         b.setOnClickListener(on);
         return b;
     }
@@ -1125,6 +1252,7 @@ public class MainActivity extends Activity {
         b.setCompoundDrawablePadding(Look.dp(this, 8));
         Look.box(this).fill(Look.G).border(Look.G).r(999).on(b);
         b.setOnClickListener(on);
+        b.setTag(Pops.R_BTN, Boolean.TRUE);
         return b;
     }
 
@@ -1191,6 +1319,7 @@ public class MainActivity extends Activity {
             b.setGravity(Gravity.CENTER);
             if ("go".equals(kind)) Look.box(this).fill(Look.G).border(Look.G).r(999).on(b);
             else Look.box(this).border("quiet".equals(kind) ? Look.LINE : Look.LINE2).r(999).on(b);
+        b.setTag(Pops.R_BTN, Boolean.TRUE);
             b.setOnClickListener((View.OnClickListener) it[2]);
             LinearLayout.LayoutParams bl = Look.glowLp(this, 0, Look.dp(this, 41), 1, 24);
             if (i % 2 == 1) bl.leftMargin += Look.dp(this, 8);
@@ -1284,8 +1413,11 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         l.bottomMargin = Look.dp(this, 22);
         root.addView(t, l);
-        t.setAlpha(0f); t.setTranslationY(Look.dp(this, 10));
-        t.animate().alpha(1f).translationY(0).setDuration(300).start();
+        if (!Pops.still) {
+            t.measure(View.MeasureSpec.makeMeasureSpec(getResources().getDisplayMetrics().widthPixels, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
+            t.setAlpha(0f); t.setTranslationX(t.getMeasuredWidth() / 2f); t.setTranslationY(Look.dp(this, 4));
+            t.animate().alpha(1f).translationX(0).translationY(0).setDuration(300).setInterpolator(Pops.EASE).start();
+        }
         toastView = t;
         root.postDelayed(toastOff, 6000);
     }
@@ -1323,10 +1455,14 @@ public class MainActivity extends Activity {
         head.addView(x, new LinearLayout.LayoutParams(Look.dp(this, 34), Look.dp(this, 34)));
         card.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 34)));
         View page = screen.getChildCount() > 0 ? screen.getChildAt(0) : null;
-        if (page != null && android.os.Build.VERSION.SDK_INT >= 31) page.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(Look.px(this, 6), Look.px(this, 6), android.graphics.Shader.TileMode.CLAMP));
+        android.graphics.Bitmap behind = Pops.blurred(screen, 6);   // the website blurs the page behind its sheets
+        if (behind != null) {
+            android.graphics.drawable.BitmapDrawable bd = new android.graphics.drawable.BitmapDrawable(getResources(), behind);
+            bd.setFilterBitmap(true);
+            layer.setBackground(bd);
+        }
         closeSheet = () -> {
             screen.removeView(layer);
-            if (page != null && android.os.Build.VERSION.SDK_INT >= 31) page.setRenderEffect(null);
             closeSheet = null;
         };
         scrim.setOnClickListener(v -> { if (closeSheet != null) closeSheet.run(); });
@@ -1336,7 +1472,10 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (pops.back()) return;
         if (closeSheet != null) { closeSheet.run(); return; }
+        if (menuLayer != null) { closeMenu(true); return; }
+        if (pops.bellOpen()) { pops.closeBell(); return; }
         super.onBackPressed();
     }
 
@@ -1691,7 +1830,7 @@ public class MainActivity extends Activity {
         TextView go = Look.text(this, s.saving ? "Saving…" : s.edit != null ? "Save" : "Schedule", 15, "mona-750", Look.INK, 22.5f, 0);
         go.setGravity(Gravity.CENTER);
         go.setPadding(Look.dp(this, 21), 0, Look.dp(this, 21), 0);
-        Look.box(this).fill(Look.G).border(Look.G).r(999).on(go);
+        Look.box(this).fill(Look.G).border(Look.G).r(999).on(go); go.setTag(Pops.R_BTN, Boolean.TRUE);
         go.setOnClickListener(v -> savePlan(card, s));
         btns.addView(Look.glow(go, Look.a(0.3f, Look.G), 8, 24, 999), Look.glowLp(this, ViewGroup.LayoutParams.WRAP_CONTENT, Look.dp(this, 49), 0, 24));
         TextView no = Look.text(this, "Cancel", 15, "mona-750", Look.DIM, 22.5f, 0);
@@ -1866,6 +2005,7 @@ public class MainActivity extends Activity {
             b.setGravity(Gravity.CENTER);
             b.setPadding(Look.dp(this, 21), 0, Look.dp(this, 21), 0);
             if ("go".equals(kind)) Look.box(this).fill(Look.G).border(Look.G).r(999).on(b); else Look.box(this).border(Look.LINE2).r(999).on(b);
+        b.setTag(Pops.R_BTN, Boolean.TRUE);
             b.setOnClickListener((View.OnClickListener) it[2]);
             b.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
             int w = b.getMeasuredWidth() + Look.dp(this, 8);
@@ -1970,6 +2110,36 @@ public class MainActivity extends Activity {
         f.setPadding(p, Ui.dp(this, 8), p, 0);
         f.addView(v);
         return f;
+    }
+
+    // ---------- for the pop-ups ----------
+    FrameLayout rootView() { return root; }
+    JSONObject homeData() { return home; }
+    void say(String s) { toast(s); }
+    void goPage(String id) { go(id); }
+    /** Sends something to Meet when the answer doesn't matter (seen, read, came back). */
+    void post(String path, JSONObject b) { Api.call(this, path, b, r -> { }, (m, s) -> { }); }
+    /** A notice's link: a meeting opens the call; a part of the app opens there; other Meet pages open signed in. */
+    void openLink(String link) {
+        Uri u = Uri.parse(link.startsWith("http") ? link : Api.BASE + (link.startsWith("/") ? "" : "/") + link);
+        if (!Api.HOST.equals(u.getHost()) && !"olexweb.com".equals(u.getHost())) { Ui.openOutside(this, u); return; }
+        String path = u.getPath() == null ? "/" : u.getPath(), frag = u.getFragment();
+        Matcher m = CODE.matcher(path);
+        if (m.find() && !path.contains("/h/")) { CallScreen.open(this, u.toString()); return; }
+        if (("/".equals(path) || "/meet".equals(path) || path.isEmpty()) && frag != null) {
+            if ("home".equals(frag) || "meetings".equals(frag)) { tab = frag; showMain(); return; }
+            go(frag); return;
+        }
+        Ui.page(this, "Olexweb Meet", u.getPath() + (u.getQuery() == null ? "" : "?" + u.getQuery()) + (frag == null ? "" : "#" + frag));
+    }
+
+    // the website's buttons shrink a little while pressed (.btn:active)
+    private View pressedBtn;
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { Pops.pressed(pressedBtn, false); pressedBtn = Pops.btnAt(getWindow().getDecorView(), e.getRawX(), e.getRawY()); Pops.pressed(pressedBtn, true); }
+        boolean r = super.dispatchTouchEvent(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { Pops.pressed(pressedBtn, false); pressedBtn = null; }
+        return r;
     }
 
     private String myName() { JSONObject me = home == null ? null : home.optJSONObject("me"); return me == null ? "" : me.optString("name", ""); }
