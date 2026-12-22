@@ -6,7 +6,7 @@ const KP = { tool: 'tools', update: 'updates', guide: 'guides', alert: 'alerts',
 const KN = { tool: 'Tool', update: 'Tech update', guide: 'How-to', alert: 'Safety alert', story: 'Tech story' }
 const x = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 export async function GET() {
-  const items = (await liveEntries().catch(() => [])).slice(0, 50)
+  const items = (await liveEntries()).slice(0, 50)
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
 <title>Olexweb: tools, tech updates, how-tos and safety alerts</title><link>${SITE}/tools</link>

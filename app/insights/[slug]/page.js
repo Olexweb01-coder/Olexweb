@@ -11,7 +11,7 @@ import { PREFERRED_BADGE } from '@/lib/site/badge'
 
 export const revalidate = 86400   // Install 78: once a day (publishing and edits refresh it at once)
 export const dynamicParams = true
-export async function generateStaticParams() { return (await getPosts()).map((a) => ({ slug: a.slug })) }
+export async function generateStaticParams() { return (await getPosts().catch(() => [])).map((a) => ({ slug: a.slug })) }   // database unreachable while building: none pre-built, each page is made on its first visit
 const cap = (s, n) => (s.length <= n ? s : s.slice(0, s.lastIndexOf(' ', n - 1)) + '\u2026')
 // Text may contain [words](address). Only the site's own pages and this article's sources become links; anything else stays plain words.
 const LINK = /\[([^\]]{1,120})\]\(([^)\s]{1,400})\)/g
