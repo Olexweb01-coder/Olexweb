@@ -1,283 +1,234 @@
 package com.olexweb.meet;
 
-import android.app.AlertDialog;
-import android.app.Dialog;
+import android.content.Context;
+import android.graphics.BlurMaskFilter;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.view.Gravity;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
 import android.webkit.WebView;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
- * The app's own call screen: the top bar (meeting name, encryption, people, time, recording), the controls (microphone,
- * camera, hand, reactions, chat, people, more, leave), and the chat and people sheets. The meeting itself (voices, video,
- * encryption) runs in the page underneath, which reports its state here a few times a second and does what the
- * buttons ask (window.__olexCall on the page).
+ * The call's top bar and controls, drawn by the app as native views. They look exactly like the website's call bars
+ * because they are drawn from them: a few times a second the page reports what its own bars show (mirror.js: where
+ * each piece sits, its colours, words, icons and badges), and a tap here presses the matching button in the call.
+ * While a menu, panel or window is open over the bars, the website's own bars show instead.
  */
-final class CallBars {
-    private final CallScreen a;
+final class CallBars extends View {
     private final WebView web;
-    final LinearLayout top, bottom;
-    private final TextView title, sub, rec;
-    private final TextView mic, cam, hand, chat, people;
-    private JSONObject s = new JSONObject();
-    private Dialog chatSheet, peopleSheet;
-    private LinearLayout chatList, peopleList;
-    private ScrollView chatScroll;
-    private String chatSeen = "";
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private List<Item> items = new ArrayList<>();
+    private String last = "";
+    private float scale = 1;
+    private boolean running;
+    private int downTap = -1;
 
-    CallBars(CallScreen a, WebView web) {
-        this.a = a; this.web = web;
-        top = Ui.row(a);
-        top.setBackgroundColor(Ui.BG);
-        top.setPadding(Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 12), Ui.dp(a, 6));
-        TextView home = Ui.text(a, "⌂", 24, Ui.TEXT, false);
-        home.setGravity(Gravity.CENTER);
-        home.setContentDescription("Meet home (the call carries on)");
-        home.setOnClickListener(v -> a.goHome());
-        top.addView(home, new LinearLayout.LayoutParams(Ui.dp(a, 48), Ui.dp(a, 48)));
-        LinearLayout names = Ui.column(a);
-        title = Ui.text(a, "", 17, Ui.TEXT, true); title.setSingleLine(true);
-        sub = Ui.text(a, "", 13, Ui.SOFT, false); sub.setSingleLine(true);
-        names.addView(title); names.addView(sub);
-        names.setOnClickListener(v -> { if (s.optBoolean("safety", true)) js("security", null); });
-        top.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        rec = Ui.text(a, "● REC", 13, Ui.RED, true);
-        rec.setVisibility(View.GONE);
-        top.addView(rec);
-
-        bottom = Ui.row(a);
-        bottom.setBackgroundColor(Ui.CARD);
-        bottom.setPadding(Ui.dp(a, 4), Ui.dp(a, 8), Ui.dp(a, 4), Ui.dp(a, 10));
-        mic = control("🎤", "Mute", v -> js("mic", null));
-        cam = control("📷", "Camera", v -> js(s.optBoolean("camOk") ? "cam" : "ask", null));
-        hand = control("✋", "Hand", v -> js("hand", null));
-        TextView react = control("😊", "React", v -> reactions());
-        chat = control("💬", "Chat", v -> openChat());
-        people = control("👥", "People", v -> openPeople());
-        TextView more = control("⋯", "More", v -> more());
-        TextView leave = control("✕", "Leave", v -> js("leave", null));
-        leave.setTextColor(Ui.RED);
-        for (TextView t : new TextView[] { mic, cam, hand, react, chat, people, more, leave })
-            bottom.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        show(false);
+    /** One piece of the bars: a box, an icon, a picture or words. */
+    private static final class Item {
+        RectF box; float o = 1; int bg, bc, ringC, glowC; float bw, ringW, glowY, glowBlur; float[] r;
+        int tap = -1;
+        List<Object[]> texts; float fs, ell; int fw = 400, fc; String ff = "mona"; boolean num; String fst = "";
+        JSONObject svg; boolean img;
     }
 
-    private TextView control(String icon, String label, View.OnClickListener on) {
-        TextView t = Ui.text(a, icon + "\n" + label, 11, Ui.TEXT, false);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
-        t.setOnClickListener(on);
-        return t;
+    CallBars(Context c, WebView web) {
+        super(c);
+        this.web = web;
+        setLayerType(LAYER_TYPE_SOFTWARE, null);          // soft glows (BlurMaskFilter) need it
+        setVisibility(GONE);
     }
 
-    void show(boolean on) {
-        top.setVisibility(on ? View.VISIBLE : View.GONE);
-        bottom.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (!on) { dismiss(chatSheet); dismiss(peopleSheet); }
-    }
-    private static void dismiss(Dialog d) { try { if (d != null && d.isShowing()) d.dismiss(); } catch (Exception ignored) { } }
-
-    /** The page's report: what to show. */
-    void update(JSONObject st) {
-        s = st;
-        show(true);
-        title.setText(st.optString("title", "Meeting"));
-        paintSub();
-        sub.removeCallbacks(tick); sub.postDelayed(tick, 1000);
-        rec.setVisibility(st.optBoolean("recording") ? View.VISIBLE : View.GONE);
-        rec.setText(st.optBoolean("recPaused") ? "❚❚ REC" : "● REC");
-        boolean speak = st.optBoolean("canSpeak");
-        mic.setVisibility(speak ? View.VISIBLE : View.GONE);
-        mic.setText(st.optBoolean("mic") ? "🎤\nMute" : "🔇\nUnmute");
-        mic.setTextColor(st.optBoolean("mic") ? Ui.TEXT : Ui.RED);
-        boolean camOk = st.optBoolean("camOk"), canAsk = st.optBoolean("canAsk");
-        cam.setVisibility(camOk || canAsk ? View.VISIBLE : View.GONE);
-        if (camOk) cam.setText(st.optBoolean("cam") ? "📷\nCamera off" : "📷\nCamera");
-        else cam.setText(st.optBoolean("asked") ? "📷\nAsked" : "📷\nAsk cam");
-        hand.setTextColor(st.optBoolean("hand") ? Ui.GOLD : Ui.TEXT);
-        hand.setText(st.optBoolean("hand") ? "✋\nLower" : "✋\nHand");
-        int unread = st.optInt("unread", 0);
-        chat.setText(unread > 0 ? "💬\nChat (" + unread + ")" : "💬\nChat");
-        chat.setTextColor(unread > 0 ? Ui.GREEN : Ui.TEXT);
-        int hands = 0; JSONArray ps = st.optJSONArray("people");
-        if (ps != null) for (int i = 0; i < ps.length(); i++) { JSONObject p = ps.optJSONObject(i); if (p != null && !p.optBoolean("me") && p.optBoolean("hand")) hands++; }
-        people.setText(hands > 0 && st.optBoolean("boss") ? "👥\n" + hands + " ✋" : "👥\nPeople");
-        if (chatSheet != null && chatSheet.isShowing()) { fillChat(); js("read", null); }
-        if (peopleSheet != null && peopleSheet.isShowing()) fillPeople();
+    void start() { if (running) return; running = true; h.post(poll); }
+    void stop() {
+        running = false; h.removeCallbacks(poll);
+        items = new ArrayList<>(); last = ""; setVisibility(GONE);
+        web.evaluateJavascript("window.__olexMirrorOff&&__olexMirrorOff()", null);
     }
 
-    // the time keeps moving even when the page has nothing new to say
-    private final Runnable tick = new Runnable() { @Override public void run() { if (top.getVisibility() != View.VISIBLE) return; paintSub(); sub.postDelayed(this, 1000); } };
-    private void paintSub() {
-        int n = s.optInt("count", 1);
-        long at = s.optLong("startedAt", System.currentTimeMillis());
-        long sec = Math.max(0, (System.currentTimeMillis() - at) / 1000);
-        String time = sec >= 3600 ? String.format(Locale.ROOT, "%d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60) : String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60);
-        String lock = s.optBoolean("keyBad") ? "⚠ Check security" : s.optBoolean("secured") ? "🔒 Encrypted" : s.optBoolean("safety", true) ? "Securing…" : "🔒 Secure link";
-        sub.setText(lock + "  ·  " + n + (n == 1 ? " person" : " people") + "  ·  " + time + (s.optBoolean("weak") ? "  ·  weak connection" : ""));
-    }
-
-    private void js(String action, String arg) {
-        String a1 = JSONObject.quote(action), a2 = arg == null ? "null" : JSONObject.quote(arg);
-        web.evaluateJavascript("window.__olexCall&&window.__olexCall(" + a1 + "," + a2 + ")", null);
-    }
-
-    private void reactions() {
-        JSONArray r = s.optJSONArray("reactions");
-        List<String> all = new ArrayList<>();
-        if (r != null) for (int i = 0; i < r.length(); i++) all.add(r.optString(i));
-        if (all.isEmpty()) return;
-        new AlertDialog.Builder(a).setTitle("React").setItems(all.toArray(new String[0]), (d, i) -> js("react", all.get(i))).show();
-    }
-
-    private void more() {
-        List<String> items = new ArrayList<>(); List<Runnable> acts = new ArrayList<>();
-        String link = s.optString("link", "");
-        if (!link.isEmpty()) { items.add("Invite people (share the link)"); acts.add(() -> Ui.share(a, s.optString("title"), link)); }
-        if (s.optBoolean("canShare")) { items.add(s.optBoolean("screen") ? "■ Stop sharing your screen" : "Share your screen"); acts.add(() -> js("share", null)); }
-        boolean pro = s.optBoolean("pro"), boss = s.optBoolean("boss");
-        String P = pro ? "" : "  · PRO";
-        if (s.optBoolean("canRec")) {
-            if (s.optBoolean("myRec")) {
-                items.add("■ Stop recording (saves to your phone)"); acts.add(() -> js("rec", null));
-                items.add(s.optBoolean("myRecPaused") ? "● Resume recording" : "❚❚ Pause recording"); acts.add(() -> js("pause", null));
-            } else { items.add("● Record this meeting"); acts.add(() -> js("rec", null)); }
-            items.add(s.optBoolean("noting") ? "Stop AI notes" : "AI notes"); acts.add(() -> js("notes", null));
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            web.evaluateJavascript("window.__olexMirror?__olexMirror():null", v -> {
+                try { if (v != null && !"null".equals(v)) take(new JSONArray("[" + v + "]").getString(0)); } catch (Exception ignored) { }
+            });
+            h.postDelayed(this, 250);
         }
-        if (boss) {
-            items.add("Poll or quiz" + P); acts.add(() -> js("poll", null));
-            if (s.optBoolean("files", true)) { items.add("Share a file" + P); acts.add(() -> js("file", null)); }
-            items.add((s.optBoolean("cc") ? "Live captions: on (turn off)" : "Live captions") + (s.optBoolean("cc") ? "" : P)); acts.add(() -> js("captions", null));
+    };
+
+    private void take(String json) throws Exception {
+        if (json.equals(last)) return;
+        last = json;
+        JSONObject j = new JSONObject(json);
+        if (!j.optBoolean("on")) { items = new ArrayList<>(); setVisibility(GONE); return; }
+        scale = (float) j.optDouble("dpr", getResources().getDisplayMetrics().density);
+        JSONArray a = j.optJSONArray("items");
+        List<Item> list = new ArrayList<>();
+        for (int i = 0; a != null && i < a.length(); i++) list.add(item(a.getJSONObject(i)));
+        items = list;
+        setVisibility(VISIBLE);
+        invalidate();
+    }
+
+    private Item item(JSONObject o) {
+        Item it = new Item();
+        float x = f(o, "x"), y = f(o, "y");
+        it.box = new RectF(x, y, x + f(o, "w"), y + f(o, "h"));
+        it.o = (float) o.optDouble("o", 1);
+        it.bg = (int) o.optLong("bg", 0);
+        if (o.has("bw")) { it.bw = f(o, "bw"); it.bc = (int) o.optLong("bc"); }
+        JSONArray r = o.optJSONArray("r");
+        if (r != null) it.r = new float[] { (float) r.optDouble(0), (float) r.optDouble(1), (float) r.optDouble(2), (float) r.optDouble(3) };
+        JSONArray ring = o.optJSONArray("ring");
+        if (ring != null) { it.ringW = (float) ring.optDouble(0); it.ringC = (int) ring.optLong(1); }
+        JSONArray g = o.optJSONArray("glow");
+        if (g != null) { it.glowC = (int) g.optLong(0); it.glowY = (float) g.optDouble(1); it.glowBlur = (float) g.optDouble(2); }
+        it.tap = o.optInt("tap", -1);
+        it.svg = o.optJSONObject("svg");
+        it.img = o.has("img");
+        JSONArray t = o.optJSONArray("tx");
+        if (t != null) {
+            it.texts = new ArrayList<>();
+            for (int i = 0; i < t.length(); i++) { JSONObject s = t.optJSONObject(i); it.texts.add(new Object[] { s.optString("s"), f(s, "x"), f(s, "y"), f(s, "h") }); }
+            it.fs = f(o, "fs"); it.fw = o.optInt("fw", 400); it.fc = (int) o.optLong("fc"); it.ff = o.optString("ff", "mona"); it.num = o.optBoolean("num"); it.fst = o.optString("fst", ""); it.ell = f(o, "ell");
         }
-        if (s.optBoolean("videoSwitch")) { items.add("Switch to video" + P); acts.add(() -> js("video", null)); }
-        if (s.optBoolean("qa")) { items.add("Questions"); acts.add(() -> js("questions", null)); }
-        items.add(s.optBoolean("saver") ? "Data saver: on (turn off)" : "Data saver (voices only, no cameras)"); acts.add(() -> js("saver", null));
-        if (s.optBoolean("safety", true)) { items.add("Safety check (encryption)"); acts.add(() -> js("security", null)); }
-        items.add("More tools (slides, music, breakout rooms…)"); acts.add(() -> js("tools", null));
-        items.add("Back to Meet home (the call carries on)"); acts.add(a::goHome);
-        new AlertDialog.Builder(a).setItems(items.toArray(new String[0]), (d, i) -> acts.get(i).run()).show();
+        return it;
+    }
+    private static float f(JSONObject o, String k) { return (float) o.optDouble(k, 0); }
+
+    // ---------- drawing ----------
+    @Override protected void onDraw(Canvas c) {
+        c.save();
+        c.scale(scale, scale);
+        for (Item it : items) draw(c, it);
+        c.restore();
     }
 
-    // ---------- sheets ----------
-    private Dialog sheet(String heading, LinearLayout body, View footer) {
-        Dialog d = new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout box = Ui.column(a);
-        box.setBackground(Ui.round(a, Ui.BG, Ui.LINE, 18));
-        box.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 14));
-        LinearLayout head = Ui.row(a);
-        head.addView(Ui.text(a, heading, 18, Ui.TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView x = Ui.text(a, "✕", 20, Ui.TEXT, false);
-        x.setPadding(Ui.dp(a, 12), 0, Ui.dp(a, 4), 0);
-        x.setOnClickListener(v -> d.dismiss());
-        head.addView(x);
-        box.addView(head);
-        ScrollView sv = new ScrollView(a);
-        sv.addView(body);
-        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        sl.topMargin = Ui.dp(a, 10);
-        box.addView(sv, sl);
-        if (footer != null) Ui.add(box, footer, 10);
-        d.setContentView(box);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (int) (a.getResources().getDisplayMetrics().heightPixels * 0.75));
-            w.setGravity(Gravity.BOTTOM);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    private Path round(RectF b, float[] r, float inset) {
+        Path path = new Path();
+        RectF x = new RectF(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
+        float[] rr = new float[8];
+        for (int i = 0; i < 4; i++) { float v = r == null ? 0 : Math.max(0, Math.min(r[i] - inset, Math.min(x.width(), x.height()) / 2)); rr[i * 2] = v; rr[i * 2 + 1] = v; }
+        path.addRoundRect(x, rr, Path.Direction.CW);
+        return path;
+    }
+
+    private static int alpha(int col, float o) { int a = Math.round(((col >>> 24) & 255) * o); return (a << 24) | (col & 0xffffff); }
+
+    private void draw(Canvas c, Item it) {
+        if (it.glowC != 0) {
+            glowPaint.setColor(alpha(it.glowC, it.o));
+            glowPaint.setMaskFilter(new BlurMaskFilter(Math.max(1, it.glowBlur / 2), BlurMaskFilter.Blur.NORMAL));
+            c.save(); c.translate(0, it.glowY); c.drawPath(round(it.box, it.r, 0), glowPaint); c.restore();
         }
-        if (body == chatList) chatScroll = sv;
-        return d;
-    }
-
-    private void openChat() {
-        chatList = Ui.column(a);
-        LinearLayout foot = Ui.column(a);
-        LinearLayout r = Ui.row(a);
-        EditText in = Ui.field(a, "Message everyone", Ui.PLAIN);
-        in.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        TextView send = Ui.button(a, "Send", true, null);
-        View.OnClickListener go = v -> { String t = in.getText().toString().trim(); if (t.isEmpty()) return; js("chat", t); in.setText(""); };
-        send.setOnClickListener(go);
-        in.setOnEditorActionListener((v, id, e) -> { go.onClick(v); return true; });
-        r.addView(in, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bl.leftMargin = Ui.dp(a, 8);
-        r.addView(send, bl);
-        foot.addView(r);
-        foot.addView(Ui.link(a, "Files and polls: open the full chat", v -> { chatSheet.dismiss(); js("panel", "chat"); }));
-        chatSeen = "";
-        chatSheet = sheet("Chat", chatList, foot);
-        fillChat();
-        js("read", null);
-        chatSheet.show();
-    }
-
-    private void fillChat() {
-        JSONArray m = s.optJSONArray("chat");
-        String key = m == null ? "" : m.length() + ":" + (m.length() > 0 ? m.optJSONObject(m.length() - 1).optString("id") : "");
-        if (key.equals(chatSeen)) return;
-        chatSeen = key;
-        chatList.removeAllViews();
-        if (m == null || m.length() == 0) { chatList.addView(Ui.text(a, "No messages yet. Say hello.", 15, Ui.SOFT, false)); return; }
-        for (int i = 0; i < m.length(); i++) {
-            JSONObject o = m.optJSONObject(i); if (o == null) continue;
-            boolean mine = o.optBoolean("me");
-            TextView who = Ui.text(a, mine ? "You" : o.optString("name"), 12, mine ? Ui.GREEN : Ui.SOFT, true);
-            TextView t = Ui.text(a, o.optString("text"), 15, Ui.TEXT, false);
-            t.setTextIsSelectable(true);
-            LinearLayout b = Ui.column(a);
-            b.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
-            b.setBackground(Ui.round(a, mine ? Ui.LINE : Ui.CARD, 0, 12));
-            b.addView(who); b.addView(t);
-            Ui.add(chatList, b, 8);
+        if (it.bg != 0) { p.setStyle(Paint.Style.FILL); p.setColor(alpha(it.bg, it.o)); c.drawPath(round(it.box, it.r, 0), p); }
+        if (it.bw > 0) { p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(it.bw); p.setColor(alpha(it.bc, it.o)); c.drawPath(round(it.box, it.r, it.bw / 2), p); }
+        if (it.ringW > 0) { p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(it.ringW); p.setColor(alpha(it.ringC, it.o)); c.drawPath(round(it.box, it.r, it.ringW / 2), p); }
+        if (it.img) {
+            android.graphics.Bitmap logo = Look.logo(getContext());
+            c.save(); c.clipPath(round(it.box, it.r, 0));
+            p.setAlpha(Math.round(255 * it.o));
+            c.drawBitmap(logo, null, it.box, p);
+            p.setAlpha(255);
+            c.restore();
         }
-        if (chatScroll != null) chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+        if (it.svg != null) drawSvg(c, it);
+        if (it.texts != null) drawText(c, it);
     }
 
-    private void openPeople() {
-        peopleList = Ui.column(a);
-        View foot = s.optBoolean("boss") ? Ui.button(a, "Manage people (mute, let speak, remove)", false, v -> { peopleSheet.dismiss(); js("panel", "people"); }) : null;
-        peopleSheet = sheet("People", peopleList, foot);
-        fillPeople();
-        peopleSheet.show();
-    }
-
-    private void fillPeople() {
-        peopleList.removeAllViews();
-        JSONArray ps = s.optJSONArray("people");
-        if (ps == null) return;
-        for (int i = 0; i < ps.length(); i++) {
-            JSONObject p = ps.optJSONObject(i); if (p == null) continue;
-            LinearLayout r = Ui.row(a);
-            r.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
-            TextView av = Ui.initial(a, p.optString("name"), 36);
-            if (p.optBoolean("talk")) av.setBackground(Ui.round(a, Ui.GREEN, Ui.TEXT, 18));
-            r.addView(av);
-            String tag = p.optBoolean("host") ? "  Host" : p.optBoolean("co") ? "  Co-host" : "";
-            TextView n = Ui.text(a, p.optString("name") + (p.optBoolean("me") ? " (you)" : "") + tag, 15, Ui.TEXT, false);
-            if (!tag.isEmpty()) n.setTypeface(Typeface.DEFAULT_BOLD);
-            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            nl.leftMargin = Ui.dp(a, 12);
-            r.addView(n, nl);
-            String marks = (p.optBoolean("hand") ? "✋ " : "") + ("joining".equals(p.optString("link")) ? "connecting… " : "") + (p.optBoolean("mic") ? "🎤" : "🔇");
-            r.addView(Ui.text(a, marks, 15, Ui.SOFT, false));
-            peopleList.addView(r);
+    private void drawText(Canvas c, Item it) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(alpha(it.fc, it.o));
+        p.setTextSize(it.fs);
+        p.setTypeface(font(it));
+        p.setFontFeatureSettings(it.num ? "'tnum'" : null);
+        Paint.FontMetrics fm = p.getFontMetrics();
+        for (Object[] t : it.texts) {
+            float h = (float) t[3], content = fm.descent - fm.ascent;
+            float base = (float) t[2] + (h - content) / 2 - fm.ascent;
+            String s = (String) t[0];
+            float x = (float) t[1];
+            if (it.ell > 0 && p.measureText(s) > it.ell - x)                 // the website cuts long names with "…"
+                s = cut(s, it.ell - x);
+            c.drawText(s, x, base, p);
         }
     }
+
+    private String cut(String s, float room) {
+        int n = s.length();
+        while (n > 0 && p.measureText(s.substring(0, n).trim() + "…") > room) n--;
+        return s.substring(0, n).trim() + "…";
+    }
+
+    private Typeface font(Item it) {
+        if ("hubot".equals(it.ff)) return Look.font(getContext(), it.fw >= 800 ? "hubot-850" : "hubot-700");
+        int w = it.fw;
+        String n = w >= 850 ? "mona-850" : w >= 800 ? "mona-800" : w >= 750 ? "mona-750" : w >= 700 ? "mona-700" : w >= 600 ? "mona-600" : "mona-400";
+        return Look.font(getContext(), n);
+    }
+
+    private void drawSvg(Canvas c, Item it) {
+        JSONArray vb = it.svg.optJSONArray("vb"), parts = it.svg.optJSONArray("p");
+        if (parts == null) return;
+        float vx = vb == null ? 0 : (float) vb.optDouble(0), vy = vb == null ? 0 : (float) vb.optDouble(1), vw = vb == null ? 24 : (float) vb.optDouble(2, 24), vh = vb == null ? 24 : (float) vb.optDouble(3, 24);
+        float s = Math.min(it.box.width() / vw, it.box.height() / vh);
+        c.save();
+        c.translate(it.box.left + (it.box.width() - vw * s) / 2, it.box.top + (it.box.height() - vh * s) / 2);
+        c.scale(s, s);
+        c.translate(-vx, -vy);
+        for (int i = 0; i < parts.length(); i++) {
+            JSONObject part = parts.optJSONObject(i);
+            Path path = Svg.shape(part.optString("t"), part.optJSONObject("a"));
+            if (path == null) continue;
+            int fill = (int) part.optLong("f", 0), stroke = (int) part.optLong("s", 0);
+            if ((fill >>> 24) != 0) { p.setStyle(Paint.Style.FILL); p.setColor(alpha(fill, it.o)); c.drawPath(path, p); }
+            if ((stroke >>> 24) != 0) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth((float) part.optDouble("w", 2));
+                String cap = part.optString("cap"), join = part.optString("join");
+                p.setStrokeCap("round".equals(cap) ? Paint.Cap.ROUND : "square".equals(cap) ? Paint.Cap.SQUARE : Paint.Cap.BUTT);
+                p.setStrokeJoin("round".equals(join) ? Paint.Join.ROUND : "bevel".equals(join) ? Paint.Join.BEVEL : Paint.Join.MITER);
+                p.setColor(alpha(stroke, it.o));
+                c.drawPath(path, p);
+            }
+        }
+        c.restore();
+    }
+
+    // ---------- taps: press the matching button in the call ----------
+    private int hit(float x, float y) {
+        float cx = x / scale, cy = y / scale;
+        int found = -1;
+        for (Item it : items) if (it.tap >= 0 && it.box.contains(cx, cy)) found = it.tap;   // the last one drawn is on top
+        return found;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downTap = hit(e.getX(), e.getY());
+                if (downTap < 0) { boolean onBar = false; float cy = e.getY() / scale; for (Item it : items) if (it.box.contains(e.getX() / scale, cy)) { onBar = true; break; } return onBar; }
+                return true;
+            case MotionEvent.ACTION_UP:
+                int k = hit(e.getX(), e.getY());
+                if (k >= 0 && k == downTap) { performClick(); web.evaluateJavascript("window.__olexMirrorTap&&__olexMirrorTap(" + k + ")", null); last = ""; }
+                downTap = -1;
+                return true;
+            case MotionEvent.ACTION_CANCEL: downTap = -1; return true;
+            default: return downTap >= 0;
+        }
+    }
+    @Override public boolean performClick() { super.performClick(); return true; }
 }

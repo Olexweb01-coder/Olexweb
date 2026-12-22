@@ -113,22 +113,6 @@ final class Ui {
         return t;
     }
 
-    /** The bar at the top of a web page inside the app: ✕ and its name. */
-    static View titleBar(Activity a, String title, View.OnClickListener close) {
-        LinearLayout bar = row(a);
-        bar.setBackgroundColor(BG);
-        bar.setPadding(dp(a, 6), 0, dp(a, 16), 0);
-        TextView x = text(a, "✕", 20, TEXT, false);
-        x.setGravity(Gravity.CENTER);
-        x.setContentDescription("Close");
-        x.setOnClickListener(close);
-        bar.addView(x, new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
-        TextView t = text(a, title == null ? "Olexweb Meet" : title, 18, TEXT, true);
-        t.setSingleLine(true);
-        bar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        return bar;
-    }
-
     static void toast(Context c, String s) { Toast.makeText(c, s, Toast.LENGTH_LONG).show(); }
 
     /** A part of Meet that stays on the website, inside the app (signed in). path starts with "/". */

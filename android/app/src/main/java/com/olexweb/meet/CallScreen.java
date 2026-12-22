@@ -78,7 +78,6 @@ public class CallScreen extends Activity {
 
     protected WebView web;
     protected FrameLayout root;
-    private CallBars bars;                       // the app's own call controls (call screen only)
     private PermissionRequest pendingPerm;
     private boolean callPermsLater = false;      // Android shows one permission question at a time: the call's own ones wait for the microphone's
     private boolean askedAgain = false;
@@ -98,19 +97,12 @@ public class CallScreen extends Activity {
         web = makeWeb(isPage());
         FrameLayout.LayoutParams wl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         if (isPage()) {
-            View bar = Ui.titleBar(this, getIntent().getStringExtra("title"), v -> finish());
-            wl.topMargin = Ui.dp(this, 56);
-            root.addView(web, wl);
-            root.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
+            root.addView(web, wl);                                       // the website's page as it is, with its own top bar (Back returns to the app)
         } else {
             current = this;
-            bars = new CallBars(this, web);
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(bars.top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            col.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-            col.addView(bars.bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(col, wl);
+            root.addView(web, wl);
+            bars = new CallBars(this, web);                              // the call's top bar and controls, drawn by the app from the website's own (CallBars, mirror.js)
+            root.addView(bars, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         setContentView(root);
         String url = getIntent().getStringExtra("url");
@@ -132,6 +124,8 @@ public class CallScreen extends Activity {
     void goHome() {
         startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
+
+    private CallBars bars;
 
     private WebView makeWeb(boolean isPage) {
         WebView w = new WebView(this);
@@ -198,6 +192,11 @@ public class CallScreen extends Activity {
             InputStream in = getAssets().open("inject.js");
             byte[] b = new byte[in.available()]; int n = 0, r; while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r; in.close();
             v.evaluateJavascript(new String(b, "UTF-8"), null);
+            if (!isPage()) {
+                in = getAssets().open("mirror.js");
+                b = new byte[in.available()]; n = 0; while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r; in.close();
+                v.evaluateJavascript(new String(b, "UTF-8"), null);
+            }
         } catch (Exception ignored) { }
     }
 
@@ -265,7 +264,6 @@ public class CallScreen extends Activity {
         } else {
             ScreenShare.stop(false); CallService.stop(this);
             setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
-            if (bars != null) bars.show(false);
         }
     }
 
@@ -290,8 +288,8 @@ public class CallScreen extends Activity {
         finish();
     }
 
-    @Override protected void onPause() { super.onPause(); if (isPage() || !inCall) web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onPause() { super.onPause(); if (bars != null) bars.stop(); if (isPage() || !inCall) web.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); if (bars != null) bars.start(); }
     @Override protected void onDestroy() {
         if (!isPage()) { if (current == this) current = null; if (inCall) { inCall = false; CallService.stop(this); } }
         web.destroy(); super.onDestroy();
@@ -338,11 +336,7 @@ public class CallScreen extends Activity {
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void callState(boolean on, String title) { if (!isBrowse) runOnUiThread(() -> callOn(on, title)); }
         @JavascriptInterface public boolean inCall() { return inCall; }
-        @JavascriptInterface public boolean nativeCall() { return !isBrowse; }     // this screen draws its own call controls
-        @JavascriptInterface public void callUi(String json) {
-            if (isBrowse) return;
-            runOnUiThread(() -> { try { if (bars != null && inCall) bars.update(new JSONObject(json)); } catch (Exception ignored) { } });
-        }
+        @JavascriptInterface public boolean nativeCall() { return false; }          // the call page shows the website's own bars (top bar, controls, chat, people)
         @JavascriptInterface public void startScreen() { if (!isBrowse) runOnUiThread(CallScreen.this::startScreen); }
         @JavascriptInterface public void stopScreen() { ScreenShare.stop(false); runOnUiThread(() -> { if (inCall) CallService.start(CallScreen.this, callTitle); }); }
         @JavascriptInterface public void openHome() { runOnUiThread(CallScreen.this::goHome); }
