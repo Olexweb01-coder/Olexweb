@@ -234,7 +234,7 @@ public class CallScreen extends Activity {
         if (code == REQ_FILE && fileCb != null) { fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); fileCb = null; }
         if (code == REQ_SCREEN) {
             if (result == RESULT_OK && data != null && inCall) CallService.screen(this, result, data);
-            else screenFrame(null, 0, 0);                                              // not allowed: the page stops waiting
+            else { if (web != null) web.evaluateJavascript("window.__olexScreenWhy='denied'", null); screenFrame(null, 0, 0); }   // not allowed: the page says why and stops waiting
         }
     }
 
@@ -346,6 +346,12 @@ public class CallScreen extends Activity {
         @JavascriptInterface public void startScreen() { if (!isBrowse) runOnUiThread(CallScreen.this::startScreen); }
         @JavascriptInterface public void stopScreen() { ScreenShare.stop(false); runOnUiThread(() -> { if (inCall) CallService.start(CallScreen.this, callTitle); }); }
         @JavascriptInterface public void openHome() { runOnUiThread(CallScreen.this::goHome); }
+        // why something can't work: the page asks what Android allows, and can open this app's settings page
+        @JavascriptInterface public boolean micAllowed() { return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
+        @JavascriptInterface public boolean camAllowed() { return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
+        @JavascriptInterface public void openSettings() {
+            runOnUiThread(() -> { try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { } });
+        }
         @JavascriptInterface public void backToCall() { runOnUiThread(() -> back(CallScreen.this)); }
         @JavascriptInterface public boolean saveStart(String id, String name, String mime) {
             try { CallScreen.this.saveStart(id, name, mime); return true; } catch (Exception e) { return false; }

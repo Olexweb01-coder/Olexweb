@@ -68,11 +68,34 @@ final class Api {
                 JSONObject r = Passwords.in(path, body) ? Passwords.send(app, body) : send(app, path, body, token(app));
                 MAIN.post(() -> done.ok(r));
             } catch (Refused e) {
+                if (e.status >= 500 && body != null && c instanceof android.app.Activity) { MAIN.post(() -> { complaint((android.app.Activity) c, path, e.status); fail.no("Something went wrong on our side.", e.status); }); return; }   // ours: say so, offer a complaint
                 MAIN.post(() -> fail.no(e.getMessage(), e.status));
             } catch (Exception e) {
                 MAIN.post(() -> fail.no("Can’t reach Olexweb Meet. Check your internet and try again.", 0));
             }
         });
+    }
+
+    /** A fault on Meet's own side: a calm message without technical details, and "Lodge a complaint", which sends only
+     *  where it happened and the error code (nothing from chats or calls) to Olexweb, who hear about it at once. */
+    static void complaint(android.app.Activity a, String path, int status) {
+        if (a.isFinishing()) return;
+        new android.app.AlertDialog.Builder(a).setTitle("Something went wrong on our side")
+            .setMessage("It isn’t anything you did. Lodge a complaint and Olexweb is told right away, so we can fix it. Only the technical details of this problem are sent, nothing from your chats or calls.")
+            .setPositiveButton("Lodge a complaint", (d, w) -> {
+                final Context app = a.getApplicationContext();
+                POOL.execute(() -> {
+                    boolean ok;
+                    try {
+                        JSONObject b = new JSONObject().put("area", "Meet app: " + path).put("detail", "Server " + status + " on " + path)
+                            .put("page", "app").put("agent", "Meet app " + BuildConfig.VERSION_NAME + (BuildConfig.UPDATER ? " upd" : " store") + " · Android " + android.os.Build.VERSION.RELEASE);
+                        send(app, "/api/meet/complaint", b, token(app)); ok = true;
+                    } catch (Exception e) { ok = false; }
+                    final boolean sent = ok;
+                    MAIN.post(() -> android.widget.Toast.makeText(app, sent ? "Complaint sent. Olexweb has been told and will look into it." : "Your complaint didn’t send. Check your internet and try again.", android.widget.Toast.LENGTH_LONG).show());
+                });
+            })
+            .setNegativeButton("Not now", null).show();
     }
 
     static JSONObject send(Context c, String path, JSONObject body, String t) throws Exception {
