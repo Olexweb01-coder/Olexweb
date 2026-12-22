@@ -27,7 +27,7 @@ export async function GET(request) {
   }
   if (sp.has('tick')) {
     if (!tickAllowed(request)) return refuse('Not allowed.', 401)
-    return respond(async () => (await import('@/lib/meet/nudges')).tick())
+    return respond(async () => (await import('@/lib/meet/quiet')).whenItMatters('nudges', 1, async () => (await import('@/lib/meet/nudges')).tick()))
   }
   const mu = await currentMeetUser(); if (!mu) return refuse('Sign in first.', 401)
   return respond(() => P.settings(mu))
