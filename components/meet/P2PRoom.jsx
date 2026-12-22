@@ -21,6 +21,7 @@ import { useFiles, FilesBox } from './FileShare'
 import { MusicBox } from './Music'                                                  // background music (Pro): songs from the host's device under the meeting
 import { useSlideHint, SlideHint, hintOff } from './SlideHint'                   // sharing slides on a free plan: suggest Present slides (Pro), once
 import { browserCanShare, appCanShare, startAppScreen } from './appScreen'   // screen sharing on every device
+import { useShareZoom, ZoomBar } from './ShareZoom'                     // zoom into a shared screen
 import { showWhy, sayErr, isOurs, whyMedia, whyNoShare, whyShareFailed, warnMicForRecording, whyRecordFailed } from './why'   // what went wrong, in plain words, with the way out
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
@@ -46,6 +47,13 @@ function Vid({ track, mirror = false }) {
   const ref = useRef(null)
   useEffect(() => { const el = ref.current; if (!el) return; el.srcObject = track ? new MediaStream([track]) : null; if (track) el.play().catch(() => {}) }, [track])
   return <video ref={ref} muted playsInline autoPlay className={mirror ? 'mt-mirror' : ''} />
+}
+
+// the shared screen; people watching it can zoom in and move around (ShareZoom.jsx)
+function SharedView({ me, name, children }) {
+  const zoom = useShareZoom()
+  return (<div className={'mt-share' + (me ? '' : ' mt-zoomable')} ref={me ? null : zoom.box}>{children}
+    <span className="mt-name">{me ? 'You are sharing your screen' : `${name || 'Someone'} is sharing`}</span>{me ? null : <ZoomBar zoom={zoom} />}</div>)
 }
 
 function Tile({ p, speaking, saver, ui }) {
@@ -413,7 +421,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     <div className="mt-body">
       <main ref={stageRef} className={'mt-stage' + (share ? ' mt-sharing' : '')} aria-label="People in the meeting">
         <div className="mt-floats" aria-hidden="true">{floats.map((f) => <span key={f.id} className="mt-float" style={{ left: f.x + '%' }}><b>{f.e}</b><small>{f.who}</small></span>)}</div>
-        {share ? <div className="mt-share"><Vid track={share.screen} /><span className="mt-name">{share.me ? 'You are sharing your screen' : `${share.name || 'Someone'} is sharing`}</span></div> : null}
+        {share ? <SharedView key={(share.id || share.name || '') + (share.me ? ':me' : '')} me={share.me} name={share.name}><Vid track={share.screen} /></SharedView> : null}
         <div className="mt-grid" data-n={Math.min(tiles.length + (hidden > 0 || listeners.length ? 1 : 0), limit)}>
           {tiles.map((p) => <Tile key={p.id} p={p} speaking={call.isSpeaking(p.id)} saver={saver} ui={ui} />)}
           {hidden > 0 || listeners.length ? <button data-id="more" className="mt-tile mt-more" onClick={() => setPanel('people')}>

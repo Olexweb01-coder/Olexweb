@@ -99,6 +99,13 @@
 .mt-more b{color:var(--paper)}
 .mt-share{position:relative;border-radius:20px;background:#000;border:1px solid var(--line);overflow:hidden}
 .mt-share video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mt-zoomable{touch-action:none;cursor:zoom-in;user-select:none;-webkit-user-select:none}
+.mt-zoomable:fullscreen,.mt-zoomable:-webkit-full-screen{border-radius:0;border:0;width:100vw;height:100vh}
+.mt-zbar{position:absolute;right:10px;bottom:10px;display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(10,11,10,.72);border:1px solid rgba(255,255,255,.12);z-index:2}
+.mt-zbar button{min-width:36px;height:36px;padding:0 8px;border:0;border-radius:999px;background:none;color:#eef3ea;font:inherit;font-size:18px;font-weight:700;cursor:pointer}
+.mt-zbar button:disabled{opacity:.35;cursor:default}.mt-zbar button:not(:disabled):hover{background:rgba(255,255,255,.1)}
+.mt-zbar .mt-zfit{font-size:13px;min-width:44px}
+.mt-zhint{position:absolute;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(10,11,10,.78);color:#eef3ea;font-size:13px;white-space:nowrap;pointer-events:none;z-index:2}
 
 /* ---------- side panel: chat and people ---------- */
 .mt-panel{width:340px;flex:none;display:flex;flex-direction:column;min-height:0;border-radius:20px;background:var(--tile);border:1px solid var(--line)}

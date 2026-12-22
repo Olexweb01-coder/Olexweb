@@ -7,6 +7,7 @@
 import { browserCanShare, appCanShare, startAppScreen } from './appScreen'   // screen sharing on every device
 import { showWhy, sayErr, isOurs, whyMedia, whyNoShare, whyShareFailed, warnMicForRecording, whyRecordFailed, whyOffline } from './why'   // what went wrong, in plain words, with the way out
 import WhyCard from './WhyCard'
+import { useShareZoom, ZoomBar } from './ShareZoom'                     // zoom into a shared screen
 import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
@@ -1054,9 +1055,9 @@ function Tile({ p, me, lk, saver, levelEls }) {
   </div>)
 }
 function Shared({ pub, who, local }) {
-  const ref = useRef(null), t = pub.track
+  const ref = useRef(null), t = pub.track, zoom = useShareZoom()
   useEffect(() => { const el = ref.current; if (!el || !t) return; t.attach(el); return () => { t.detach(el) } }, [t])
-  return (<div className="mt-share"><video ref={ref} muted playsInline autoPlay /><span className="mt-name">{local ? 'You are sharing your screen' : `${who.name || 'Someone'} is sharing`}</span></div>)
+  return (<div className={'mt-share' + (local ? '' : ' mt-zoomable')} ref={local ? null : zoom.box}><video ref={ref} muted playsInline autoPlay /><span className="mt-name">{local ? 'You are sharing your screen' : `${who.name || 'Someone'} is sharing`}</span>{local ? null : <ZoomBar zoom={zoom} />}</div>)
 }
 function Chat({ messages, send, myId }) {
   const [text, setText] = useState(''), [picker, setPicker] = useState(false), list = useRef(null), box = useRef(null)
