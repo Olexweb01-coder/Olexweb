@@ -1,0 +1,56 @@
+# Builds the website on GitHub's computers instead of on the server, so the server can be a small one. Free (public
+# repository). The finished build goes on this repository's Releases page ("site-build", newest two kept); the server
+# fetches it from there, tries it, and only then switches (scripts/site-update.sh). Uses no passwords or keys: the pages
+# are built against an empty throwaway database, and the server keeps its own saved pages until they can be refreshed.
+name: Website build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: { group: website-build, cancel-in-progress: true }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      MEET_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      MAIN_ORIGIN: https://olexweb.com
+      MEET_ORIGIN: https://meet.olexweb.com
+      AUTH_SECRET: only-for-building-never-used-on-the-site
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_OPTIONS: --max-old-space-size=6144
+      NEXT_PUBLIC_GA_ID: __SITE_NEXT_PUBLIC_GA_ID__
+      NEXT_PUBLIC_POSTHOG_KEY: __SITE_NEXT_PUBLIC_POSTHOG_KEY__
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: Empty database
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f db/schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f db/meet-schema.sql
+      - run: npx next build
+      - name: Pack
+        run: |
+          npm prune --omit=dev --no-audit --no-fund
+          printf '%s\n' "$GITHUB_SHA" > SITE_VERSION
+          tar -czf "/tmp/$GITHUB_SHA.tar.gz" --exclude=./.git --exclude=./android --exclude=./.next/cache --exclude=./node_modules/.cache --exclude=./node_modules/@next/swc-linux-x64-musl .
+          cd /tmp && sha256sum "$GITHUB_SHA.tar.gz" > "$GITHUB_SHA.sha256"
+      - name: Put it on the Releases page
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          gh release view site-build >/dev/null 2>&1 || gh release create site-build --prerelease --latest=false --title "Website builds" --notes "Made by the Website build workflow. The server fetches these by itself."
+          gh release upload site-build "/tmp/$GITHUB_SHA.tar.gz" --clobber
+          gh release upload site-build "/tmp/$GITHUB_SHA.sha256" --clobber
+          gh release view site-build --json assets --jq '[.assets[] | select(.name | endswith(".tar.gz"))] | sort_by(.createdAt) | reverse | .[2:] | .[].name' | while read -r f; do
+            gh release delete-asset site-build "$f" -y; gh release delete-asset site-build "${f%.tar.gz}.sha256" -y || true
+          done
