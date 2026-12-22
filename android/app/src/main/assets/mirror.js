@@ -52,6 +52,12 @@
       var r = el.getBoundingClientRect()
       if (r.width < 2 || r.height < 2 || !shown(el)) return
       var c = getComputedStyle(el), it = { x: r.left, y: r.top, w: r.width, h: r.height, o: opacity(el) }
+      var cl = [-1e4, -1e4, 1e4, 1e4]                                     // what the website hides of it (overflow: hidden)
+      for (var e = el; e && e !== document.body; e = e.parentElement) {
+        var ec = getComputedStyle(e); if (ec.overflowX === 'visible' && ec.overflowY === 'visible') continue
+        var er = e.getBoundingClientRect(); cl = [Math.max(cl[0], er.left), Math.max(cl[1], er.top), Math.min(cl[2], er.right), Math.min(cl[3], er.bottom)]
+      }
+      if (cl[0] > -1e4 || cl[2] < 1e4) it.cl = cl
       var bg = rgba(c.backgroundColor); if (bg >>> 24) it.bg = bg
       var rad = [px(c.borderTopLeftRadius), px(c.borderTopRightRadius), px(c.borderBottomRightRadius), px(c.borderBottomLeftRadius)].map(function (v, i) { return /%/.test([c.borderTopLeftRadius, c.borderTopRightRadius, c.borderBottomRightRadius, c.borderBottomLeftRadius][i]) ? Math.min(r.width, r.height) * v / 100 : v })
       if (rad.some(function (v) { return v > 0 })) it.r = rad

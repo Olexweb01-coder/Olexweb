@@ -41,7 +41,7 @@ final class CallBars extends View {
         RectF box; float o = 1; int bg, bc, ringC, glowC; float bw, ringW, glowY, glowBlur; float[] r;
         int tap = -1;
         List<Object[]> texts; float fs, ell; int fw = 400, fc; String ff = "mona"; boolean num; String fst = "";
-        JSONObject svg; boolean img;
+        JSONObject svg; boolean img; RectF clip;
     }
 
     CallBars(Context c, WebView web) {
@@ -96,6 +96,8 @@ final class CallBars extends View {
         JSONArray g = o.optJSONArray("glow");
         if (g != null) { it.glowC = (int) g.optLong(0); it.glowY = (float) g.optDouble(1); it.glowBlur = (float) g.optDouble(2); }
         it.tap = o.optInt("tap", -1);
+        JSONArray cl = o.optJSONArray("cl");
+        if (cl != null) it.clip = new RectF((float) cl.optDouble(0), (float) cl.optDouble(1), (float) cl.optDouble(2), (float) cl.optDouble(3));
         it.svg = o.optJSONObject("svg");
         it.img = o.has("img");
         JSONArray t = o.optJSONArray("tx");
@@ -112,7 +114,7 @@ final class CallBars extends View {
     @Override protected void onDraw(Canvas c) {
         c.save();
         c.scale(scale, scale);
-        for (Item it : items) draw(c, it);
+        for (Item it : items) { if (it.clip != null) { c.save(); c.clipRect(it.clip); } draw(c, it); if (it.clip != null) c.restore(); }
         c.restore();
     }
 
