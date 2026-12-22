@@ -2,6 +2,7 @@
 // Shared by the Meet app and the admin: the host's "Ask people for details" settings, and the attendance list after a meeting.
 // Styles use the colour names both places define (--paper, --dim, --line, --green), scoped with gf- / ga- classes.
 import { useEffect, useState } from 'react'
+import { sayErr } from './why'
 
 export const DEFAULT_FORM = { on: false, phone: 'required', email: 'optional', org: false, question: '', keep: 30 }
 export const formFrom = (f) => (f ? { on: true, phone: f.phone, email: f.email, org: !!f.org, question: f.question || '', keep: f.keep ?? 30 } : { ...DEFAULT_FORM })
@@ -95,7 +96,7 @@ export function NotesPanel({ code, title, make, who, onClose }) {
       try {
         if (make) { const r = await lib.makeNotes(code, (s) => live && setStep(s), who && who.seat ? { ...lib.MEET_ROUTES, who } : lib.MEET_ROUTES); if (live) setN({ notes: r.notes, by: r.by, at: new Date().toISOString(), transcript: r.transcript, title }) }
         else { const r = await fetch('/api/meet/notes?code=' + encodeURIComponent(code) + (who && who.seat ? '&as=' + encodeURIComponent(who.as) + '&seat=' + encodeURIComponent(who.seat) : ''), { credentials: 'same-origin', cache: 'no-store' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'No notes yet.'); if (live) setN(j) }
-      } catch (e) { if (live) setErr(e.message || 'The notes couldn’t be made. Try again.') }
+      } catch (e) { if (live) setErr(sayErr(e, '', 'Making AI notes') || 'The notes couldn’t be made.') }
     })()
     return () => { live = false }
   }, [code, make, title])

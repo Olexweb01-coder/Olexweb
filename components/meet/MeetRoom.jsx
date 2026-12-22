@@ -4,7 +4,9 @@
 // protected first (speech audio with redundancy and silence detection), video is 360p at most and drops to smaller
 // layers on its own, only the people on screen get video, and Data saver turns other people's cameras off entirely.
 // LiveKit's library loads after the page appears, so the first load stays light.
-import { browserCanShare, appCanShare, startAppScreen, noShareText } from './appScreen'   // screen sharing on every device
+import { browserCanShare, appCanShare, startAppScreen } from './appScreen'   // screen sharing on every device
+import { showWhy, sayErr, isOurs, whyMedia, whyNoShare, whyShareFailed, warnMicForRecording, whyRecordFailed, whyOffline } from './why'   // what went wrong, in plain words, with the way out
+import WhyCard from './WhyCard'
 import BackButton from './BackButton'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLive, PollCard, PollMaker, QAPanel } from './Live'                // Install D: polls, quizzes, webinar Q&A
@@ -77,21 +79,16 @@ const camAllowed = (perms) => { const s = (perms && perms.canPublishSources) || 
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0') }
 
 async function post(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) }).catch(() => { throw new Error(whyOffline()) })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(j.error || 'That didn’t work. Try again.')
+  if (!r.ok) throw Object.assign(new Error(j.error || (r.status >= 500 ? 'Something went wrong on our side. Try again in a minute.' : 'That didn’t work. Try again.')), { status: r.status })
   return j
 }
-function deviceError(e, what) {
-  const n = e && e.name
-  if (n === 'NotAllowedError' || n === 'SecurityError') return `Your browser blocked the ${what}. Allow it in the address bar, then try again.`
-  if (n === 'NotFoundError' || n === 'OverconstrainedError') return `No ${what} was found on this device.`
-  if (n === 'NotReadableError') return `Another app is using the ${what}. Close it, then try again.`
-  return `The ${what} couldn’t start. Try again.`
-}
 
-export default function MeetRoom({ code, title, speakers, price = 0, mode = 'video', videoOn = true, initialState, startsAt, minutes, host: hostAtLoad, hostName, canNotes = false, form = null, kind = 'meeting', regRequired = false, myPic = null }) {
+export default function MeetRoom(props) { return <><MeetRoomCall {...props} /><WhyCard /></> }
+function MeetRoomCall({ code, title, speakers, price = 0, mode = 'video', videoOn = true, initialState, startsAt, minutes, host: hostAtLoad, hostName, canNotes = false, form = null, kind = 'meeting', regRequired = false, myPic = null }) {
   const [host, setHost] = useState(hostAtLoad)
+  const toggleMicRef = useRef(() => {}), toggleCamRef = useRef(() => {})
   const idleRef = useRef({ endAt: 0, sent: 0, ending: 0 }), [idleLeft, setIdleLeft] = useState(null)   // Install 61: the quiet-meeting clock
   const [picBroken, setPicBroken] = useState(false)   // Install 60: their photo in the lobby (letters if it won't load)
   const [p2p, setP2P] = useState(null)                                       // a peer-to-peer test call (lib/meet/p2p.js decides)
@@ -133,7 +130,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   useEffect(() => { try { const p = new URLSearchParams(location.search).get('pass'); if (p) { localStorage.setItem(passKey, p); history.replaceState(null, '', location.pathname) } } catch {} }, []) // eslint-disable-line react-hooks/exhaustive-deps
   async function buyTicket() {
     setBuying(true); setError('')
-    try { const r = await post('/api/meet/earn', { action: 'ticket', code, name, email: buyer }); location.assign(r.url) } catch (e) { setError(e.message); setBuying(false) }
+    try { const r = await post('/api/meet/earn', { action: 'ticket', code, name, email: buyer }); location.assign(r.url) } catch (e) { setError(sayErr(e) || 'Something went wrong on our side.'); setBuying(false) }
   }
   // audio call or video meeting (chosen before it started). An audio call can switch to video, but records sound only.
   const [videoOk, setVideoOk] = useState(videoOn !== false), audioStart = mode === 'audio'
@@ -172,9 +169,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   // tells the attendance list this guest left (the key is the server's own, so it can only speak for this guest)
   const saidLeft = () => { const j = joinInfo.current; if (j && j.leaveKey && navigator.sendBeacon) navigator.sendBeacon('/api/meet/left', new Blob([JSON.stringify({ identity: j.identity, key: j.leaveKey })], { type: 'application/json' })) }
   async function sendReport(reason, note) {
-    try { await post('/api/meet/report', { code, reason, note, name }); setReporting(false); toast('Thanks. Your report was sent to Olexweb.') } catch (e) { toast(e.message) }
+    try { await post('/api/meet/report', { code, reason, note, name }); setReporting(false); toast('Thanks. Your report was sent to Olexweb.') } catch (e) { toast(sayErr(e)) }
   }
-  const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
+  const toast = useCallback((text) => { if (!text) return; const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
   const live = useLive({ roomRef, boss, toast }), liveRef = useRef(live), [pollMake, setPollMake] = useState(false)
   const pollNew = live.poll && !live.poll.own && !live.poll.closed ? live.poll.id : null   // a new poll shows in chat: it counts as unread there
   useEffect(() => { if (pollNew && panelRef.current !== 'chat') setUnread((n) => n + 1) }, [pollNew])
@@ -191,7 +188,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       const lk = lkRef.current || (lkRef.current = await import('livekit-client'))
       const t = await lk.createLocalVideoTrack({ resolution: lk.VideoPresets.h360.resolution })
       previewTrack.current = t; if (previewRef.current) t.attach(previewRef.current)
-    } catch (e) { setCamOn(false); setError(deviceError(e, 'camera')) }
+    } catch (e) { setCamOn(false); const w = await whyMedia(e, 'cam', () => previewOn(true)); setError(w.title + '.'); showWhy(w) }
   }
   useEffect(() => () => { if (previewTrack.current) previewTrack.current.stop() }, [])
 
@@ -223,7 +220,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       }
       if (rejoinRef.current) { j.moved = true; rejoinRef.current = false }
       joinInfo.current = j; setHost(!!j.host); setVideoOk(j.video !== false); setProNow(j.pro !== false); setExtraOk(!!j.extraOk); await connect(j)
-    } catch (err) { setPhase('lobby'); setError(err.message || 'Couldn’t join. Check your connection and try again.') }
+    } catch (err) { setPhase('lobby'); setError(err && err.name === 'Error' && !isOurs(err) ? err.message : (sayErr(err, '', 'Joining a meeting'), 'Couldn’t join just now. Try again.')) }
   }
   useEffect(() => { if (rejoin) { toast('Someone couldn’t connect directly, so this call moved to Olexweb’s servers. Reconnecting…'); join() } }, [rejoin]) // eslint-disable-line react-hooks/exhaustive-deps
   // the waiting screen asks every 10 seconds whether the host has started (Install 75: was 5; skipped while the tab is hidden)
@@ -264,7 +261,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     // when this person's mic or camera starts, their chosen effects go on it (on their own device)
     room.on(E.LocalTrackPublished, (pub) => {
       if (pub.source === lk.Track.Source.Microphone && canCleanNoise()) { const n = fxRef.current.noise; setNoise(pub.track, n).then(() => setFxLive((v) => ({ ...v, noise: n }))).catch(() => { if (n) toast('Noise cancellation couldn’t start here. Your voice still works.') }) }   // the voice leveller always, RNNoise when chosen
-      if (pub.source === cam && fxRef.current.blur) setBlur(pub.track, true).then(() => setFxLive((v) => ({ ...v, blur: true }))).catch((e) => { toast(e.message || 'Blur couldn’t start.'); const v = { ...fxRef.current, blur: false }; fxRef.current = v; setFx(v); rememberFx({ blur: false }) })
+      if (pub.source === cam && fxRef.current.blur) setBlur(pub.track, true).then(() => setFxLive((v) => ({ ...v, blur: true }))).catch((e) => { toast(sayErr(e, 'Blur couldn’t start.')); const v = { ...fxRef.current, blur: false }; fxRef.current = v; setFx(v); rememberFx({ blur: false }) })
     })
     const checkCo = (p) => {                                                      // am I a co-host? (the attribute and the server-only mark arrive together)
       if (info.host) return
@@ -383,9 +380,9 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     setStartedAt(Date.now()); setPhase('in'); setConn({ reconnecting: false, weak: false, audioBlocked: !room.canPlaybackAudio })
     if (saverRef.current) applySaver(true)
     if (info.speaker) {
-      if (micOn) await room.localParticipant.setMicrophoneEnabled(true).catch((e) => { setMicOn(false); toast(deviceError(e, 'microphone')) })
+      if (micOn) await room.localParticipant.setMicrophoneEnabled(true).catch(async (e) => { setMicOn(false); showWhy(await whyMedia(e, 'mic', () => toggleMicRef.current())) })
       else if (!info.moved) toast('You’re muted. Tap Unmute to talk.')            // Install 59: nobody is heard by surprise
-      if (camOn && !saverRef.current) await room.localParticipant.setCameraEnabled(true).catch((e) => { setCamOn(false); toast(deviceError(e, 'camera')) })
+      if (camOn && !saverRef.current) await room.localParticipant.setCameraEnabled(true).catch(async (e) => { setCamOn(false); showWhy(await whyMedia(e, 'cam', () => toggleCamRef.current())) })
     }
     room.startAudio().catch(() => {}); bump()
     if (metaRef.current && room.metadata) metaRef.current(room.metadata, true)
@@ -504,15 +501,16 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     if (!room) return
     const on = !me.isMicrophoneEnabled
     selfMic.current = Date.now()
-    try { await me.setMicrophoneEnabled(on); setMicOn(on) } catch (e) { toast(deviceError(e, 'microphone')) } bump()
+    try { await me.setMicrophoneEnabled(on); setMicOn(on) } catch (e) { if (on) showWhy(await whyMedia(e, 'mic', toggleMic)) } bump()
   }
   async function toggleCam() {
     if (!room) return
     const on = !me.isCameraEnabled
     if (on && !camOk) { askCam(); return }                                     // Install 67: audio first, the host decides
     if (on && saverRef.current) { toast('Turn off Data saver to use your camera.'); return }
-    try { await me.setCameraEnabled(on); setCamOn(on) } catch (e) { toast(deviceError(e, 'camera')) } bump()
+    try { await me.setCameraEnabled(on); setCamOn(on) } catch (e) { if (on) showWhy(await whyMedia(e, 'cam', toggleCam)) } bump()
   }
+  toggleMicRef.current = toggleMic; toggleCamRef.current = toggleCam
   async function askCam() {
     if (camAsked) { toast('You’ve asked the host to let you use your camera. Waiting for them.'); return }
     try { await me.setAttributes({ cam: String(Date.now()) }); toast('This meeting is audio first. You asked the host to let you use your camera.') } catch { toast('That didn’t work. Try again.') } bump()
@@ -520,20 +518,20 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function toggleShare() {
     if (!room) return
     const on = !me.isScreenShareEnabled
-    if (on && !browserCanShare() && !appCanShare()) { toast(noShareText()); return }
+    if (on && !browserCanShare() && !appCanShare()) { showWhy(whyNoShare()); return }
     if (on) {                                                                   // Install 67: one screen at a time; the host (or a co-host) can take over
       const Src = lkRef.current.Track.Source.ScreenShare
       const other = [...room.remoteParticipants.values()].find((p) => { const s = p.getTrackPublication(Src); return s && !s.isMuted })
       if (other) {
         if (!boss || isHostId(other.identity) || (!host && isCoId(other))) { toast(`${isHostId(other.identity) ? 'The host is' : (other.name || 'Someone') + ' is'} sharing their screen. You can share yours when they stop.`); return }
         if (!window.confirm(`${other.name || 'Someone'} is sharing their screen. Stop theirs and share yours?`)) return
-        try { await post('/api/meet/host', { action: 'stop-share', code, identity: other.identity, ...seat() }) } catch (e) { toast(e.message); return }
+        try { await post('/api/meet/host', { action: 'stop-share', code, identity: other.identity, ...seat() }) } catch (e) { toast(sayErr(e)); return }
       }
     }
     if (on && !browserCanShare()) {                                           // the Android app: Android's own screen sharing
-      try { const t = await startAppScreen(); await me.publishTrack(t, { source: lkRef.current.Track.Source.ScreenShare, name: 'screen', videoEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }); t.addEventListener('ended', () => { me.setScreenShareEnabled(false).catch(() => {}); bump() }) } catch (e) { toast((e && e.message) || 'Screen sharing couldn’t start. Try again.') } bump(); return
+      try { const t = await startAppScreen(); await me.publishTrack(t, { source: lkRef.current.Track.Source.ScreenShare, name: 'screen', videoEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }); t.addEventListener('ended', () => { me.setScreenShareEnabled(false).catch(() => {}); bump() }) } catch (e) { showWhy(whyShareFailed(e, toggleShare)) } bump(); return
     }
-    try { await me.setScreenShareEnabled(on, { audio: false, contentHint: 'detail', resolution: { width: 1920, height: 1080, frameRate: 5 } }, { screenShareEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }) } /* sharp text, few updates: readable on weak data */ catch (e) { if (e && e.name !== 'NotAllowedError') toast('Screen sharing couldn’t start. Try again.') } bump()
+    try { await me.setScreenShareEnabled(on, { audio: false, contentHint: 'detail', resolution: { width: 1920, height: 1080, frameRate: 5 } }, { screenShareEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }) } /* sharp text, few updates: readable on weak data */ catch (e) { if (on) showWhy(whyShareFailed(e, toggleShare)) } bump()
   }
   async function toggleHand() {
     if (!room) return
@@ -559,14 +557,14 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   async function allowExtra() {
     const j = joinInfo.current || {}
     if (!window.confirm(`Let more than 100 people in? Each extra person costs ₦${j.extraPrice} for every 30 minutes they stay, on one invoice when the meeting ends. Up to 500 people.`)) return
-    try { await post('/api/meet/host', { action: 'allow-extra', code, ...seat() }); setExtraOk(true); toast('More people can join now. Rooms show at the top.') } catch (e) { toast(e.message) }
+    try { await post('/api/meet/host', { action: 'allow-extra', code, ...seat() }); setExtraOk(true); toast('More people can join now. Rooms show at the top.') } catch (e) { toast(sayErr(e)) }
   }
   async function getPro() {
     setPaying('go')
-    try { const r = await post('/api/meet/dash', { action: 'pay', kind: 'meeting', code }); if (r.url) window.open(r.url, '_blank', 'noopener'); else { window.open((location.pathname.startsWith('/meet/') ? '/meet' : '/') + '#dashboard', '_blank', 'noopener'); toast('Bank transfer details are in your dashboard. Once Olexweb confirms it, check again here.') } setPaying('wait') } catch (e) { toast(e.message); setPaying('') }
+    try { const r = await post('/api/meet/dash', { action: 'pay', kind: 'meeting', code }); if (r.url) window.open(r.url, '_blank', 'noopener'); else { window.open((location.pathname.startsWith('/meet/') ? '/meet' : '/') + '#dashboard', '_blank', 'noopener'); toast('Bank transfer details are in your dashboard. Once Olexweb confirms it, check again here.') } setPaying('wait') } catch (e) { toast(sayErr(e)); setPaying('') }
   }
   async function checkPro() {
-    try { const r = await post('/api/meet/dash', { action: 'pro-check', code }); if (r.pro) { setProNow(true); setPaying(''); toast('Pro is on for this meeting.') } else toast('Not paid yet. Finish the payment, then check again.') } catch (e) { toast(e.message) }
+    try { const r = await post('/api/meet/dash', { action: 'pro-check', code }); if (r.pro) { setProNow(true); setPaying(''); toast('Pro is on for this meeting.') } else toast('Not paid yet. Finish the payment, then check again.') } catch (e) { toast(sayErr(e)) }
   }
   // Install 61: quiet meetings end by themselves. Whoever hears someone talk (or sees a shared screen) tells the server,
   // which keeps the time; 10 minutes before 30 quiet minutes everyone sees a warning, then the meeting ends for all.
@@ -616,25 +614,25 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       if (r) await r.disconnect()
       joinInfo.current = { ...j0, url: j.url, token: j.token, speaker: j.speaker, room: k, moved: true }
       setInRoom(k); await connect(joinInfo.current)
-    } catch (e) { toast(e.message || 'Couldn’t move rooms. Try again.') } finally { movingRef.current = false }
+    } catch (e) { toast(sayErr(e, 'Couldn’t move rooms. Try again.')) } finally { movingRef.current = false }
   }
   async function breakout(rooms, minutes) {
-    try { const r = await post('/api/meet/host', { action: 'breakout', code, rooms, minutes, ...seat() }); setBrMake(false); toast(`${r.people} people are going into ${r.rooms} rooms.`) } catch (e) { toast(e.message) }
+    try { const r = await post('/api/meet/host', { action: 'breakout', code, rooms, minutes, ...seat() }); setBrMake(false); toast(`${r.people} people are going into ${r.rooms} rooms.`) } catch (e) { toast(sayErr(e)) }
   }
-  async function breakoutEnd() { try { await post('/api/meet/host', { action: 'breakout-end', code, ...seat() }); setBr(null); if (inRoomRef.current) moveTo(0) } catch (e) { toast(e.message) } }
+  async function breakoutEnd() { try { await post('/api/meet/host', { action: 'breakout-end', code, ...seat() }); setBr(null); if (inRoomRef.current) moveTo(0) } catch (e) { toast(sayErr(e)) } }
   async function switchToVideo() {
     setPop(null)
     if (!(joinInfo.current && joinInfo.current.videoSwitch) && !proNow) { setProAsk('Video meetings'); return }   // video for everyone is Pro (2026-12-17)
     if (!window.confirm('Switch this call to video? Everyone can then turn on their camera. It started as an audio call, so only its sound can be recorded.')) return
-    try { await post('/api/meet/host', { action: 'video-on', code, ...seat() }) } catch (e) { toast(e.message) }
+    try { await post('/api/meet/host', { action: 'video-on', code, ...seat() }) } catch (e) { toast(sayErr(e)) }
   }
   async function hostDo(action, p) {
     if (action === 'remove' && !window.confirm(`Remove ${p.name || 'this person'} from the meeting?`)) return
     try { await post('/api/meet/host', { action, code, identity: p.identity, ...seat() }); toast(action === 'allow-cam' ? `${p.name || 'They'} can use their camera now.` : action === 'deny-cam' ? `You said no to ${p.name || 'their'} camera.` : action === 'stop-cam' ? `${p.name || 'Their'} camera is off.` : action === 'allow-speak' ? `${p.name} can speak now.` : action === 'stop-speak' ? `${p.name} is listening again.` : action === 'mute' ? `${p.name || 'They'} is muted.` : action === 'make-cohost' ? `${p.name || 'They'} is a co-host now.` : action === 'unmake-cohost' ? `${p.name || 'They'} is no longer a co-host.` : `${p.name} was removed.`) }
-    catch (e) { toast(e.message) }
+    catch (e) { toast(sayErr(e)) }
   }
   async function muteAll() {                                                    // Install 59: quiet the whole room in one tap
-    try { const r = await post('/api/meet/host', { action: 'mute-all', code, ...seat() }); toast(r.muted ? 'Everyone is muted. They can unmute themselves.' : 'Everyone is already muted.') } catch (e) { toast(e.message) }
+    try { const r = await post('/api/meet/host', { action: 'mute-all', code, ...seat() }); toast(r.muted ? 'Everyone is muted. They can unmute themselves.' : 'Everyone is already muted.') } catch (e) { toast(sayErr(e)) }
   }
   async function startRec(audioOnly) {
     setAskRec(false)
@@ -644,7 +642,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
       await r.start(); recRef.current = r; setRec({ at: Date.now(), audioOnly })
       await me.setAttributes({ rec: '1' }).catch(() => {})
       toast(audioOnly ? 'Recording audio. Everyone can see it’s on.' : 'Recording. Everyone can see it’s on.')
-    } catch (e) { toast(e.message || 'Recording couldn’t start. Try again.') }
+      warnMicForRecording('recording')
+    } catch (e) { showWhy(whyRecordFailed(e)) }
   }
   async function toggleFx(kind) {
     const on = !fx[kind], v = { ...fx, [kind]: on }; setFx(v); fxRef.current = v; rememberFx({ [kind]: on })
@@ -652,7 +651,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     const L = lkRef.current, pub = r.localParticipant.getTrackPublication(kind === 'noise' ? L.Track.Source.Microphone : L.Track.Source.Camera)
     if (!pub || !pub.track) { toast(on ? (kind === 'noise' ? 'Noise cancellation will be on when your mic is.' : 'Your background will be blurred when your camera is on.') : 'Turned off.'); return }
     try { await (kind === 'noise' ? setNoise(pub.track, on) : setBlur(pub.track, on)); setFxLive((x) => ({ ...x, [kind]: on })); toast(kind === 'noise' ? (on ? 'Noise cancellation is on.' : 'Noise cancellation is off.') : (on ? 'Your background is blurred.' : 'Background blur is off.')) }
-    catch (e) { toast(e.message || 'That didn’t work here.'); const back = { ...v, [kind]: !on }; setFx(back); fxRef.current = back; rememberFx({ [kind]: !on }) }
+    catch (e) { toast(sayErr(e, 'That didn’t work here.')); const back = { ...v, [kind]: !on }; setFx(back); fxRef.current = back; rememberFx({ [kind]: !on }) }
   }
   actRef.current = { toggleMic: () => toggleMic(), toggleCam: () => toggleCam(), leave: () => leave() }
   async function openMini() {
@@ -661,8 +660,8 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   }
   async function toggleNotes() {
     if (notesRef.current) { const r = notesRef.current; notesRef.current = null; setNoting(false); me.setAttributes({ notes: '' }).catch(() => {}); try { const f = await r.stop(); if (f && f.notes) { setNotesReady(true); toast('AI notes stopped. Make the notes when you’re ready.') } } catch {} return }
-    try { const r = new MeetRecorder({ room, title, code, notesOnly: true }); await r.start(); notesRef.current = r; setNoting(true); await me.setAttributes({ notes: '1' }).catch(() => {}); toast('AI notes are on. Everyone can see it.') }
-    catch (e) { toast(e.message || 'AI notes couldn’t start. Try again.') }
+    try { const r = new MeetRecorder({ room, title, code, notesOnly: true }); await r.start(); notesRef.current = r; setNoting(true); await me.setAttributes({ notes: '1' }).catch(() => {}); warnMicForRecording('notes'); toast('AI notes are on. Everyone can see it.') }
+    catch (e) { showWhy(whyRecordFailed(e)) }
   }
   function toggleCaptions() {                                               // the host (or a co-host) turns live captions on for everyone
     const on = !!(me.attributes && me.attributes.cc === '1')
@@ -694,7 +693,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     setLeaving(false)
     if (recRef.current) await stopRec()
     if (notesRef.current) await toggleNotes()
-    try { await post('/api/meet/host', { action: 'end', code }) } catch (e) { toast(e.message); return }
+    try { await post('/api/meet/host', { action: 'end', code }) } catch (e) { toast(sayErr(e)); return }
     endedRef.current = true; setPhase('ended'); if (roomRef.current) roomRef.current.disconnect()
   }
   async function copyLink() {
@@ -1131,7 +1130,8 @@ function AfterMeeting({ code, info, boss = false }) {
   useEffect(() => {
     let seen = false; try { seen = localStorage.getItem('olex-meet-install') === '1' } catch {}
     const installed = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone
-    if (!seen && !installed) setTip(/iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : /android/i.test(navigator.userAgent) ? 'android' : 'computer')
+    if (/OlexwebMeetApp\//.test(navigator.userAgent)) return                       // inside the Meet app already
+    if (!seen && (!installed || /android/i.test(navigator.userAgent))) setTip(/iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : /android/i.test(navigator.userAgent) ? 'android' : 'computer')
   }, [])
   const closeTip = () => { setTip(null); try { localStorage.setItem('olex-meet-install', '1') } catch {} }
   async function send(e) {
@@ -1153,12 +1153,12 @@ function AfterMeeting({ code, info, boss = false }) {
     {!boss ? <div className="mt-next"><b>Host your own meeting</b><span>Free on Olexweb Meet: audio meetings with up to 5 cameras, chat, screen sharing and recording.</span>
       <a className="mt-btn mt-go" href={onMeetApp() ? '/' : '/meet'}>Start a meeting</a></div> : null}
     {tip ? <div className="mt-install">
-      <b>Keep Olexweb Meet on your home screen</b>
+      <b>{tip === 'android' ? 'Get the Olexweb Meet app' : 'Keep Olexweb Meet on your home screen'}</b>
       {tip === 'ios' ? <ol><li>Tap the Share button (the square with an arrow) at the bottom of Safari.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol>
-        : tip === 'android' ? (installEvent ? <p>One tap and it opens like an app.</p> : <ol><li>Tap the menu (⋮) at the top right of Chrome.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Install</b>.</li></ol>)
+        : tip === 'android' ? <p>Free. Calls keep going with the screen off, you can share your screen, and meeting links open straight in the app.</p>
         : (installEvent ? <p>Install it and open it like an app, straight from your desktop.</p> : <p>In Chrome or Edge, click the install icon at the right of the address bar, then <b>Install</b>.</p>)}
-      <div className="mt-row">{installEvent ? <button className="mt-btn mt-go" onClick={async () => { installEvent.prompt(); await installEvent.userChoice.catch(() => {}); installEvent = null; closeTip() }}>Add to home screen</button> : null}
-        <button className="mt-btn mt-ghost" onClick={closeTip}>{installEvent ? 'Not now' : 'Got it'}</button></div>
+      <div className="mt-row">{tip === 'android' ? <a className="mt-btn mt-go" href="/app.apk" onClick={closeTip}>Download the app</a> : installEvent ? <button className="mt-btn mt-go" onClick={async () => { installEvent.prompt(); await installEvent.userChoice.catch(() => {}); installEvent = null; closeTip() }}>Add to home screen</button> : null}
+        <button className="mt-btn mt-ghost" onClick={closeTip}>{installEvent || tip === 'android' ? 'Not now' : 'Got it'}</button></div>
     </div> : null}
   </div>)
 }

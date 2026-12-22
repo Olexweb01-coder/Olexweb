@@ -20,7 +20,8 @@ import ProSheet from './ProSheet'
 import { useFiles, FilesBox } from './FileShare'
 import { MusicBox } from './Music'                                                  // background music (Pro): songs from the host's device under the meeting
 import { useSlideHint, SlideHint, hintOff } from './SlideHint'                   // sharing slides on a free plan: suggest Present slides (Pro), once
-import { browserCanShare, appCanShare, startAppScreen, noShareText } from './appScreen'   // screen sharing on every device
+import { browserCanShare, appCanShare, startAppScreen } from './appScreen'   // screen sharing on every device
+import { showWhy, sayErr, isOurs, whyMedia, whyNoShare, whyShareFailed, warnMicForRecording, whyRecordFailed } from './why'   // what went wrong, in plain words, with the way out
 import { startSlides, SlideBar } from './Slides'                               // presentation mode (Pro): a PDF as slides, phones too                                // files in chat (Pro): straight from the sender's device                                                // a locked Pro feature: what it is and how to unlock it
 import { MarkLayer } from './Mark'
 import { keepAlive, onPhone, backGuard, app as meetApp } from './keepalive'
@@ -62,6 +63,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const { I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox, NotesPanel, RecTime, BreakoutMaker } = ui
   const [br, setBr] = useState(info.breakout || null), [brMake, setBrMake] = useState(false), movingRef = useRef(null), brSeen = useRef(info.breakout ? info.breakout.v : 0), brEnding = useRef(false), brNow = useRef(info.breakout || null)
   const [rec, setRec] = useState(null), [askRec, setAskRec] = useState(false), [recAudio, setRecAudio] = useState(false), [recHigh, setRecHigh] = useState(false)
+  const toggleMicRef = useRef(() => {}), toggleCamRef = useRef(() => {})
   const [noting, setNoting] = useState(false), [notesReady, setNotesReady] = useState(false), [showNotes, setShowNotes] = useState(false), [ccHide, setCcHide] = useState(false)
   const recRef = useRef(null), notesRef = useRef(null), stageRef = useRef(null), stopAllRef = useRef(async () => false), hadNotes = useRef(false), brRef = useRef(() => {}), moveToRef = useRef(() => {}), brEndRef = useRef(() => {})
   const [fx, setFx] = useState({ noise: true, blur: false }), [noiseOk, setNoiseOk] = useState(false), [blurOk, setBlurOk] = useState(false), [miniOk, setMiniOk] = useState(false), [reporting, setReporting] = useState(false)
@@ -77,7 +79,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const [phone, setPhone] = useState(false), [security, setSecurity] = useState(false), [safety, setSafety] = useState(null)
   const panelRef = useRef(null), lastReact = useRef(0)
   useEffect(() => { panelRef.current = panel; if (panel === 'chat') setUnread(0) }, [panel])
-  const toast = useCallback((text) => { const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
+  const toast = useCallback((text) => { if (!text) return; const id = Math.random(); setToasts((t) => [...t.slice(-1), { id, text }]); setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000) }, [])
   const liveRoom = useRef(null), [pollMake, setPollMake] = useState(false)
   const live = useLive({ roomRef: liveRoom, boss: !!(callRef.current && callRef.current.boss), toast }), liveRef = useRef(live)
   const pollNew = live.poll && !live.poll.own && !live.poll.closed ? live.poll.id : null   // a new poll shows in chat: it counts as unread there
@@ -109,7 +111,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'host-back') toast(`${d} (the host) is back.`)
       else if (t === 'host-gone') toast('The host hasn’t come back yet. The meeting carries on.')
       else if (t === 'mic-lost') toast('Your phone stopped the microphone. Tap Unmute to talk again.')
-      else if (t === 'error') toast((d && d.message) || 'Your microphone or camera couldn’t start.')
+      else if (t === 'error') { if (d && /NotAllowed|NotFound|NotReadable|Overconstrained|Abort|Security|PermissionDenied|DevicesNotFound|TrackStart/.test(d.name || '')) whyMedia(d, d.kind || 'mic', () => toggleMicRef.current()).then(showWhy); else toast(sayErr(d, '', 'Microphone or camera')) }
       else if (t === 'breakout') brRef.current(d)
       else if (t === 'closed' && movingRef.current) { const mv = movingRef.current; stopAllRef.current().catch(() => false).then((notes) => onDone('room', { ...call.state, mic: mv.mic, cam: mv.cam, notes: !!notes || hadNotes.current, next: mv.next, room: mv.k })) }
       else if (t === 'closed' && d === 'ended' && inRoom) moveToRef.current(0, true)   // a small room closed: back to the main room (or the ended page)
@@ -126,7 +128,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     window.addEventListener('pagehide', bye)
     const awake = keepAlive({ onHide: () => { if (onPhone()) call.background(true) }, onShow: () => call.background(false) })   // screen off / back
     const unguard = backGuard(() => setLeaving(true))                     // the phone's Back button asks before leaving the call
-    const actions = { mic: () => call.setMic(!call.state.mic).catch(() => {}), cam: () => call.setCam(!call.state.cam).catch(() => {}), leave: () => call.leave('left'),
+    const actions = { mic: () => toggleMicRef.current(), cam: () => toggleCamRef.current(), leave: () => call.leave('left'),
       state: () => ({ micOn: call.state.mic, camOn: call.state.cam, title }) }
     miniRef.current = new P2PMini({ call, actions })
     const controlsOff = callControls({ title, ...actions, mini: () => { if (miniRef.current) miniRef.current.show().catch(() => {}) } })
@@ -222,12 +224,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   const bosses = all.filter((p) => p.host || p.co), markOf = (k) => bosses.map((p) => p.st[k]).find(Boolean)
   const recording = !!rec || !!markOf('rec'), recPaused = rec ? !!rec.pausedAt : markOf('rec') === 'paused' && !bosses.some((p) => p.st.rec === 'on'), notesOn = noting || !!markOf('notes'), ccOn = !!markOf('cc')
 
-  const run = async (fn, msg) => { try { await fn() } catch (e) { toast(msg || (e && e.message) || 'That didn’t work.') } }
-  const toggleMic = () => run(() => call.setMic(!st.mic), 'Your microphone couldn’t start. Check the browser’s permission.')
-  const toggleCam = () => run(() => call.setCam(!st.cam), 'Your camera couldn’t start. Check the browser’s permission.')
-  const toggleShare = () => {
-    if (!st.screen && !browserCanShare() && !appCanShare()) { toast(noShareText()); return }
-    return run(async () => { if (deck) { deck.stop(); setDeck(null) } if (!st.screen && !browserCanShare()) await call.setScreen(true, await startAppScreen()); else await call.setScreen(!st.screen) }, 'Screen sharing didn’t start.')
+  const run = async (fn, msg) => { try { await fn() } catch (e) { toast(isOurs(e) ? sayErr(e) : msg || e.message || 'That didn’t work.') } }
+  const toggleMic = async () => { const on = !call.state.mic; try { await call.setMic(on) } catch (e) { if (on) showWhy(await whyMedia(e, 'mic', toggleMic)) } }
+  const toggleCam = async () => { const on = !call.state.cam; try { await call.setCam(on) } catch (e) { if (on) showWhy(await whyMedia(e, 'cam', toggleCam)) } }
+  toggleMicRef.current = toggleMic; toggleCamRef.current = toggleCam
+  const toggleShare = async () => {
+    if (!st.screen && !browserCanShare() && !appCanShare()) { showWhy(whyNoShare()); return }
+    try { if (deck) { deck.stop(); setDeck(null) } if (!st.screen && !browserCanShare()) await call.setScreen(true, await startAppScreen()); else await call.setScreen(!st.screen) }
+    catch (e) { showWhy(whyShareFailed(e, toggleShare)) }
   }
   const pickSlides = () => { if (!proNow) { setProAsk('Presenting slides'); return } if (slideInput.current) slideInput.current.click() }
   const presentSlides = (files) => run(async () => {
@@ -268,7 +272,8 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       const r = new MeetRecorder({ tracks: () => call.audioTracks(), title, audioOnly, stage: stageRef.current, code, kbps: recHigh ? 96 : 64 })
       await r.start(); recRef.current = r; setRec({ at: Date.now(), audioOnly }); call.setMarks({ rec: 'on' })
       toast(audioOnly ? 'Recording audio. Everyone can see it’s on.' : 'Recording. Everyone can see it’s on.')
-    } catch (e) { toast((e && e.message) || 'Recording couldn’t start. Try again.') }
+      warnMicForRecording('recording')
+    } catch (e) { showWhy(whyRecordFailed(e)) }
   }
   const pauseRec = () => {
     const r = recRef.current; if (!r || !rec) return
@@ -285,14 +290,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   }
   const toggleNotes = async () => {
     if (notesRef.current) { const r = notesRef.current; notesRef.current = null; setNoting(false); call.setMarks({ notes: false }); try { const f = await r.stop(); if (f && f.notes) { (hadNotes.current = true, setNotesReady(true)); toast('AI notes stopped. Make the notes when you’re ready.'); return true } } catch {} return false }
-    try { const r = new MeetRecorder({ tracks: () => call.audioTracks(), title, code, notesOnly: true }); await r.start(); notesRef.current = r; setNoting(true); call.setMarks({ notes: true }); toast('AI notes are on. Everyone can see it.') }
-    catch (e) { toast((e && e.message) || 'AI notes couldn’t start. Try again.') }
+    try { const r = new MeetRecorder({ tracks: () => call.audioTracks(), title, code, notesOnly: true }); await r.start(); notesRef.current = r; setNoting(true); call.setMarks({ notes: true }); warnMicForRecording('notes'); toast('AI notes are on. Everyone can see it.') }
+    catch (e) { showWhy(whyRecordFailed(e)) }
     return false
   }
   // 100 people are free; past that each extra person is billed (Admin prices). The host hears it at 80 and 90, then chooses.
   const allowExtra = async () => {
     if (!window.confirm(`Let more than ${info.free} people in? Each extra person costs ₦${info.extraPrice} for every 30 minutes they stay, on one invoice when the meeting ends.`)) return
-    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'allow-extra' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'That didn’t work. Try again.'); setExtraOk(true); toast('More people can join now.') } catch (e) { toast(e.message) }
+    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'allow-extra' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'That didn’t work. Try again.'); setExtraOk(true); toast('More people can join now.') } catch (e) { toast(sayErr(e)) }
   }
   const toggleCaptions = () => {
     const on = !st.cc
@@ -316,7 +321,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
   }
   const endForAll = async () => {
     setLeaving(false)
-    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'end' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Couldn’t end the meeting. Try again.'); return }
+    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'end' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast(sayErr(e, 'Couldn’t end the meeting. Try again.')); return }
     await stopAll(); call.leave('ended')
   }
   const hostDo = async (what, p) => {
@@ -329,14 +334,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
     else if (what === 'stop-cam') { call.bossCam(p.id, false); toast(`${p.name || 'Their'} camera is off.`) }
     else if (what === 'make-cohost' || what === 'unmake-cohost') {
       const make = what === 'make-cohost'
-      try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: what, identity: p.id }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'That didn’t work. Try again.'); return }
+      try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: what, identity: p.id }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast(sayErr(e, 'That didn’t work. Try again.')); return }
       call.setCohost(p.id, make); toast(make ? `${p.name || 'They'} is a co-host now.` : `${p.name || 'They'} is no longer a co-host.`)
     }
   }
   const switchToVideo = async () => {
     if (!info.videoSwitch && !proNow) { setProAsk('Video meetings'); return }     // video for everyone is Pro (2026-12-17)
     if (!window.confirm('Switch this call to video? Everyone can then turn on their camera. It started as an audio call, so only its sound can be recorded.')) return
-    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'video-on' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast((e && e.message) || 'Video couldn’t turn on. Try again.'); return }
+    try { const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'video-on' }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error) } catch (e) { toast(sayErr(e, 'Video couldn’t turn on. Try again.')); return }
     call.setVideoOn(); toast('Video is on. Everyone can turn on their camera now.')
   }
   // breakout rooms: Olexweb gives a ticket for the other room; this call ends and the screen starts again in that room
@@ -351,7 +356,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else call.leave('left')
     } catch (e) {
       if (fromEnded) { stopAll().catch(() => false).then((notes) => onDone('ended', { ...call.state, notes: !!notes || hadNotes.current })); return }   // the whole meeting ended
-      toast((e && e.message) || 'Couldn’t move rooms. Try again.')
+      toast(sayErr(e, 'Couldn’t move rooms. Try again.'))
     }
   }
   moveToRef.current = moveTo
@@ -369,14 +374,14 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'breakout', rooms, minutes, ...(host ? {} : { as: info.identity, seat: info.seat }) }) })
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error)
       setBrMake(false); brSeen.current = j.breakout.v; setBr(j.breakout); brNow.current = j.breakout; call.sendBreakout(j.breakout); toast(`${j.people} people are going into ${j.rooms} rooms.`)
-    } catch (e) { toast((e && e.message) || 'Breakout rooms couldn’t open. Try again.') }
+    } catch (e) { toast(sayErr(e, 'Breakout rooms couldn’t open. Try again.')) }
   }
   const breakoutEnd = async () => {
     try {
       const r = await fetch('/api/meet/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, action: 'breakout-end', ...(host ? {} : { as: info.identity, seat: info.seat }) }) })
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error)
       setBr(null); brNow.current = null; call.sendBreakout(null); if (inRoom) moveTo(0)
-    } catch (e) { toast((e && e.message) || 'Couldn’t bring everyone back. Try again.') }
+    } catch (e) { toast(sayErr(e, 'Couldn’t bring everyone back. Try again.')) }
   }
   brEndRef.current = breakoutEnd
   const askCam = () => { const on = !st.ask; call.askCam(on); toast(on ? 'You asked to use your camera. The host will see it.' : 'You took back your camera request.') }

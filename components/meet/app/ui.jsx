@@ -1,6 +1,7 @@
 'use client'
 // Small shared pieces of the new Meet app (Install 58)
 import { useEffect, useRef, useState } from 'react'
+import { whyOffline, showWhy, ourFault } from '../why'
 import { I } from './icons'
 
 export const naira = (n) => '₦' + Math.round(Number(n) || 0).toLocaleString('en-NG')
@@ -14,8 +15,10 @@ export const homePath = () => (onMeetApp() ? '/' : '/meet')
 export const site = () => location.origin + (onMeetApp() ? '' : '/meet')
 export async function api(path, body) {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) } : { cache: 'no-store', credentials: 'same-origin' })
+    .catch(() => { throw Object.assign(new Error(whyOffline()), { status: 0 }) })                        // no answer at all: offline, or our server
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw Object.assign(new Error(j.error || 'That didn’t work. Try again.'), { status: r.status })
+  if (!r.ok && r.status >= 500 && body) { showWhy(ourFault('Meet app: ' + String(body.action || path).slice(0, 40), { name: 'Server', status: r.status, message: path })); throw Object.assign(new Error(''), { status: r.status }) }   // ours: the complaint card says so
+  if (!r.ok) throw Object.assign(new Error(j.error || (r.status >= 500 ? 'Something went wrong on our side. Try again in a minute.' : 'That didn’t work. Try again.')), { status: r.status })
   return j
 }
 // Instant pages (2026-12-17): the last answer for a page's data is kept and shown at once while a fresh one loads

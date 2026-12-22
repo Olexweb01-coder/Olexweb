@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { I } from './icons'
 import { api, onMeetApp } from './ui'
+import { showWhy, whyNotifications } from '../why'
 
 const keyBytes = (b64) => { const p = '='.repeat((4 - (b64.length % 4)) % 4), s = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)) }
 const device = () => { const u = navigator.userAgent; return /iPhone|iPad/.test(u) ? 'iPhone or iPad' : /Android/.test(u) ? 'Android phone' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows computer' : 'This device' }
@@ -25,7 +26,8 @@ async function helper() {                                                    // 
 async function thisPhoneOn() { try { const reg = await navigator.serviceWorker.getRegistration('/'); return !!(reg && (await reg.pushManager.getSubscription())) } catch { return false } }
 export async function turnOnPush(key) {
   const perm = await Notification.requestPermission()
-  if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Notifications are blocked for Meet. Allow them in your phone’s settings for this site, then try again.' : 'Notifications weren’t allowed.')
+  if (perm === 'denied') { showWhy(whyNotifications()); throw new Error('Notifications are blocked for Meet on this device. The steps to allow them are on screen.') }
+  if (perm !== 'granted') throw new Error('Notifications weren’t allowed. Tap the button again and choose Allow.')
   const reg = await helper()
   const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }))
   let tz = 'Africa/Lagos'; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz } catch {}

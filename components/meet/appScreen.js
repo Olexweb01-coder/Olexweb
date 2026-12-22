@@ -27,7 +27,7 @@ export function startAppScreen() {
     const done = () => { if (!live) return; live = null; window.__olexFrame = null; try { track.stop() } catch {} try { track.dispatchEvent(new Event('ended')) } catch {} }
     const timer = setTimeout(() => { if (first) { done(); reject(new Error('Screen sharing didn’t start.')) } }, 90_000)
     window.__olexFrame = (b64, w, h) => {
-      if (!b64) { clearTimeout(timer); if (first) reject(new Error('Screen sharing didn’t start.')); done(); return }   // stopped on the phone, or not allowed
+      if (!b64) { clearTimeout(timer); if (first) { const er = new Error('Screen sharing didn’t start.'); if (window.__olexScreenWhy === 'denied') er.why = 'denied'; reject(er) } window.__olexScreenWhy = null; done(); return }   // stopped on the phone, or not allowed
       if (busy) return; busy = true
       img.onload = () => {
         busy = false

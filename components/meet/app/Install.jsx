@@ -41,7 +41,7 @@ export function useInstall() {
       if (!alive) return
       const device = deviceOf()
       if (inMeetApp()) return setS({ show: false, offer: null, device })
-      if (ANDROID.includes(device)) { askApk(); if (apk) return setS({ show: true, offer: null, device, apk }) }
+      if (ANDROID.includes(device)) { askApk(); return setS({ show: true, offer: null, device, apk: apk || { mb: 0 } }) }   // Android: always the real app (also when Meet was added from Chrome)
       let just = false; try { just = sessionStorage.getItem('meet-installed') === '1' } catch {}
       if (standalone() || installedHere || (just && !saved)) return setS({ show: false, offer: null, device })
       if (saved) return setS({ show: true, offer: saved, device })
@@ -92,7 +92,7 @@ export function InstallSteps() {
     </ol>
     <p className="dim">Your phone may say the app isn’t from the Play Store. That’s expected: Olexweb Meet isn’t on the Play Store yet. Updates come the same way.</p>
     <a className="btn go" href="/app.apk" onClick={() => setTimeout(() => setStepsOpen(false), 400)}>{DL}<span>Download{app.mb ? ` (${app.mb} MB)` : ''}</span></a>
-    <button className="btn" onClick={() => setWeb(true)}>Or add Meet to your home screen</button></div></Sheet>)
+    <button className="btn" onClick={() => setWeb(true)}>Can’t install apps? Add Meet to your home screen instead</button></div></Sheet>)
   return (<Sheet title="Install Olexweb Meet" onClose={() => setStepsOpen(false)}><div className="inst">
     <p className="dim">It opens like an app, straight from your {device === 'mac-safari' || device === 'computer' ? 'computer' : 'home screen'}, and it’s free.</p>
     <ol>{(STEPS[device] || STEPS.computer).map((t, i) => <li key={i}><span className="n">{i + 1}</span><span>{t}</span></li>)}</ol>

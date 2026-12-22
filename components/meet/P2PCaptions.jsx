@@ -5,6 +5,7 @@
 // device itself (older browsers, phones, Safari) still SEES everyone's captions; its own speech just isn't captioned.
 // Chrome may need a one-time language download first: the speaker taps "Caption my speech" for that.
 import { useEffect, useRef, useState } from 'react'
+import { showWhy, whyMedia } from './why'
 
 const Rec = () => (typeof window === 'undefined' ? null : window.SpeechRecognition || window.webkitSpeechRecognition || null)
 const isPhone = () => typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
@@ -18,6 +19,14 @@ export async function localCaptions() {
   try { return await R.available({ langs: [lang()], processLocally: true }) } catch { return 'unavailable' }
 }
 async function installLocal() { const R = Rec(); try { return !!(R && R.install && await R.install({ langs: [lang()], processLocally: true })) } catch { return false } }
+
+let told = false                                                              // once per page: why this device's words aren't captioned
+function captionWhy(code) {
+  if (told) return; told = true
+  if (code === 'not-allowed' || code === 'audio-capture') { const e = new Error(''); e.name = code === 'not-allowed' ? 'NotAllowedError' : 'NotReadableError'; whyMedia(e, 'mic').then((w) => showWhy({ ...w, title: 'Captions can’t hear you: ' + w.title.charAt(0).toLowerCase() + w.title.slice(1) })); return }
+  if (code === 'service-not-allowed') showWhy({ title: 'This browser’s speech service is off', text: 'Live captions use your browser’s own speech recognition, and it’s turned off or blocked here, so your words can’t be captioned. Everyone else’s captions still work.' })
+  else if (code === 'language-not-supported') showWhy({ title: 'Captions don’t support your language here', text: 'This device can’t caption your language yet, so your words won’t show as captions. Everyone else’s captions still work.' })
+}
 
 export default function P2PCaptions({ call, on, talk, hidden, myName = 'You' }) {
   const [lines, setLines] = useState([])                                     // [{ id, name, text, at }]
@@ -51,7 +60,7 @@ export default function P2PCaptions({ call, on, talk, hidden, myName = 'You' }) 
       if (stopped) return
       r = new R(); r.continuous = true; r.interimResults = true; r.lang = lang(); r.processLocally = true   // never leaves the device
       r.onresult = (e) => { fails = 0; const x = e.results[e.results.length - 1]; const t = clean(x && x[0] && x[0].transcript); if (t) send(t, x.isFinal) }
-      r.onerror = (e) => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error)) stopped = true; else fails++ }
+      r.onerror = (e) => { if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error)) { stopped = true; captionWhy(e.error) } else fails++ }
       r.onend = () => { if (!stopped && fails < 5) setTimeout(start, 300) }     // it stops after a silence: start again
       try { r.start() } catch { /* already running */ }
     }

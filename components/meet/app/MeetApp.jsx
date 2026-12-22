@@ -16,6 +16,7 @@ import Tour, { startTour } from './Tour'
 import CommunityPage from './CommunityPage'                                  // Install 74: Community inside the app
 import { lockedFor, askPro } from './ProLock'
 import Announce, { announceDue, ANNOUNCE, openWhatsNew } from './Announce'
+import WhyCard from '../WhyCard'                                      // why something can't work, and the way out
 import { PushAsk } from './PushCard'                                     // phone notifications: the one-time ask
 
 const PAGES = [['home', 'Home', 'home'], ['meetings', 'Meetings', 'cal'], ['room', 'My room', 'door'], ['notes', 'Recordings and notes', 'spark'],
@@ -26,7 +27,8 @@ const HOME = '/api/meet/home'
 let ahead = false
 const ALIAS = { dashboard: 'home', '': 'home', whatsnew: 'home' }
 
-export default function MeetApp({ user, meetings: initial, pricing, morePast = 0, notice = '' }) {
+export default function MeetApp(props) { return <><MeetAppMain {...props} /><WhyCard /></> }
+function MeetAppMain({ user, meetings: initial, pricing, morePast = 0, notice = '' }) {
   const [page, setPage] = useState('home'), [drawer, setDrawer] = useState(false), [theme, setTheme] = useState('dark')
   const [h, setH] = useState(null), [list, setList] = useState(initial || []), [bell, setBell] = useState(false), [toast, setToast] = useState(notice || ''), [newMenu, setNewMenu] = useState(false)
   const [queue, setQueue] = useState([]), [news, setNews] = useState(null), [install, setInstall] = useState(null), [ann, setAnn] = useState(null)   // ann: Install 67 (null = not checked yet)

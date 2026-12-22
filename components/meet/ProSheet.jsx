@@ -5,6 +5,7 @@
 //   Go Pro monthly: the Billing page of the Meet app, in a new tab (the call keeps going).
 // People who aren't the host see who can unlock it.
 import { useState } from 'react'
+import { sayErr } from './why'
 
 async function post(path, body) {
   const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
@@ -23,7 +24,7 @@ export default function ProSheet({ feature, host, code, proPrice, monthPrice, on
       if (r.url) window.open(r.url, '_blank', 'noopener')
       else { window.open(appHome() + '#dashboard', '_blank', 'noopener'); toast && toast('Bank transfer details are in your dashboard. Once Olexweb confirms it, Pro turns on.') }
       setStep('wait')
-    } catch (e) { setStep(''); toast && toast(e.message) }
+    } catch (e) { setStep(''); toast && toast(sayErr(e, '', 'Paying for Pro')) }
   }
   async function check() {
     try { const r = await post('/api/meet/dash', { action: 'pro-check', code }); if (r.pro) { toast && toast('Pro is on for this meeting.'); onPro && onPro(); onClose() } else toast && toast('Not paid yet. Finish the payment, then check again.') } catch (e) { toast && toast(e.message) }
