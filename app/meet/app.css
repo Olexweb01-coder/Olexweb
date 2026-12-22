@@ -547,3 +547,4 @@ html.ma-lock{overflow:hidden}
 .ma .ann-six .ann-item{padding:9px 12px;margin-bottom:6px;gap:11px;align-items:center}.ma .ann-six .ann-item .ni{width:34px;height:34px}.ma .ann-six .ann-item small{margin-top:1px;font-size:12.5px;line-height:1.35}
 @media (max-height:720px){.ma .ann-six .rays{display:none}.ma .ann-six .btn{min-height:44px;padding-top:0;padding-bottom:0}.ma .ann-six .ann-item small{font-size:12px}}
 @media (max-height:660px){.ma .ann-six .combo-tag{display:none}.ma .ann-six h2{margin-top:0;font-size:21px}.ma .ann-six .ann-item{padding:7px 10px;margin-bottom:5px}.ma .ann-six .ann-item .ni{width:30px;height:30px}}
+html:has(.ma[data-theme=light]){background-color:#f7f5f0!important}   /* light look: no dark strip around the page (the page edge showed the dark site colour) */
