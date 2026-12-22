@@ -1,6 +1,7 @@
 // Olexweb Meet's pages (meet.olexweb.com). The install files (manifest, worker) are offered only on the Meet address.
 import { meetBase } from '@/lib/site/meet'
 import PhotoZoom from '@/components/meet/PhotoZoom'
+import AppUpdate from '@/components/meet/AppUpdate'
 import './meet.css'
 import './pub.css'
 import './app.css'
@@ -15,4 +16,4 @@ export function generateMetadata() {
     appleWebApp: { capable: true, title: 'Meet', statusBarStyle: 'black-translucent' }, other: { 'mobile-web-app-capable': 'yes' } }
 }
 export const viewport = { themeColor: '#0a0b0a', colorScheme: 'dark', viewportFit: 'cover' }
-export default function MeetLayout({ children }) { return <>{children}<PhotoZoom /></> }   // tap a profile photo to see it large
+export default function MeetLayout({ children }) { return <>{children}<PhotoZoom /><AppUpdate /></> }   // tap a profile photo to see it large; older Android apps: update note

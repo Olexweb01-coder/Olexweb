@@ -6,10 +6,12 @@ import { Refused } from '@/lib/admin/content'
 import { sessionCookie } from '@/lib/meet/auth'
 import * as E from '@/lib/meet/emailauth'
 import { MailError } from '@/lib/mail'
+import { appTooOld, UPDATE_TEXT } from '@/lib/meet/appVersion'
 export const dynamic = 'force-dynamic'
 export async function POST(request) {
   if (!sameOrigin(request)) return refuse('Request refused.', 403)
   if (!E.emailSignInReady()) return refuse('Email sign-in isn’t available yet. Use Google for now.', 503)
+  if (appTooOld(request.headers.get('user-agent'))) return refuse(UPDATE_TEXT, 426)   // only when MEET_APP_MIN_VERSION is set
   const b = await readJson(request); if (!b) return refuse('Request refused.', 400)
   const ip = clientIp()
   try {
