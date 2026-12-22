@@ -702,6 +702,29 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
     if (at && at > warned.current) { warned.current = at; toast(`${lkPeople} people are in. Up to ${free} is free. Past ${free}, each extra person costs ₦${j.extraPrice} for every 30 minutes, only if you let them in.`) }
   }, [lkPeople, host, extraOk])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The Olexweb Meet Android app (version 2 and later) draws its own call screen around this page (top bar, controls,
+  // chat, people), the same as in peer-to-peer calls (P2PRoom). Nothing here runs on the website.
+  const [native] = useState(() => { const a = meetApp(); try { return !!(a && a.nativeCall && a.nativeCall()) } catch { return false } })
+  useEffect(() => {
+    if (!native || phase !== 'in') return
+    const a = meetApp(), room = roomRef.current, me = room && room.localParticipant; if (!a || !me) return
+    const acts = {
+      mic: toggleMic, cam: () => (camOk ? toggleCam() : askCam()), ask: askCam, hand: toggleHand, react: (e) => react(e), chat: (t) => { sendChat(t) }, read: () => setUnread(0),
+      leave: () => (host ? setLeaving(true) : leave()), panel: (x) => setPanel(x || null), tools: () => { seeTools(); setPop('more') }, saver: toggleSaver,
+      rec: () => (rec ? stopRec() : setAskRec(true)), pause: () => pauseRec(), notes: () => toggleNotes(),
+      poll: () => { if (!proNow) setProAsk('Polls and quizzes'); else setPollMake(true) }, captions: () => toggleCaptions(), video: () => switchToVideo(),
+    }
+    window.__olexCall = (k, v) => { try { const f = acts[k]; if (f) f(v) } catch {} }
+    const all = [me, ...room.remoteParticipants.values()], at = (p, k) => p.attributes && p.attributes[k]
+    const snap = { v: 1, title, link: hereLink(code), code, mic: !!me.isMicrophoneEnabled, cam: !!me.isCameraEnabled, hand: !!at(me, 'hand'), canSpeak, camOk, canAsk: canSpeak && !camOk, asked: !!at(me, 'cam'),
+      host, boss, saver, secured: !!(joinInfo.current && joinInfo.current.e2eeKey), keyBad: false, weak: !!conn.weak, startedAt: startedAt || Date.now(), unread, panel: panel || '', count: all.length, reactions: REACTIONS,
+      recording: !!rec || all.some((p) => isBoss(p) && at(p, 'rec')), recPaused: rec ? !!rec.pausedAt : false, canRec: boss && canRecord(), myRec: !!rec, myRecPaused: !!(rec && rec.pausedAt), noting, pro: proNow,
+      cc: at(me, 'cc') === '1', qa: false, videoSwitch: host && !videoOk, files: false, safety: false,
+      people: all.slice(0, 300).map((p) => ({ id: p.identity, name: p.name || 'Guest', me: p === me, host: isHostId(p.identity), co: isBoss(p) && !isHostId(p.identity), mic: !!p.isMicrophoneEnabled, hand: !!at(p, 'hand'), talk: !!p.isSpeaking, link: '' })),
+      chat: messages.slice(-60).map((m) => ({ id: String(m.id), name: m.name || '', me: !!m.mine || m.who === me.identity, text: String(m.text || '') })) }
+    try { a.callUi(JSON.stringify(snap)) } catch {}
+  })
+
   // ---------- screens other than the room ----------
   if (phase === 'p2p' && p2p) return <P2PRoom key={p2p.n || 0} {...p2p} code={code} title={title} link={hereLink(code)} ui={{ I, Chat, Elapsed, tone, initials, REACTIONS, ReportBox, NotesPanel, RecTime, BreakoutMaker }} pro={proNow} audioStart={audioStart} canNotes={canNotes}
     onDone={(why, st) => { if (why === 'room' && st && st.next) { setP2P((x) => ({ ...x, info: st.next, mic: !!st.mic, cam: !!st.cam, inRoom: st.room, n: (x.n || 0) + 1 })); if (st.notes && boss) setNotesReady(true); return }   // breakout rooms: the same screen, another room
@@ -805,7 +828,7 @@ export default function MeetRoom({ code, title, speakers, price = 0, mode = 'vid
   const hand = !!(me.attributes && me.attributes.hand)
   const ccOn = proNow && !(joinInfo.current && joinInfo.current.e2eeKey) && all.some((p) => isBoss(p) && p.attributes && p.attributes.cc === '1')
 
-  return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '')} data-noise={fxLive.noise ? 'on' : 'off'} data-blur={fxLive.blur ? 'on' : 'off'} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
+  return (<div className={'mt mt-in-room' + (panel ? ' mt-panel-on' : '') + (native ? ' mt-native' + (pop ? ' mt-native-pop' : '') : '')} data-noise={fxLive.noise ? 'on' : 'off'} data-blur={fxLive.blur ? 'on' : 'off'} onPointerDown={(e) => { if (pop && !e.target.closest('.mt-popwrap')) setPop(null) }}>
     <header className="mt-top">
       <div className="mt-title"><span className="mt-brand3" aria-label="Olexweb Meet"><img src="/meet/logo-96.png" alt="" width="28" height="28" /><span>Olexweb <b>Meet</b></span></span><b>{title}</b><Elapsed from={startedAt} /><DataMeter roomRef={roomRef} />{recording ? <span className={'mt-recbadge' + (recPaused ? ' mt-paused' : '')} role="status"><i aria-hidden="true" />{recPaused ? <><span className="mt-tl">Recording paused</span><span className="mt-ts">Paused</span></> : <><span className="mt-tl">Recording</span><span className="mt-ts">REC</span></>}</span> : null}{notesOn ? <span className="mt-recbadge mt-notesbadge" role="status" title="AI notes are on" aria-label="AI notes are on"><i aria-hidden="true" /><span className="mt-tl">AI notes</span><span className="mt-ts">AI</span></span> : null}{joinInfo.current && joinInfo.current.e2eeKey ? <span className="mt-recbadge mt-notesbadge" title="Only people in this meeting can see and hear it" role="status">🔒 Encrypted</span> : null}</div>
       <div className="mt-top-end">
