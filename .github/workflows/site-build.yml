@@ -38,7 +38,13 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f db/schema.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f db/meet-schema.sql
-      - run: npx next build
+      - name: Build (tries again if a download hiccups, e.g. Google Fonts answering badly)
+        run: |
+          for i in 1 2 3; do
+            npx next build && exit 0
+            echo "Build try $i failed; trying again in 45 seconds"; sleep 45
+          done
+          exit 1
       - name: Pack
         run: |
           npm prune --omit=dev --no-audit --no-fund
