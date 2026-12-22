@@ -122,6 +122,15 @@ final class Ui {
         c.startActivity(i);
     }
 
+    /** The website's Meetings page, opened straight on one meeting's sheet (Watermark, Notes, Attendance): the same
+     *  sheet as on the website. When it closes, the app's own Meetings page is back, with the website's toast. */
+    static void pageSheet(Context c, String button, int section, int index, String meeting) {
+        Intent i = new Intent(c, WebPage.class).putExtra("title", "Meetings").putExtra("url", Api.BASE + "/#meetings")
+            .putExtra("sheet", button).putExtra("section", section).putExtra("index", index).putExtra("meeting", meeting);
+        if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(i);
+    }
+
     static void share(Context c, String title, String link) {
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, (title == null || title.isEmpty() ? "" : title + "\n") + link);

@@ -80,22 +80,27 @@ final class Api {
      *  where it happened and the error code (nothing from chats or calls) to Olexweb, who hear about it at once. */
     static void complaint(android.app.Activity a, String path, int status) {
         if (a.isFinishing()) return;
-        new android.app.AlertDialog.Builder(a).setTitle("Something went wrong on our side")
-            .setMessage("It isn’t anything you did. Lodge a complaint and Olexweb is told right away, so we can fix it. Only the technical details of this problem are sent, nothing from your chats or calls.")
-            .setPositiveButton("Lodge a complaint", (d, w) -> {
+        Ask.card(a, (android.widget.FrameLayout) a.findViewById(android.R.id.content), "Something went wrong on our side",
+            "It isn’t anything you did. Lodge a complaint and Olexweb is told right away, so we can fix it. Only the technical details of this problem are sent, nothing from your chat or call.",
+            "Lodge a complaint", () -> {
                 final Context app = a.getApplicationContext();
                 POOL.execute(() -> {
-                    boolean ok;
+                    String fail;
                     try {
                         JSONObject b = new JSONObject().put("area", "Meet app: " + path).put("detail", "Server " + status + " on " + path)
                             .put("page", "app").put("agent", "Meet app " + BuildConfig.VERSION_NAME + (BuildConfig.UPDATER ? " upd" : " store") + " · Android " + android.os.Build.VERSION.RELEASE);
-                        send(app, "/api/meet/complaint", b, token(app)); ok = true;
-                    } catch (Exception e) { ok = false; }
-                    final boolean sent = ok;
-                    MAIN.post(() -> android.widget.Toast.makeText(app, sent ? "Complaint sent. Olexweb has been told and will look into it." : "Your complaint didn’t send. Check your internet and try again.", android.widget.Toast.LENGTH_LONG).show());
+                        send(app, "/api/meet/complaint", b, token(app)); fail = null;
+                    } catch (Refused e) { fail = e.getMessage() == null || e.getMessage().isEmpty() ? "Try again in a minute." : e.getMessage(); }
+                    catch (Exception e) { fail = "Meet didn’t answer. Check your internet and try again in a minute."; }
+                    final String why = fail;
+                    MAIN.post(() -> {                                    // the website's own answer, in the same window
+                        if (a.isFinishing()) return;
+                        android.widget.FrameLayout at = (android.widget.FrameLayout) a.findViewById(android.R.id.content);
+                        if (why == null) Ask.card(a, at, "Complaint sent", "Thank you. Olexweb has been told and will look into it right away.", null, null, null, null, "OK", null);
+                        else Ask.card(a, at, "Your complaint didn’t send", why, null, null, null, null, "OK", null);
+                    });
                 });
-            })
-            .setNegativeButton("Not now", null).show();
+            }, null, null, "Not now", null);
     }
 
     static JSONObject send(Context c, String path, JSONObject body, String t) throws Exception {

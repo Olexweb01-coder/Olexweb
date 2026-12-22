@@ -73,6 +73,12 @@ public class MainActivity extends Activity {
             setIntent(new Intent(this, MainActivity.class));
             return;
         }
+        if (intent != null && intent.hasExtra("say")) {                     // the website's toast after one of its sheets closed
+            String said = intent.getStringExtra("say");
+            setIntent(new Intent(this, MainActivity.class));
+            root.post(() -> toast(said));
+            return;
+        }
         handle(intent);
     }
 
@@ -87,7 +93,7 @@ public class MainActivity extends Activity {
         home = parse(Api.kept(this, "home"));
         JSONObject m = parse(Api.kept(this, "meetings"));
         if (m != null) { meetings = m.optJSONArray("meetings"); morePast = m.optInt("morePast", 0); }
-        if (home != null) showMain(); else showLoading("Opening your meetings…");
+        showMain();                                                     // Home, or the website's grey blocks until it arrives
         refresh();
         ping();
     }
@@ -127,8 +133,12 @@ public class MainActivity extends Activity {
     private void signedIn(String token) {
         if (token == null || token.isEmpty()) { showSignIn(); toast("That sign-in didn’t finish. Try again."); return; }
         Api.signIn(this, token);
-        tab = "home"; home = null; meetings = null;
-        showLoading("Opening your meetings…");
+        tab = "home"; home = null; meetings = null; meName = null;
+        showMain();
+        Api.call(this, "/api/meet/me", null, r -> {                       // the first letter of the name on the avatar while Home loads, like the website
+            JSONObject u = r.optJSONObject("user");
+            if (u != null && home == null) { meName = u.optString("name", ""); showMain(); }
+        }, (m, s) -> { });
         refresh();
         ping();
     }
@@ -187,7 +197,7 @@ public class MainActivity extends Activity {
         col.setGravity(Gravity.CENTER);
         TextView t = Ui.text(this, msg, 16, Ui.TEXT, false); t.setGravity(Gravity.CENTER);
         Ui.add(col, t, 40);
-        Ui.add(col, Ui.button(this, "Try again", true, v -> { showLoading("Opening your meetings…"); refresh(); }), 20);
+        Ui.add(col, Ui.button(this, "Try again", true, v -> { showMain(); refresh(); }), 20);
         Ui.add(col, Ui.button(this, "Join a meeting with a code", false, v -> askCode()), 10);
         show(h[0]);
     }
@@ -291,7 +301,7 @@ public class MainActivity extends Activity {
             tick[0] = () -> {
                 if (!again.isAttachedToWindow() && wait[0] < 60) return;
                 again.setText(wait[0] > 0 ? "Send again in " + wait[0] + "s" : "Send the code again");
-                again.setTextColor(wait[0] > 0 ? Look.FAINT : Look.FG);
+                again.setTextColor(wait[0] > 0 ? Look.a(0.216f, 0xf2efe9) : Look.FG);     // the website: faint while it waits
                 again.setEnabled(wait[0] <= 0);
                 if (wait[0] > 0) { wait[0]--; again.postDelayed(tick[0], 1000); }
             };
@@ -503,7 +513,7 @@ public class MainActivity extends Activity {
 
     // ---------- signed in: the website's top bar, menu and Home ----------
     private void showMain() {
-        if (home == null) return;
+        if (home == null && !Api.signedIn(this)) return;
         Look.theme("light".equals(Api.kept(this, "theme")));
         FrameLayout screen = new FrameLayout(this);
         Look.box(this).fill(Look.BG).radial(0.85f, -0.1f, 700, 460, Look.a(0.12f, Look.G), 0.6f).radial(0f, 1.1f, 600, 420, Look.a(0.07f, Look.G), 0.6f).on(screen);
@@ -526,19 +536,65 @@ public class MainActivity extends Activity {
         col.setPadding(Look.dp(this, 14), Look.dp(this, 16), Look.dp(this, 14), Look.dp(this, 40));
         col.setClipChildren(false); col.setClipToPadding(false);
         sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        JSONObject pause = home.optJSONObject("pause");
-        if (pause != null && pause.optBoolean("restricted")) {          // the website shows it above every page
+        JSONObject pause = home == null ? null : home.optJSONObject("pause");
+        if (home == null) skeleton(col);                                // the website's grey blocks while Home loads
+        else if (pause != null && pause.optBoolean("restricted")) {          // the website shows it above every page
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             pl.leftMargin = pl.rightMargin = Look.dp(this, 2); pl.bottomMargin = Look.dp(this, 16);
             col.addView(pops.paused(pause, this::refresh), pl);
         }
-        if ("meetings".equals(tab)) meetingsTab(col); else homeTab(col);
-        if (!tab.equals(shownTab)) { if (shownTab != null) Pops.fadeUp(col, 180, 4); shownTab = tab; }
+        if (home == null) { } else if ("meetings".equals(tab)) meetingsTab(col); else homeTab(col);
+        if (home != null && !tab.equals(shownTab)) { if (shownTab != null) Pops.fadeUp(col, 180, 4); shownTab = tab; }
         frame.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         screen.addView(frame);
         screen.setFocusableInTouchMode(true);
         show(screen);
         screen.requestFocus();
+    }
+
+    /** The website's Home while it loads: the greeting and the four tiles as grey blocks with a slow shine. */
+    private void skeleton(LinearLayout col) {
+        FrameLayout hello = skel(24, Look.box(this).r(24).dots());
+        LinearLayout.LayoutParams hl = Look.glowLp(this, ViewGroup.LayoutParams.MATCH_PARENT, Look.dp(this, 220), 0, 60);
+        col.addView(Look.glow(hello, Look.a(0.28f, 0), 24, 60, 24), hl);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = Ui.row(this);
+            for (int i = 0; i < 2; i++) {
+                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, Look.dp(this, 120), 1);
+                if (i == 1) l.leftMargin = Look.dp(this, 10);
+                row.addView(skel(18, Look.box(this).r(18).decor(Look.a(0.12f, Look.WHITE))), l);
+            }
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rl.topMargin = Look.dp(this, r == 0 ? 16 : 10);
+            col.addView(row, rl);
+        }
+    }
+
+    /** .skel: card colours in a band that slides across every 1.4 s, a thin edge, and the block's own decoration on top. */
+    private FrameLayout skel(float radiusDp, Look.Box decor) {
+        final float rad = Look.px(this, radiusDp), edge = Look.px(this, 1);
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        FrameLayout f = new FrameLayout(this) {
+            final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG), line = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.Matrix m = new android.graphics.Matrix();
+            android.graphics.LinearGradient g; int gw;
+            { setWillNotDraw(false); line.setStyle(android.graphics.Paint.Style.STROKE); line.setStrokeWidth(edge); }
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                int w = getWidth(), h = getHeight();
+                if (g == null || gw != w) { gw = w; g = new android.graphics.LinearGradient(0, 0, 2f * w, 0, new int[] { Look.CARD, Look.CARD2, Look.CARD }, null, android.graphics.Shader.TileMode.REPEAT); }
+                float ph = Pops.still ? 0 : ((android.os.SystemClock.uptimeMillis() - t0) % 1400) / 1400f;
+                m.setTranslate(ph * 2f * w, 0); g.setLocalMatrix(m);
+                fill.setShader(g);
+                c.drawRoundRect(0, 0, w, h, rad, rad, fill);
+                line.setColor(Look.LINE);
+                c.drawRoundRect(edge / 2, edge / 2, w - edge / 2, h - edge / 2, rad - edge / 2, rad - edge / 2, line);
+                if (!Pops.still && isAttachedToWindow()) postInvalidateOnAnimation();
+            }
+        };
+        View top = new View(this);
+        decor.on(top);
+        f.addView(top, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return f;
     }
 
     /** .ib: a 42 x 42 rounded square button with a line icon. */
@@ -560,7 +616,7 @@ public class MainActivity extends Activity {
         r.addView(brand, lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 6));
         r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         r.addView(ib("sun", Look.light ? "Switch to dark" : "Switch to light", v -> { Api.keep(this, "theme", Look.light ? "dark" : "light"); showMain(); }), sq(42, 6));
-        int unread = home.optJSONObject("dash") == null ? 0 : home.optJSONObject("dash").optInt("unread", 0);
+        int unread = home == null || home.optJSONObject("dash") == null ? 0 : home.optJSONObject("dash").optInt("unread", 0);
         // the bell is 42 x 42; its holder is 4 bigger all round so the red count isn't cut off
         FrameLayout bell = new FrameLayout(this);
         int o = Look.dp(this, 4);
@@ -568,7 +624,7 @@ public class MainActivity extends Activity {
         bellView = bellBtn;
         bell.addView(bellBtn, new FrameLayout.LayoutParams(Look.dp(this, 42), Look.dp(this, 42), Gravity.CENTER));
         TextView[] dotRef = new TextView[1];
-        bellBtn.setOnClickListener(v -> pops.bell((FrameLayout) root.getChildAt(0), home, () -> { if (dotRef[0] != null) dotRef[0].setVisibility(View.GONE); bellBtn.setContentDescription("Notifications"); Api.keep(this, "home", kept(home)); }));
+        bellBtn.setOnClickListener(v -> { if (home != null) pops.bell((FrameLayout) root.getChildAt(0), home, () -> { if (dotRef[0] != null) dotRef[0].setVisibility(View.GONE); bellBtn.setContentDescription("Notifications"); Api.keep(this, "home", kept(home)); }); });
         if (unread > 0) {
             TextView dot = Look.text(this, unread > 9 ? "9+" : String.valueOf(unread), 11, "mona-850", Look.WHITE, 16.5f, 0);
             dot.setGravity(Gravity.CENTER);
@@ -596,10 +652,10 @@ public class MainActivity extends Activity {
 
     /** The level ring around the first letter of your name (the website's Ring). */
     private View ring(int outer, int inner, float size) {
-        JSONObject lvl = home.optJSONObject("level");
+        JSONObject lvl = home == null ? null : home.optJSONObject("level");
         FrameLayout f = new FrameLayout(this);
         Look.box(this).oval().ring(lvl == null ? 0 : lvl.optInt("pct"), Look.G, Look.LINE2).on(f);
-        JSONObject me = home.optJSONObject("me");
+        JSONObject me = home == null ? null : home.optJSONObject("me");
         f.addView(avatar(myName(), me == null || me.isNull("picture") ? null : me.optString("picture"), inner, size));
         f.setLayoutParams(new FrameLayout.LayoutParams(Look.dp(this, outer), Look.dp(this, outer), Gravity.CENTER));
         return f;
@@ -1062,7 +1118,7 @@ public class MainActivity extends Activity {
     private View avatar(String name, String picture, int sizeDp, float font) {
         FrameLayout f = new FrameLayout(this);
         String n = name == null ? "" : name.trim();
-        TextView t = Look.text(this, n.isEmpty() ? "?" : n.substring(0, 1).toUpperCase(Locale.ROOT), font, "hubot-850", 0xff111111, font * 1.5f, 0);
+        TextView t = Look.text(this, n.isEmpty() ? (home == null ? "" : "?") : n.substring(0, 1).toUpperCase(Locale.ROOT), font, "hubot-850", 0xff111111, font * 1.5f, 0);
         t.setGravity(Gravity.CENTER);
         Look.box(this).fill(Look.G).oval().on(t);
         f.addView(t, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1345,7 +1401,7 @@ public class MainActivity extends Activity {
         bs.add(new Object[] { live ? "Join" : "Start", "go", (View.OnClickListener) v -> CallScreen.open(this, Api.BASE + "/" + code) });
         bs.add(new Object[] { at ? "Copy invite" : "Copy link", "", (View.OnClickListener) v -> copyInvite(m) });
         bs.add(new Object[] { "WhatsApp", "", (View.OnClickListener) v -> whatsapp(m) });
-        bs.add(new Object[] { "Watermark", "", (View.OnClickListener) v -> Ui.page(this, "Meetings", "/#meetings") });
+        bs.add(new Object[] { proLocked() ? "Watermark · Pro" : "Watermark", "", (View.OnClickListener) v -> webSheet("Watermark", m) });
         if (at) bs.add(new Object[] { "Flyer", "", (View.OnClickListener) v -> Ui.openOutside(this, Uri.parse(Api.BASE + "/api/meet/flyer/" + code + "?download")) });
         if (!live) bs.add(new Object[] { at ? "Change" : "Schedule", "", (View.OnClickListener) v -> schedule(m) });
         bs.add(new Object[] { "End", "quiet", (View.OnClickListener) v -> confirm("End “" + title + "” for everyone? The link stops working.", "End",
@@ -1356,6 +1412,18 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    /** Watermark, Notes, Attendance: the website's own sheet for this meeting (its row: section 0 = Coming up, 1 = Ended). */
+    private void webSheet(String button, JSONObject m) {
+        int sec = m.isNull("endedAt") ? 0 : 1, idx = 0;
+        if (meetings != null) for (int i = 0; i < meetings.length(); i++) {
+            JSONObject x = meetings.optJSONObject(i);
+            if (x == null || (x.isNull("endedAt") ? 0 : 1) != sec) continue;
+            if (x == m || x.optString("code").equals(m.optString("code"))) break;
+            idx++;
+        }
+        Ui.pageSheet(this, button, sec, idx, m.optString("title", "Meeting"));
+    }
+
     private View endedRow(JSONObject m) {
         Date d = parseIso(m.optString("endedAt"));
         int joins = m.optInt("joins");
@@ -1363,8 +1431,8 @@ public class MainActivity extends Activity {
             "Ended " + fmt(m.optString("endedAt")) + (joins > 0 ? ", " + joins + " join" + (joins == 1 ? "" : "s") : ""));
         String code = m.optString("code"), title = m.optString("title", "Meeting");
         List<Object[]> bs = new ArrayList<>();
-        if (!m.isNull("notesAt")) bs.add(new Object[] { "Notes", "", (View.OnClickListener) v -> Ui.page(this, "Recordings and notes", "/#notes") });
-        if (!m.isNull("form") && m.opt("form") != null) bs.add(new Object[] { "Attendance", "", (View.OnClickListener) v -> Ui.page(this, "Meetings", "/#meetings") });
+        if (!m.isNull("notesAt")) bs.add(new Object[] { "Notes", "", (View.OnClickListener) v -> webSheet("Notes", m) });
+        if (!m.isNull("form") && m.opt("form") != null) bs.add(new Object[] { "Attendance", "", (View.OnClickListener) v -> webSheet("Attendance", m) });
         bs.add(new Object[] { "Delete", "quiet", (View.OnClickListener) v -> confirm("Delete “" + title + "”? This can’t be undone.", "Delete",
             () -> run(body("action", "delete").put2("code", code), "/api/meet/mine", r -> { toast("Deleted."); refresh(); })) });
         buttons(row, bs);
@@ -1472,6 +1540,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (Ask.back((FrameLayout) findViewById(android.R.id.content))) return;
         if (pops.back()) return;
         if (closeSheet != null) { closeSheet.run(); return; }
         if (menuLayer != null) { closeMenu(true); return; }
@@ -1690,8 +1759,8 @@ public class MainActivity extends Activity {
     private void askPro(String feature) {
         JSONObject pr = pricing(), p = pr == null ? null : pr.optJSONObject("prices");
         String month = "₦" + String.format(Locale.US, "%,d", p == null ? 0 : p.optInt("month")), one = "₦" + String.format(Locale.US, "%,d", p == null ? 0 : p.optInt("meeting"));
-        new AlertDialog.Builder(this).setMessage(feature + " is a Pro feature. Go Pro for " + month + " a month, or get Pro for one meeting for " + one + ". Open Billing now?")
-            .setPositiveButton("OK", (d, w) -> { if (closeSheet != null) closeSheet.run(); Ui.page(this, "Billing and Pro", "/#billing"); }).setNegativeButton("Cancel", null).show();
+        Ask.show(this, (FrameLayout) findViewById(android.R.id.content), feature + " is a Pro feature. Go Pro for " + month + " a month, or get Pro for one meeting for " + one + ". Open Billing now?", "OK",
+            () -> { if (closeSheet != null) closeSheet.run(); Ui.page(this, "Billing and Pro", "/#billing"); }, null);
     }
 
     private static String kobo(long k) { return "₦" + (k % 100 != 0 ? String.format(Locale.US, "%,.2f", k / 100.0) : String.format(Locale.US, "%,d", k / 100)); }
@@ -2089,19 +2158,17 @@ public class MainActivity extends Activity {
     /** Sends a change to Meet, with a "please wait" while it goes and the reason shown if it is refused. */
     private void run(Json b, String path, Api.Done done) {
         if (busy) return;
-        busy = true;
-        AlertDialog wait = new AlertDialog.Builder(this).setMessage("One moment…").setCancelable(false).show();
-        Api.call(this, path, b.o, r -> { busy = false; wait.dismiss(); done.ok(r); },
+        busy = true;                                                     // like the website: the buttons wait, then a toast says how it went
+        Api.call(this, path, b.o, r -> { busy = false; done.ok(r); },
             (m, s) -> {
-                busy = false; wait.dismiss();
-                if (s == 401 && Api.signedIn(this) && !path.equals("/api/meet/email")) { Api.forget(this); showSignIn(); }
-                if (s == 402) { new AlertDialog.Builder(this).setTitle("Part of Pro").setMessage(m).setPositiveButton("See Pro", (d, w) -> Ui.page(this, "Billing and Pro", "/#billing")).setNegativeButton("Not now", null).show(); return; }
-                new AlertDialog.Builder(this).setMessage(m).setPositiveButton("OK", null).show();
+                busy = false;
+                if (s == 401 && Api.signedIn(this) && !path.equals("/api/meet/email")) { Api.forget(this); showSignIn(); return; }
+                toast(m);
             });
     }
 
     private void confirm(String q, String yes, Runnable then) {
-        new AlertDialog.Builder(this).setMessage(q).setPositiveButton(yes, (d, w) -> then.run()).setNegativeButton("Cancel", null).show();
+        Ask.show(this, (FrameLayout) findViewById(android.R.id.content), q, "OK", then, null);                             // the website's question, in a window drawn like the website's
     }
 
     private View pad(View v) {
@@ -2142,7 +2209,8 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private String myName() { JSONObject me = home == null ? null : home.optJSONObject("me"); return me == null ? "" : me.optString("name", ""); }
+    private String meName;                                                // the name from sign-in, until Home arrives
+    private String myName() { JSONObject me = home == null ? null : home.optJSONObject("me"); return me == null ? (meName == null ? "" : meName) : me.optString("name", ""); }
     static String first(String name) { String n = name == null ? "" : name.trim(); int i = n.indexOf(' '); return i > 0 ? n.substring(0, i) : n; }
 
     static JSONObject parse(String s) { try { return s == null ? null : new JSONObject(s); } catch (Exception e) { return null; } }

@@ -327,17 +327,20 @@ final class Pops {
     }
 
     /** The website's .btn kinds: go (green), w (white), white-line (Save card), plain, quiet; sm = the small size. */
-    TextView btn(String kind, String s, String icon, boolean sm, View.OnClickListener on) {
+    TextView btn(String kind, String s, String icon, boolean sm, View.OnClickListener on) { return button(a, kind, s, icon, sm, on); }
+
+    /** The website's .btn (go, w, white-line, plain, quiet; sm = small). */
+    static TextView button(Context a, String kind, String s, String icon, boolean sm, View.OnClickListener on) {
         int fg = "go".equals(kind) ? Look.INK : "w".equals(kind) ? 0xff111111 : "white-line".equals(kind) ? Look.WHITE : "quiet".equals(kind) ? Look.DIM : Look.FG;
-        TextView b = tv(s, sm ? 14 : 15, "mona-750", fg, sm ? 21 : 22.5f, 0);
+        TextView b = Look.text(a, s, sm ? 14 : 15, "mona-750", fg, sm ? 21 : 22.5f, 0);
         b.setGravity(Gravity.CENTER);
         int ph = sm ? 15 : 20, pv = sm ? 9 : 12;
-        b.setPadding(dp(ph + 1), dp(pv + 1), dp(ph + 1), dp(pv + 1));
+        b.setPadding(Look.dp(a, ph + 1), Look.dp(a, pv + 1), Look.dp(a, ph + 1), Look.dp(a, pv + 1));
         if (icon != null) {
             Look.Icon ic = Look.icon(a, icon, 20, fg);
-            ic.setBounds(0, 0, dp(20), dp(20));
+            ic.setBounds(0, 0, Look.dp(a, 20), Look.dp(a, 20));
             b.setCompoundDrawables(ic, null, null, null);
-            b.setCompoundDrawablePadding(dp(8));
+            b.setCompoundDrawablePadding(Look.dp(a, 8));
         }
         Look.Box bx = Look.box(a).r(999);
         switch (kind) {
@@ -348,7 +351,7 @@ final class Pops {
             default: bx.border(Look.LINE2); break;
         }
         if ("go".equals(kind)) {                  // the glow spills outside: room for it, drawn inside the view
-            int g = dp(24);
+            int g = Look.dp(a, 24);
             bx.inset(24);
             b.setPadding(b.getPaddingLeft() + g, b.getPaddingTop() + g, b.getPaddingRight() + g, b.getPaddingBottom() + g);
             b.setTag(R_GLOW, g);
@@ -1077,8 +1080,8 @@ final class Pops {
                         q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(2 * d); q.setColor(0xff0e1a0b); q.setStrokeCap(Paint.Cap.ROUND); q.setStrokeJoin(Paint.Join.ROUND);
                         Path pa = new Path(); pa.moveTo(w * 0.22f, w * 0.52f); pa.lineTo(w * 0.42f, w * 0.72f); pa.lineTo(w * 0.78f, w * 0.3f); cv.drawPath(pa, q);
                     } else {
-                        q.setStyle(Paint.Style.FILL); q.setColor(Look.WHITE); cv.drawRoundRect(0, 0, w, w, r, r, q);
-                        q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(d); q.setColor(0xff767676); cv.drawRoundRect(d / 2, d / 2, w - d / 2, w - d / 2, r, r, q);
+                        q.setStyle(Paint.Style.FILL); q.setColor(0xff3b3b3b); cv.drawRoundRect(0, 0, w, w, r, r, q);
+                        q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(d); q.setColor(0xff858585); cv.drawRoundRect(d / 2, d / 2, w - d / 2, w - d / 2, r, r, q);
                     }
                 }
             };

@@ -145,10 +145,21 @@ public class CallScreen extends Activity {
         w.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return route(r.getUrl()); }
             @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) { if (isPage) remember(v); }
-            @Override public void onPageFinished(WebView v, String url) { if (isPage) remember(v); inject(v); }
+            @Override public void onPageFinished(WebView v, String url) { if (isPage) { remember(v); openSheet(v); } inject(v); }
         });
         w.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest r) { runOnUiThread(() -> askMedia(r)); }
+            // the website's "Are you sure?" questions and notices (the browser's own box) in the website's window design
+            @Override public boolean onJsConfirm(WebView v, String url, String message, android.webkit.JsResult r) {
+                boolean[] done = { false };
+                Ask.show(CallScreen.this, content(), message, "OK", () -> { if (!done[0]) { done[0] = true; r.confirm(); } }, () -> { if (!done[0]) { done[0] = true; r.cancel(); } });
+                return true;
+            }
+            @Override public boolean onJsAlert(WebView v, String url, String message, android.webkit.JsResult r) {
+                boolean[] done = { false };
+                Ask.card(CallScreen.this, content(), null, message, null, null, null, null, "OK", () -> { if (!done[0]) { done[0] = true; r.confirm(); } });
+                return true;
+            }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;
@@ -200,6 +211,30 @@ public class CallScreen extends Activity {
         if (ann != null) js.append("localStorage.setItem('").append(Pops.ANN_KEY).append("',").append(org.json.JSONObject.quote(ann)).append(");");
         js.append("}catch(e){}");
         v.evaluateJavascript(js.toString(), null);
+    }
+
+    // Watermark, Notes, Attendance from the app's Meetings page: the website's Meetings page opens with that meeting's
+    // sheet already open (the website's own button is pressed); when the sheet closes, the app's page is back
+    private boolean sheetAsked;
+    private void openSheet(WebView v) {
+        String b = getIntent().getStringExtra("sheet");
+        if (b == null || sheetAsked) return;
+        sheetAsked = true;
+        String js = "(function(L,S,N,T){var t0=Date.now(),opened=false,seen=false;"
+            + "function row(){var s=document.querySelectorAll('section.card')[S];if(!s)return null;var r=s.querySelectorAll('.mrow')[N];if(!r)return null;var t=r.querySelector('.t b');return t&&t.textContent.trim()===T?r:null}"
+            + "function tick(){if(!opened){var r=row();if(r){var b=[].slice.call(r.querySelectorAll('.acts button')).filter(function(x){return x.textContent.trim().indexOf(L)===0})[0];if(b){b.click();opened=true}}"
+            + "if(!opened&&Date.now()-t0>15000)return;setTimeout(tick,opened?250:120);return}"
+            + "if(document.querySelector('.sheet.on,.ga-modal')){seen=true}else if(seen){setTimeout(function(){var t=document.querySelector('.toast');OlexApp.sheetDone(t?t.textContent:'')},80);return}"
+            + "else if(Date.now()-t0>20000)return;setTimeout(tick,200)}tick()})("
+            + org.json.JSONObject.quote(b) + "," + getIntent().getIntExtra("section", 0) + "," + getIntent().getIntExtra("index", 0) + "," + org.json.JSONObject.quote(String.valueOf(getIntent().getStringExtra("meeting")).trim()) + ")";
+        v.evaluateJavascript(js, null);
+    }
+    private void sheetDone(String toast) {
+        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (toast != null && !toast.trim().isEmpty()) i.putExtra("say", toast.trim());
+        startActivity(i);
+        finish();
+        overridePendingTransition(0, 0);
     }
 
     // small additions to every page: downloads of recordings and files (blob: links) are saved to Downloads
@@ -292,12 +327,13 @@ public class CallScreen extends Activity {
     private void askCallPerms() { List<String> ask = callPerms(); if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), REQ_CALL_PERMS); }
 
     private void askLeaveFor(String url) {
-        new AlertDialog.Builder(this).setTitle("Leave your call?").setMessage("Opening another meeting ends the call you’re in.")
-            .setPositiveButton("Leave and open it", (d, w) -> web.loadUrl(url))
-            .setNegativeButton("Stay in the call", null).show();
+        Ask.card(this, content(), "Leave your call?", "Opening another meeting ends the call you’re in.", "Leave and open it", () -> web.loadUrl(url), null, null, "Stay in the call", null);
     }
 
+    private android.widget.FrameLayout content() { return (android.widget.FrameLayout) findViewById(android.R.id.content); }
+
     @Override public void onBackPressed() {
+        if (Ask.back(content())) return;
         if (!isPage() && inCall) { goHome(); return; }                      // like a phone call: Back keeps it going
         if (web.canGoBack()) { web.goBack(); return; }
         if (!isPage()) goHome();
@@ -356,6 +392,7 @@ public class CallScreen extends Activity {
         @JavascriptInterface public void startScreen() { if (!isBrowse) runOnUiThread(CallScreen.this::startScreen); }
         @JavascriptInterface public void stopScreen() { ScreenShare.stop(false); runOnUiThread(() -> { if (inCall) CallService.start(CallScreen.this, callTitle); }); }
         @JavascriptInterface public void openHome() { runOnUiThread(CallScreen.this::goHome); }
+        @JavascriptInterface public void sheetDone(String toast) { if (isBrowse && getIntent().getStringExtra("sheet") != null) runOnUiThread(() -> sheetDone(toast)); }
         // why something can't work: the page asks what Android allows, and can open this app's settings page
         @JavascriptInterface public boolean micAllowed() { return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
         @JavascriptInterface public boolean camAllowed() { return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
