@@ -14,11 +14,14 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "2.0.0-preview1"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }   // phones
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     testOptions { unitTests { isIncludeAndroidResources = true } }
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 }
 
 dependencies {
@@ -30,6 +33,7 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui-text-google-fonts")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(bom)
     testImplementation("junit:junit:4.13.2")

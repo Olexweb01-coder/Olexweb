@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(meetseal CXX)
+add_library(meetseal SHARED seal.cpp)
+target_compile_options(meetseal PRIVATE -O2 -fno-exceptions -fno-rtti -fvisibility=hidden)
+target_link_libraries(meetseal log)
