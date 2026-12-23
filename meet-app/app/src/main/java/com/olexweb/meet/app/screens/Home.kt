@@ -27,6 +27,7 @@ class Ctx(
     /** /api/meet/me's user (email, role) */
     val user: JSONObject? = null, val del: DeleteState? = null, val setA: SettingsActions? = null,
     val bill: BillState? = null, val billA: BillActions? = null,
+    val leaders: LeadersState? = null,
     val notes: NotesState? = null, val notesA: NotesActions? = null, val att: AttendanceState? = null, val attA: AttendanceActions? = null,
     val bell: Boolean = false, val onBell: () -> Unit = {}, val joinText: String = "", val setJoin: (String) -> Unit = {}, val copyLink: (String) -> Unit = {}, val openLink: (String) -> Unit = {},
     val pops: PopState? = null, val popA: PopActions = PopActions(),

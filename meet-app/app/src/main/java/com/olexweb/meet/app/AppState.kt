@@ -24,6 +24,7 @@ class AppState {
     var mark by mutableStateOf<com.olexweb.meet.app.screens.MarkState?>(null)
     val prof = com.olexweb.meet.app.screens.ProfileState()
     val bill = com.olexweb.meet.app.screens.BillState()
+    val leaders = com.olexweb.meet.app.screens.LeadersState()
     var user by mutableStateOf<JSONObject?>(null)
     var del by mutableStateOf<com.olexweb.meet.app.screens.DeleteState?>(null)
     /** MeetApp.jsx: "dark" or "light", kept on the phone (the website keeps it as meet-theme). */

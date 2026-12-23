@@ -14,6 +14,7 @@ import com.olexweb.meet.app.screens.home
 import com.olexweb.meet.app.screens.profile
 import com.olexweb.meet.app.screens.settings
 import com.olexweb.meet.app.screens.billing
+import com.olexweb.meet.app.screens.leaders
 import com.olexweb.meet.app.screens.meetings
 import com.olexweb.meet.app.screens.memory
 import com.olexweb.meet.app.screens.sheet
@@ -35,7 +36,7 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
             topBar(ctx, onMenu = { onMenu(true) }, onTheme = ctx.toggleTheme, onBell = ctx.onBell)
             if (ctx.bell) notifications(ctx)
             ctx.h?.optJSONObject("pause")?.takeIf { it.optBoolean("restricted") }?.let { paused(it, ctx.paused, ctx.appeal) }
-            h("div", "page on") { when (page) { "billing" -> billing(ctx, ctx.bill ?: com.olexweb.meet.app.screens.BillState(), ctx.billA ?: com.olexweb.meet.app.screens.BillActions()); "settings" -> settings(ctx, ctx.user, ctx.del, ctx.setA ?: com.olexweb.meet.app.screens.SettingsActions()); "profile" -> profile(ctx, ctx.prof ?: com.olexweb.meet.app.screens.ProfileState(), ctx.profA ?: com.olexweb.meet.app.screens.ProfileActions()); "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
+            h("div", "page on") { when (page) { "leaders" -> leaders(ctx, ctx.leaders ?: com.olexweb.meet.app.screens.LeadersState(), ctx.openLink); "billing" -> billing(ctx, ctx.bill ?: com.olexweb.meet.app.screens.BillState(), ctx.billA ?: com.olexweb.meet.app.screens.BillActions()); "settings" -> settings(ctx, ctx.user, ctx.del, ctx.setA ?: com.olexweb.meet.app.screens.SettingsActions()); "profile" -> profile(ctx, ctx.prof ?: com.olexweb.meet.app.screens.ProfileState(), ctx.profA ?: com.olexweb.meet.app.screens.ProfileActions()); "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
         }
     }
     ctx.overlay?.invoke(this)

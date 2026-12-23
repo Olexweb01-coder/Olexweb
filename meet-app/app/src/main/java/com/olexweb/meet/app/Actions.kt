@@ -342,6 +342,9 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
                 }
             } })
 
+    // ---- Leaderboard (LeadersPage.jsx): the boards read fresh each time the page opens
+    suspend fun loadLeaders() { runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/community?board=10") } }.onSuccess { r -> r.optJSONObject("leaderboard")?.let { s.leaders.lb = it } } }
+
     // ---- Billing (HelpPage.jsx BillingPage)
     /** A payment page was opened in the browser: when the app comes back, its plan and payments are read again. */
     var paying = false

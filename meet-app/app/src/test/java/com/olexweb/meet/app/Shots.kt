@@ -124,6 +124,22 @@ class Shots {
     @Test fun billChoose() = bill("bill-choose", "bill-free", 500f) { it.choose = JSONObject().put("kind", "month") }
     @Test fun billPro() = bill("bill-pro", "bill-pro")
     @Test fun lightBillFree() = light { bill("light-bill-free", "bill-free") }
+    // Leaderboard: the rig's own board, then a fuller one (each board, ranked, not public, empty)
+    private fun lead(name: String, fx: String? = null, board: String = "hours", rich: Boolean = true, scroll: Float = 0f) {
+        com.olexweb.meet.app.look.Dom.startScroll = scroll
+        try { shotOf(name) {
+            val c = ctx(); if (fx != null) { val j = json("../tools/check/pops-fx/$fx.json"); j.keys().forEach { k -> c.h!!.put(k, j.get(k)) } }
+            val ls = com.olexweb.meet.app.screens.LeadersState(); ls.k = board
+            if (rich) ls.lb = json("../tools/check/pops-fx/lb-rich.json").getJSONObject("leaderboard")
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, leaders = ls), "leaders")
+        } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f }
+    }
+    @Test fun leaders() = lead("leaders", rich = false)
+    @Test fun lbRich() = lead("lb-rich", "lb-rank")
+    @Test fun lbRichLow() = lead("lb-rich-low", "lb-rank", scroll = 500f)
+    @Test fun lbBig() = lead("lb-big", "lb-private", "biggest")
+    @Test fun lbEmpty() = lead("lb-empty", board = "rated")
+    @Test fun lightLb() = light { lead("light-lb", "lb-rank") }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

@@ -32,3 +32,7 @@ B=${U}billing; URL=$B r billing; URL=$B r bill-pro FIX=$FX/bill-pro.json
 URL=$B r bill-free FIX=$FX/bill-free.json; URL=$B r light-bill-free FIX=$FX/bill-free.json THEME=light; URL=$B r bill-free-low FIX=$FX/bill-free.json EVAL='window.scrollTo(0,700)'
 URL=$B r bill-one FIX=$FX/bill-free.json CLICK='Pro for one meeting ₦1,000'; URL=$B r bill-onefree FIX=$FX/bill-free.json CLICK='Use my free Pro meeting'
 URL=$B r bill-choose FIX=$FX/bill-free.json CLICK='Pro ₦4,500/month' EVAL='window.scrollTo(0,500)'
+# Leaderboard (the rig's own board; then a full board with a rank, a private profile, the other boards)
+L=${U}leaders; R="community?board=$FX/lb-rich.json"; URL=$L r leaders
+URL=$L r lb-rich STUB=$R FIX=$FX/lb-rank.json; URL=$L r light-lb STUB=$R FIX=$FX/lb-rank.json THEME=light; URL=$L r lb-rich-low STUB=$R FIX=$FX/lb-rank.json EVAL='window.scrollTo(0,500)'
+URL=$L r lb-big STUB=$R FIX=$FX/lb-private.json CLICK='Biggest meeting'; URL=$L r lb-empty CLICK='Best rated'

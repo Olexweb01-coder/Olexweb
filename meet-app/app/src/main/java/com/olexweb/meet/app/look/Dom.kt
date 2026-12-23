@@ -136,7 +136,7 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
     val fixed: Boolean get() = e.tag != "#text" && st["position"] == "fixed"
     val z: Int get() = st["z-index"]?.toIntOrNull() ?: 0
     /** An inline-block with a box of its own (background or border) inside a line of text. */
-    val atom: Boolean get() = e.tag != "#text" && display == "inline-block" && (st["background"] != null || st["background-color"] != null || st["background-image"] != null || (st["border-width"] ?: st["border-top-width"])?.let { it != "0" && it != "0px" } == true)
+    val atom: Boolean get() = e.tag != "#text" && (e.icon != null && display == "inline" || display == "inline-block" && (st["background"] != null || st["background-color"] != null || st["background-image"] != null || (st["border-width"] ?: st["border-top-width"])?.let { it != "0" && it != "0px" } == true))
     val inlineLevel: Boolean get() = e.tag == "#text" || display == "inline" || (display == "inline-block" && kidsAllInline)
     val kidsAllInline: Boolean get() = kids.isNotEmpty() && kids.all { it.e.tag == "#text" || (it.display == "inline" && it.kidsAllInlineOrText) }
     private val kidsAllInlineOrText: Boolean get() = kids.all { it.e.tag == "#text" || it.display == "inline" }
@@ -585,6 +585,8 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
     fun lay(maxW: Int) = tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW), placeholders = holes())
     val policy = remember(text, ts, box, softWrap, maxLines, overflow) {
         object : androidx.compose.ui.layout.MeasurePolicy {
+            /** asked for its size before it is measured: the inline-blocks' widths from their own sizes */
+            fun prime(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, d: Float) { ms.forEachIndexed { i, m -> if (i < widths.size && widths[i] == 0) widths[i] = m.maxIntrinsicWidth(Constraints.Infinity) + ((atoms.getOrNull(i)?.st?.box("margin")?.let { it[1] + it[3] } ?: 0f) * d).roundToInt() } }
             override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
                 val ps = ms.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
                 ps.forEachIndexed { i, p -> if (i < widths.size) widths[i] = p.width + ((atoms.getOrNull(i)?.st?.box("margin")?.let { it[1] + it[3] } ?: 0f) * density).roundToInt() }
@@ -603,14 +605,14 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
                         p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - (own + va) * density).roundToInt()) }
                 }
             }
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = lay(Constraints.Infinity).size.width
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = if (!softWrap) lay(Constraints.Infinity).size.width else lay(Constraints.Infinity).let { r ->
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = run { prime(ms, density); (box * density * lay(width).lineCount).roundToInt() }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = run { prime(ms, density); (box * density * lay(width).lineCount).roundToInt() }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = run { prime(ms, density); lay(Constraints.Infinity).size.width }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = run { prime(ms, density); if (!softWrap) lay(Constraints.Infinity).size.width else lay(Constraints.Infinity).let { r ->
                 // the widest word (a word never breaks inside, like the browser's min-content)
                 val tx = r.layoutInput.text.text
                 Regex("\\S+").findAll(tx).maxOfOrNull { w -> val a = r.getHorizontalPosition(w.range.first, true); val b = r.getHorizontalPosition(w.range.last + 1, true)
-                    if (r.getLineForOffset(w.range.first) == r.getLineForOffset(w.range.last)) kotlin.math.ceil(kotlin.math.abs(b - a)).toInt() else 0 } ?: 0 }
+                    if (r.getLineForOffset(w.range.first) == r.getLineForOffset(w.range.last)) kotlin.math.ceil(kotlin.math.abs(b - a)).toInt() else 0 }.let { words -> max(words ?: 0, ms.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0) } } }
         }
     }
     val deco = remember(st) { Deco.of(st) }
@@ -652,7 +654,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         var ownW: Float? = if (fixedW) maxW else len("width", maxW)?.takeIf { st["width"] != "auto" }
         // an absolute box with no width is as wide as its content: max-width only caps that
         var capW: Float? = null
-        if (!fixedW) len("max-width", maxW)?.let { mw -> if (ownW == null && s.absolute && cons.minWidth == 0) capW = mw else ownW = min(ownW ?: maxW, mw) }
+        if (!fixedW) len("max-width", maxW)?.let { mw -> if (ownW == null && (s.absolute || !s.fill) && cons.minWidth == 0) capW = mw else ownW = min(ownW ?: maxW, mw) }
         if (ownW?.isFinite() != true) ownW = null
         val innerMax = ((ownW ?: capW?.takeIf { it.isFinite() } ?: maxW) - padL - padR).coerceAtLeast(0f)
         // our definite content height, for children with height:100% and the like
