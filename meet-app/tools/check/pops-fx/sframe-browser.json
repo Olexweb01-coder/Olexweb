@@ -1,0 +1,1 @@
+{"raw":"01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3da","frames":[{"ctr":5,"plain":"hello voice","meta":"","sealed":"35203cae5974d817d72dd583ce449cc9438abce7cca10684b04392ef"},{"ctr":123456789012,"plain":"a picture frame","meta":"0102030405060708090a","sealed":"3c1cbe991a141291b3796516fb009e06c3606a346776bdcf7df1aa3306d0bb3708f74f1738"}]}
