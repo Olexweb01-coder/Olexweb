@@ -81,6 +81,21 @@ class Shots {
     @Test fun gaNotesRich() = ga("ga-notes-rich", true)
     @Test fun gaAtt() = ga("ga-att", false)
     @Test fun gaAttRich() = ga("ga-att-rich", false)
+    // My profile: the page, its two windows, and the other banners
+    private fun prof(name: String, fx: String? = null, set: (com.olexweb.meet.app.screens.ProfileState) -> Unit = {}) = shotOf(name) {
+        val c = ctx(); if (fx != null) { val j = json("../tools/check/pops-fx/$fx.json"); j.keys().forEach { k -> c.h!!.put(k, j.get(k)) } }
+        val ps = com.olexweb.meet.app.screens.ProfileState(); set(ps)
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, origin = "http://localhost:3100", prof = ps, profA = com.olexweb.meet.app.screens.ProfileActions()), "profile")
+    }
+    @Test fun profile() = prof("profile")
+    @Test fun profileBanner() = prof("profile-banner") { it.banner = com.olexweb.meet.app.screens.ProfileState.Banner("image", "p1") }
+    @Test fun profilePat() = prof("profile-pat") { it.banner = com.olexweb.meet.app.screens.ProfileState.Banner("pattern", "p1") }
+    @Test fun profileEdit() = prof("profile-edit") { val me = json(System.getProperty("homefx", "/tmp/fx/home-now.json")).getJSONObject("me"); it.edit = com.olexweb.meet.app.screens.ProfileState.Edit(me.optString("handle"), me.optString("bio"), me.optBoolean("public")) }
+    @Test fun profileLow() { com.olexweb.meet.app.look.Dom.startScroll = 1100f; try { prof("profile-low") } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f } }
+    @Test fun profBio() = prof("prof-bio", "prof-bio")
+    @Test fun profP5() = prof("prof-p5", "prof-p5")
+    @Test fun profP6() = prof("prof-p6", "prof-p6")
+    @Test fun lightProfile() = light { prof("light-profile") }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

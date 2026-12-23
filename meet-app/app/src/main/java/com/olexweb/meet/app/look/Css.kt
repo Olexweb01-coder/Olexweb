@@ -288,19 +288,32 @@ object Css {
             "background" -> {
                 if (v in setOf("inherit", "initial", "unset")) listOf("background-image" to v, "background-color" to v)
                 else {
-                    val layers = CssValue.splitTop(v); val imgs = mutableListOf<String>(); var color = "transparent"
+                    val layers = CssValue.splitTop(v); val imgs = mutableListOf<String>(); val sizes = mutableListOf<String>(); var color = "transparent"
                     layers.forEachIndexed { i, l -> val t = l.trim()
                         if (t.contains("gradient(") || t.startsWith("url(")) {
                             // a gradient layer can carry position/size words after it; the colour can only sit in the last layer
                             val g = Regex("^((?:repeating-)?(?:linear|radial|conic)-gradient\\(.*\\)|url\\([^)]*\\))(.*)$").find(t)
                             imgs += g?.groupValues?.get(1) ?: t
+                            sizes += g?.groupValues?.get(2)?.let { rest -> if (rest.contains("/")) CssValue.words(rest.substringAfter("/").trim()).take(2).joinToString(" ") else null } ?: "auto"
                             if (i == layers.size - 1) g?.groupValues?.get(2)?.trim()?.let { rest -> CssValue.words(rest).lastOrNull { w -> CssValue.color(w) != null || w.startsWith("color-mix(") }?.let { color = it } }
                         } else if (i == layers.size - 1) { CssValue.words(t).lastOrNull { w -> w != "none" && !w.contains("/") && Style.len(w, 16f, 0f) == null && w !in setOf("center", "top", "bottom", "left", "right", "no-repeat", "repeat", "cover", "contain", "fixed", "scroll") }?.let { color = it } }
                     }
-                    listOf("background-image" to (if (imgs.isEmpty()) "none" else imgs.joinToString(", ")), "background-color" to color)
+                    listOf("background-image" to (if (imgs.isEmpty()) "none" else imgs.joinToString(", ")), "background-color" to color, "background-size" to (if (sizes.isEmpty()) "auto" else sizes.joinToString(", ")))
                 }
             }
             "gap" -> CssValue.words(v).let { p -> listOf("row-gap" to p[0], "column-gap" to p.getOrElse(1) { p[0] }) }
+            "flex" -> {
+                // flex: grow shrink basis, so a later flex-basis (a phone rule) can change only the basis
+                val p = CssValue.words(v); fun num(x: String?) = x?.toFloatOrNull() != null
+                val (g, sh, b) = when {
+                    v == "none" -> Triple("0", "0", "auto"); v == "auto" -> Triple("1", "1", "auto"); v == "initial" -> Triple("0", "1", "auto")
+                    v in setOf("inherit", "unset") -> Triple(v, v, v)
+                    p.size == 1 && num(p[0]) -> Triple(p[0], "1", "0%"); p.size == 1 -> Triple("1", "1", p[0])
+                    p.size == 2 && num(p[1]) -> Triple(p[0], p[1], "0%"); p.size == 2 -> Triple(p[0], "1", p[1])
+                    else -> Triple(p[0], p[1], p[2])
+                }
+                listOf("flex" to v, "flex-grow" to g, "flex-shrink" to sh, "flex-basis" to b)
+            }
             "place-items" -> CssValue.words(v).let { p -> listOf("align-items" to p[0], "justify-items" to p.getOrElse(1) { p[0] }) }
             "font" -> {
                 if (v in setOf("inherit", "initial", "unset")) listOf("font-family", "font-size", "font-weight", "line-height", "font-style", "font-stretch").map { it to v }

@@ -21,6 +21,9 @@ class Ctx(
     val overlay: (com.olexweb.meet.app.look.E.() -> Unit)? = null,   // a window over the app
     val sched: Sched? = null, val schedA: SchedActions? = null,
     val mark: MarkState? = null, val markA: MarkActions? = null, val toggleTheme: () -> Unit = {},
+    /** The website address the app talks to (the website's location.origin). */
+    val origin: String = "http://localhost:3100",
+    val prof: ProfileState? = null, val profA: ProfileActions? = null,
     val notes: NotesState? = null, val notesA: NotesActions? = null, val att: AttendanceState? = null, val attA: AttendanceActions? = null,
     val bell: Boolean = false, val onBell: () -> Unit = {}, val joinText: String = "", val setJoin: (String) -> Unit = {}, val copyLink: (String) -> Unit = {}, val openLink: (String) -> Unit = {},
     val pops: PopState? = null, val popA: PopActions = PopActions(),
@@ -77,11 +80,12 @@ internal fun E.avatar(name: String?, picture: String?, size: Int, cls: String = 
 
 /** <Ring>: the level ring around the photo or letter. */
 internal fun E.ring(pct: Int, level: Int?, name: String?, picture: String?, ctx: Ctx) {
-    h("div", "ring", style = mapOf("--p" to "$pct")) {
-        val pic = ctx.picture(picture)
-        if (pic != null) draw("img", "", mapOf()) { m -> Photo(pic, m) } else h("div", style = mapOf("background" to "#8fe36a")) { t((name ?: "?").take(1).uppercase()) }
-        if (level != null) h("span", "lv") { t("$level") }
-    }
+    h("div", "ring", style = mapOf("--p" to "$pct")) { ringInside(level, name, picture, ctx) }
+}
+internal fun E.ringInside(level: Int?, name: String?, picture: String?, ctx: Ctx) {
+    val pic = ctx.picture(picture)
+    if (pic != null) draw("img", "", mapOf()) { m -> Photo(pic, m) } else h("div", style = mapOf("background" to "#8fe36a")) { t((name ?: "?").take(1).uppercase()) }
+    if (level != null) h("span", "lv") { t("$level") }
 }
 
 /** MeetApp's pages in the menu ("-" = a heading). */

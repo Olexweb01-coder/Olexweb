@@ -22,6 +22,8 @@ object BoxPaint {
         val shadows: List<CssValue.Shadow>,
         val density: Float,
         val fontSize: Float,
+        val sizes: List<String> = emptyList(),
+        val dashed: Boolean = false,   // background-size of each layer ("auto": the whole box)
     )
 
     fun spec(st: Style, density: Float): Spec {
@@ -29,8 +31,9 @@ object BoxPaint {
         val r = radii(st)
         val oval = st["border-radius"]?.trim() == "50%"
         // background: layers (gradients) and a final colour
-        val layers = mutableListOf<String>(); var bg = 0
-        st["background-image"]?.let { v -> if (v != "none") CssValue.splitTop(v).filter { it.contains("gradient(") || it.trim().startsWith("url(\"data:image/svg") || it.trim().startsWith("url(data:image/svg") }.forEach { layers += it } }
+        val layers = mutableListOf<String>(); val sizes = mutableListOf<String>(); var bg = 0
+        val allSizes = CssValue.splitTop(st["background-size"] ?: "auto").map { it.trim() }
+        st["background-image"]?.let { v -> if (v != "none") CssValue.splitTop(v).forEachIndexed { i, it -> if (it.contains("gradient(") || it.trim().startsWith("url(\"data:image/svg") || it.trim().startsWith("url(data:image/svg")) { layers += it; sizes += allSizes[i % allSizes.size] } } }
         st["background-color"]?.let { v -> (if (v == "currentcolor") st.color() else CssValue.color(v) ?: mixColor(v))?.let { bg = it } }
         val bw = FloatArray(4); val bc = IntArray(4)
         listOf("top", "right", "bottom", "left").forEachIndexed { i, sd ->
@@ -39,7 +42,7 @@ object BoxPaint {
             val c = st["border-$sd-color"] ?: "currentcolor"
             bc[i] = (if (c == "currentcolor") st.color() else CssValue.color(c) ?: mixColor(c)) ?: 0
         }
-        return Spec(r, oval, layers, bg, bw, bc, CssValue.shadows(st["box-shadow"]), density, fs)
+        return Spec(r, oval, layers, bg, bw, bc, CssValue.shadows(st["box-shadow"]), density, fs, sizes, st["border-top-style"] == "dashed")
     }
 
     fun radii(st: Style): FloatArray {
@@ -92,7 +95,17 @@ object BoxPaint {
         c.save(); c.clipPath(clip)
         val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         if (s.bgColor != 0) { p.color = s.bgColor; c.drawRect(rect, p) }
-        for (l in s.layers.reversed()) drawLayer(c, rect, l, s)
+        for ((i, l) in s.layers.withIndex().reversed()) {
+            val sz = s.sizes.getOrNull(i)?.split(" ")?.mapNotNull { Style.len(it, s.fontSize, 0f) }
+            if (sz.isNullOrEmpty() || l.trim().startsWith("url(")) { drawLayer(c, rect, l, s); continue }
+            // a sized layer ("0 0/16px 16px"): drawn once into a tile, repeated from the top-left corner
+            val tw = sz[0] * s.density; val th = sz.getOrElse(1) { sz[0] } * s.density
+            val bm = android.graphics.Bitmap.createBitmap(maxOf(1, Math.round(tw)), maxOf(1, Math.round(th)), android.graphics.Bitmap.Config.ARGB_8888)
+            drawLayer(Canvas(bm), RectF(0f, 0f, tw, th), l, s)
+            val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            tp.shader = android.graphics.BitmapShader(bm, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply { setLocalMatrix(Matrix().apply { setScale(tw / bm.width, th / bm.height); postTranslate(rect.left, rect.top) }) }
+            c.drawRect(rect, tp)
+        }
         // inset shadows (the website's "inner rings")
         for (sh in s.shadows) if (sh.inset && sh.color ushr 24 != 0) {
             val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); q.style = android.graphics.Paint.Style.STROKE
@@ -107,6 +120,8 @@ object BoxPaint {
                 if (s.borderColor[0] ushr 24 != 0) {
                     val bw = w[0] * s.density
                     val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); q.style = android.graphics.Paint.Style.STROKE; q.strokeWidth = bw; q.color = s.borderColor[0]
+                    // Chrome's dashes: three widths long, two widths apart
+                    if (s.dashed) q.pathEffect = android.graphics.DashPathEffect(floatArrayOf(bw * 3, bw * 2), 0f)
                     c.drawPath(path(rect, s, bw / 2), q)
                 }
             } else {
@@ -186,9 +201,17 @@ object BoxPaint {
                     "to bottom right", "to right bottom" -> 135.0; "to top right", "to right top" -> 45.0; "to bottom left", "to left bottom" -> 225.0; else -> 315.0 }; a = args.drop(1) }
                 val rad = Math.toRadians(angle); val dx = Math.sin(rad).toFloat(); val dy = (-Math.cos(rad)).toFloat()
                 val half = (Math.abs(r.width() * dx) + Math.abs(r.height() * dy)) / 2
-                val (cols, pos) = stops(a, s, half * 2)
+                var (cols, pos) = stops(a, s, half * 2)
                 if (cols.size < 2) return
-                p.shader = LinearGradient(r.centerX() - dx * half, r.centerY() - dy * half, r.centerX() + dx * half, r.centerY() + dy * half, cols, pos, Shader.TileMode.CLAMP)
+                var x0 = r.centerX() - dx * half; var y0 = r.centerY() - dy * half; var x1 = r.centerX() + dx * half; var y1 = r.centerY() + dy * half
+                if (name.startsWith("repeating") && pos.last() > pos.first()) {
+                    // one period from the first stop to the last, repeated along the line
+                    val p0 = pos.first(); val p1 = pos.last()
+                    val sx = x0; val sy = y0
+                    x0 = sx + (x1 - sx) * p0; y0 = sy + (y1 - sy) * p0; val ex = sx + (x1 - sx) * p1; val ey = sy + (y1 - sy) * p1; x1 = ex; y1 = ey
+                    pos = FloatArray(pos.size) { (pos[it] - p0) / (p1 - p0) }
+                    p.shader = LinearGradient(x0, y0, x1, y1, cols, pos, Shader.TileMode.REPEAT)
+                } else p.shader = LinearGradient(x0, y0, x1, y1, cols, pos, Shader.TileMode.CLAMP)
                 c.drawRect(r, p)
             }
             "radial-gradient" -> {
@@ -217,9 +240,15 @@ object BoxPaint {
                 p.shader = g; c.drawRect(r, p)
             }
             "conic-gradient", "repeating-conic-gradient" -> {
-                var a = args; var from = 0f
+                var a = args; var from = 0f; var cx = r.centerX(); var cy = r.centerY()
                 val first = args[0].trim()
-                if (first.startsWith("from")) { from = first.removePrefix("from").trim().substringBefore("deg").substringBefore(" ").toFloatOrNull() ?: 0f; a = args.drop(1) }
+                if (first.startsWith("from") || first.startsWith("at ")) {
+                    if (first.startsWith("from")) from = first.removePrefix("from").trim().substringBefore("deg").substringBefore(" ").toFloatOrNull() ?: 0f
+                    if (first.contains("at ")) { val ap = first.substringAfter("at ").trim().split(Regex("\\s+"))
+                        fun posOf(v: String, size: Float, start: Float): Float = when (v) { "center" -> start + size / 2; "left", "top" -> start; "right", "bottom" -> start + size
+                            else -> if (v.endsWith("%")) start + v.removeSuffix("%").toFloat() / 100f * size else start + (Style.len(v, s.fontSize, 0f) ?: 0f) * s.density }
+                        cx = posOf(ap.getOrElse(0) { "center" }, r.width(), r.left); cy = posOf(ap.getOrElse(1) { "center" }, r.height(), r.top) }
+                    a = args.drop(1) }
                 var (cols, pos) = stops(a.map { it.replace(Regex("(-?[\\d.]+)deg")) { m -> (m.groupValues[1].toFloat() / 360f * 100f).toString() + "%" } }, s, 1f)
                 if (cols.size < 2) return
                 if (name.startsWith("repeating") && pos.last() > 0f && pos.last() < 1f) {
@@ -229,8 +258,8 @@ object BoxPaint {
                     for (k in 0 until n) for (i in cols.indices) { c2 += cols[i]; p2 += (pos[i] + k * period).coerceAtMost(1f) }
                     cols = c2.toIntArray(); pos = p2.toFloatArray()
                 }
-                val g = SweepGradient(r.centerX(), r.centerY(), cols, pos)
-                val m = Matrix(); m.setRotate(-90f + from, r.centerX(), r.centerY()); g.setLocalMatrix(m)
+                val g = SweepGradient(cx, cy, cols, pos)
+                val m = Matrix(); m.setRotate(-90f + from, cx, cy); g.setLocalMatrix(m)
                 p.shader = g; c.drawRect(r, p)
             }
         }

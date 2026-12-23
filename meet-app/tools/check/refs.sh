@@ -17,3 +17,7 @@ URL=${U}meetings r ga-notes-rich CLICK=Notes STUB=/api/meet/notes=$FX/ga-notes-r
 URL=${U}meetings r ga-att CLICK=Attendance
 URL=${U}meetings r ga-att-rich CLICK=Attendance STUB=/api/meet/attendance=$FX/ga-att-rich.json
 URL=${U}meetings r light-att CLICK=Attendance THEME=light STUB=/api/meet/attendance=$FX/ga-att-rich.json
+# My profile (the test account has a picture, a banner picture and a bio)
+P=${U}profile; URL=$P r profile; URL=$P r light-profile THEME=light; URL=$P r profile-low EVAL='window.scrollTo(0,1100)'
+URL=$P r profile-banner CLICK=Banner; URL=$P r profile-pat CLICK=Banner EVAL="[...document.querySelectorAll('button.opt')].find((b) => b.innerText.startsWith('A pattern')).click()"; URL=$P r profile-edit CLICK='Edit profile'
+for f in prof-bio prof-p5 prof-p6; do URL=$P r $f FIX=$FX/$f.json; done

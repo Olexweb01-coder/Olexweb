@@ -24,5 +24,7 @@ input[type=file]{color:inherit;padding:0;border:0;background:none;overflow:hidde
 a{color:#0000ee}
 code{font-family:monospace}
 br{display:block}
+[hidden]{display:none}
 body{display:block;margin:8px}
 input,textarea,select,button{font:13.333px system-ui}
+s,del,strike{text-decoration:line-through}u,ins{text-decoration:underline}

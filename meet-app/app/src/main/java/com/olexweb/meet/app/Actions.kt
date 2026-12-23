@@ -250,6 +250,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     // ---- the watermark window (Mark.jsx MarkSheet)
     /** Opens the phone's picture chooser; Main fills it in, and hands the chosen picture to [picked]. */
     var pickImage: () -> Unit = {}
+    /** Where the next chosen picture goes (the profile photo, the banner); none: the watermark. */
+    var onPicked: ((Uri) -> Unit)? = null
     private fun fail(e: Throwable) = (e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again."
     fun watermark(m: JSONObject) {
         val ms = MarkState(m); s.mark = ms
@@ -339,6 +341,38 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
                     if (ok) { toast("The attendance list was deleted."); s.att = null } else st.err = "Couldn\u2019t delete it. Try again."
                 }
             } })
+
+    // ---- My profile (ProfilePage.jsx)
+    /** ProfilePage.jsx shrink(): cropped to fill w by h over white, JPEG at 0.86, 0.76, 0.64 or 0.5 until it is small enough. */
+    private fun shrinkTo(uri: Uri, w: Int, h: Int, maxBytes: Int): String {
+        val src = act.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: throw Exception("That picture couldn\u2019t be opened.")
+        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(out); c.drawColor(android.graphics.Color.WHITE)
+        val sc = maxOf(w.toFloat() / src.width, h.toFloat() / src.height); val dw = src.width * sc; val dh = src.height * sc
+        c.drawBitmap(src, null, android.graphics.RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        for (q in listOf(86, 76, 64, 50)) { val o = java.io.ByteArrayOutputStream(); out.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, o)
+            val d = "data:image/jpeg;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP); if (d.length * 0.75 < maxBytes) return d }
+        throw Exception("That picture is too big. Try another.")
+    }
+    private suspend fun reloadHome() { runCatching { withContext(Dispatchers.IO) { api.home() } }.onSuccess { s.home = it } }
+    private fun fail2(e: Throwable) = (e as? Api.Fail)?.message ?: e.message ?: "That didn\u2019t work. Try again."
+    fun share(text: String, url: String) { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, if (url.isNotEmpty()) "$text $url" else text), null)) }
+    val profA get() = com.olexweb.meet.app.screens.ProfileActions(
+        photo = { onPicked = { u -> val p = s.prof; p.busy = "photo"
+            act.lifecycleScope.launch { runCatching { val d = withContext(Dispatchers.Default) { shrinkTo(u, 320, 320, 140_000) }; call("/api/meet/home", JSONObject().put("action", "photo").put("data", d)) }
+                .onSuccess { com.olexweb.meet.app.screens.Photos.cache.evictAll(); toast("Photo saved."); reloadHome() }.onFailure { toast(fail2(it)) }; p.busy = "" } }; pickImage() },
+        bannerPicture = { onPicked = { u -> val p = s.prof; val b = p.banner
+            act.lifecycleScope.launch { runCatching { val d = withContext(Dispatchers.Default) { shrinkTo(u, 1500, 420, 380_000) }
+                    p.banner = b?.copy(kind = "image"); p.busy = "banner"
+                    call("/api/meet/home", JSONObject().put("action", "banner").put("kind", "image").put("pattern", b?.pattern ?: "p1").put("data", d)) }
+                .onSuccess { toast("Banner saved."); p.banner = null; reloadHome() }.onFailure { toast(fail2(it)) }; p.busy = "" } }; pickImage() },
+        saveBanner = { val p = s.prof; val b = p.banner
+            if (b != null) { p.busy = "banner"; act.lifecycleScope.launch { runCatching { call("/api/meet/home", JSONObject().put("action", "banner").put("kind", b.kind).put("pattern", b.pattern)) }
+                .onSuccess { toast("Banner saved."); p.banner = null; reloadHome() }.onFailure { toast(fail2(it)) }; p.busy = "" } } },
+        saveEdit = { val p = s.prof; val e = p.edit
+            if (e != null) { p.busy = "save"; act.lifecycleScope.launch { runCatching { call("/api/meet/community", JSONObject().put("action", "profile").put("handle", e.handle).put("bio", e.bio).put("public", e.public)) }
+                .onSuccess { p.edit = null; toast("Profile saved."); reloadHome() }.onFailure { toast(fail2(it)) }; p.busy = "" } } },
+        copy = { text, said -> val cb = act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager; cb.setPrimaryClip(ClipData.newPlainText("Olexweb Meet", text)); toast(said) },
+        share = ::share, saveCard = { saveCard(it) }, open = { open(origin + it) })
 
     internal fun save() {
         val sc = s.sched ?: return; val at = sc.startsAt() ?: return toast("Choose a date and time.")

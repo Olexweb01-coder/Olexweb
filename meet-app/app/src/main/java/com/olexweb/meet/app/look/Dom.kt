@@ -28,6 +28,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposePath
@@ -121,6 +125,10 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
     var cb: FloatArray? = null
     /** Laid out by a parent in ordinary block flow (not a flex or grid item): its children's margins can pass out through it. */
     var inBlock = false
+    /** The parent stretches us across its width (block flow, a stretched grid or column-flex item): we never shrink to our content. */
+    var fill = false
+    /** a sticky box already given its sticky part */
+    var stuck = false
     /** For a copy made to draw something around the element (a list marker): the element as its parent lays it out. */
     var outer: S? = null
     val display: String get() = st["display"] ?: defaultDisplay(e.tag)
@@ -140,6 +148,8 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
 }
 
 object Dom {
+    /** Where the page starts scrolled to, in CSS px (the checks compare lower parts of long pages). */
+    var startScroll = 0f
     /** Works out every element's values once (parents first), like the browser's style pass. */
     /** Set in checks: every element's box on screen, by its place in the markup (compared with the website's). */
     var probe: MutableMap<String, FloatArray>? = null
@@ -170,7 +180,7 @@ object Dom {
         val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
         fun pseudo(p: Node): S? {
             val ps = Css.of(p, sc, st)
-            if (!ps.has("content") || ps["content"] == "none") return null
+            if (!ps.has("content") || ps["content"] == "none" || ps["display"] == "none") return null
             return S(E("::" + p.pseudo), p, ps, emptyList(), null, null)
         }
         // a block holding both blocks and loose text: each run of text goes in its own line box (an anonymous block)
@@ -199,9 +209,16 @@ object Dom {
             textAlign = when (st["text-align"]) { "center" -> TextAlign.Center; "right", "end" -> TextAlign.End; else -> TextAlign.Start },
             platformStyle = PlatformTextStyle(includeFontPadding = false),
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+            textDecoration = deco(st),
         )
     }
-    private fun span(st: Style) = SpanStyle(color = Color(st.color() ?: 0xff000000.toInt()), fontSize = st.fontSize().sp, fontWeight = weight(st), fontFamily = Fonts.family(st), letterSpacing = (st.letterSpacing() / st.fontSize()).em)
+    /** text-decoration: underline / line-through (it reaches the words inside; null leaves the outer one) */
+    private fun deco(st: Style): androidx.compose.ui.text.style.TextDecoration? {
+        val v = (st["text-decoration-line"] ?: st["text-decoration"] ?: return null)
+        val l = listOfNotNull(androidx.compose.ui.text.style.TextDecoration.Underline.takeIf { v.contains("underline") }, androidx.compose.ui.text.style.TextDecoration.LineThrough.takeIf { v.contains("line-through") })
+        return if (l.isEmpty()) null else androidx.compose.ui.text.style.TextDecoration.combine(l)
+    }
+    private fun span(st: Style) = SpanStyle(color = Color(st.color() ?: 0xff000000.toInt()), fontSize = st.fontSize().sp, fontWeight = weight(st), fontFamily = Fonts.family(st), letterSpacing = (st.letterSpacing() / st.fontSize()).em, textDecoration = deco(st))
     fun inlineText(s: S): AnnotatedString {
         val all = buildAnnotatedString {
             fun add(k: S, top: Boolean) {
@@ -275,12 +292,31 @@ internal object Collapse {
     fun outBottom(k: S) = all(k, false).let { m -> (m.filter { it > 0f }.maxOrNull() ?: 0f) + (m.filter { it < 0f }.minOrNull() ?: 0f) }
 }
 
+/** Sticky boxes (the top bar): drawn over the page, where the page would put them but never above their "top" line. */
+class Stickies(val scroll: androidx.compose.foundation.ScrollState) {
+    val at = androidx.compose.runtime.mutableStateMapOf<S, FloatArray>()   // the box -> x, y in the page (unscrolled), width
+    var box: androidx.compose.ui.layout.LayoutCoordinates? = null           // the scrolling page
+}
+val LocalStickies = androidx.compose.runtime.staticCompositionLocalOf<Stickies?> { null }
+
 /** Draws a whole tree. */
 @Composable
 fun Render(s: S, modifier: Modifier = Modifier) {
     val d = LocalDensity.current.density
     val st = s.st
     if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier); return }
+    val sticks = LocalStickies.current
+    if (st["position"] == "sticky" && sticks != null && !s.stuck) {
+        // in the page it keeps its place but draws nothing; the page draws it over everything (see PageRender)
+        val inner = remember(s) { S(s.e, s.node, s.st, s.kids, s.after, s.before, s.path).also { it.stuck = true; it.contained = s.contained; it.inBlock = s.inBlock; it.fill = s.fill; it.cb = s.cb } }
+        androidx.compose.runtime.DisposableEffect(s) { onDispose { sticks.at.remove(s) } }
+        Render(inner, modifier.drawWithContent { }.onGloballyPositioned { c -> val box = sticks.box ?: return@onGloballyPositioned
+            if (!box.isAttached || !c.isAttached) return@onGloballyPositioned
+            val o = box.localPositionOf(c, androidx.compose.ui.geometry.Offset.Zero)
+            val v = floatArrayOf(o.x, o.y + sticks.scroll.value, c.size.width.toFloat())
+            if (!(sticks.at[s]?.contentEquals(v) ?: false)) sticks.at[s] = v })
+        return
+    }
     // a list item: its marker ("• ", "1. ") hangs outside, just left of the item, on its first line
     val ls = st["list-style-type"] ?: st["list-style"]?.split(" ")?.firstOrNull { it in setOf("disc", "circle", "square", "decimal", "none") }
     if (s.display == "list-item" && !s.marked && ls != null && ls != "none" && (st["list-style-position"] ?: "outside") == "outside") {
@@ -353,11 +389,24 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             drawPath(path, Color(col), style = androidx.compose.ui.graphics.drawscope.Stroke(w * k))
         }
     }
+    // background-image: url(...) of a picture (a banner): loaded like a photo, drawn over the colour, cover or contain, centred
+    val bgUrl = remember(st) { st["background-image"]?.let { Regex("url\\(\"?([^\")]+)\"?\\)").find(it)?.groupValues?.get(1) }?.takeIf { !it.startsWith("data:") } }
+    var bgPic by remember(bgUrl) { androidx.compose.runtime.mutableStateOf(bgUrl?.let { com.olexweb.meet.app.screens.Photos.cache.get(it) }) }
+    if (bgUrl != null && bgPic == null) androidx.compose.runtime.LaunchedEffect(bgUrl) { bgPic = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.olexweb.meet.app.screens.Photos.load(bgUrl) } }
     m = m.drawBehind {
         drawIntoCanvas { c ->
             val r = RectF(0f, 0f, size.width, size.height)
             BoxPaint.drawShadows(c.nativeCanvas, r, box)
             BoxPaint.drawBox(c.nativeCanvas, r, box)
+            bgPic?.let { b ->
+                val fit = st["background-size"] ?: "auto"
+                val k = when (fit) { "cover" -> max(r.width() / b.width, r.height() / b.height); "contain" -> min(r.width() / b.width, r.height() / b.height); else -> density }
+                val w = b.width * k; val h = b.height * k
+                val dst = RectF((r.width() - w) / 2f, (r.height() - h) / 2f, (r.width() + w) / 2f, (r.height() + h) / 2f)
+                c.nativeCanvas.save(); c.nativeCanvas.clipPath(BoxPaint.path(r, box))
+                c.nativeCanvas.drawBitmap(b, null, dst, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
+                c.nativeCanvas.restore()
+            }
         }
     }
     if (st["overflow"] == "hidden" || st["overflow"] == "auto" || st["overflow-y"] == "auto" || st["overflow-x"] == "auto") m = m.clip(RadiiShape(box, inside = true))
@@ -457,8 +506,11 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         val ts = remember(s) { Dom.textStyle(st).copy(color = Color.Transparent) }
                         val req = remember { androidx.compose.ui.focus.FocusRequester() }
                         if (f.autofocus) androidx.compose.runtime.LaunchedEffect(f.name) { runCatching { req.requestFocus() } }
+                        // the caret starts after the words, like the browser's focus()
+                        var tfv by remember(f.name) { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
+                        if (tfv.text != value) tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it }))
                         androidx.compose.foundation.text.BasicTextField(
-                            value, { f.onChange(it) },
+                            tfv, { tfv = it; if (it.text != value) f.onChange(it.text) },
                             Modifier.matchParentSize().focusRequester(req).onFocusChanged { if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
                             textStyle = ts, singleLine = !area,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
@@ -545,7 +597,11 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = lay(Constraints.Infinity).size.width
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = if (!softWrap) lay(Constraints.Infinity).size.width else lay(0).let { r -> (0 until r.lineCount).maxOfOrNull { kotlin.math.ceil(r.getLineRight(it) - r.getLineLeft(it)).toInt() } ?: 0 }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = if (!softWrap) lay(Constraints.Infinity).size.width else lay(Constraints.Infinity).let { r ->
+                // the widest word (a word never breaks inside, like the browser's min-content)
+                val tx = r.layoutInput.text.text
+                Regex("\\S+").findAll(tx).maxOfOrNull { w -> val a = r.getHorizontalPosition(w.range.first, true); val b = r.getHorizontalPosition(w.range.last + 1, true)
+                    if (r.getLineForOffset(w.range.first) == r.getLineForOffset(w.range.last)) kotlin.math.ceil(kotlin.math.abs(b - a)).toInt() else 0 } ?: 0 }
         }
     }
     Layout({ atoms.forEach { Render(it) } }, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])) } }, policy)
@@ -563,7 +619,17 @@ private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Sh
 @Composable
 private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composable () -> Unit) {
     val st = s.st
-    Layout(content, modifier) { ms, cons ->
+    val policy = object : androidx.compose.ui.layout.MeasurePolicy {
+    /** min-content width (a flex item's smallest size): the widest child's, or all of a nowrap row's, plus our padding and border */
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int): Int {
+        st["width"]?.takeIf { it.endsWith("px") }?.let { w -> Style.len(w, st.fontSize(), 0f)?.let { return (it * density).roundToInt() } }
+        val kids = ms.filter { (it.parentData as? Item)?.s?.let { k -> k.absolute || k.fixed } != true }.map { it.minIntrinsicWidth(Constraints.Infinity) }
+        val row = (s.display == "flex" || s.display == "inline-flex") && (st["flex-direction"] ?: "row").startsWith("row") && st["flex-wrap"] != "wrap"
+        val inner = if (row) kids.sum() + ((st.px("column-gap") ?: 0f) * density * (kids.size - 1).coerceAtLeast(0)).roundToInt() else kids.maxOrNull() ?: 0
+        val bw = BoxPaint.spec(st, density).borderWidth
+        return inner + ((inset[1] + inset[3] + bw[1] + bw[3]) * density).roundToInt()
+    }
+    override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, cons: Constraints): androidx.compose.ui.layout.MeasureResult = run {
         val dp = density
         val fs = st.fontSize()
         fun px(v: Float) = (v * dp)
@@ -583,7 +649,11 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val defH: Float? = (s.box()?.st?.get("height")?.takeIf { it != "auto" && !it.endsWith("%") }?.let { Style.len(it, fs, 0f)?.times(dp) } ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)?.let { it - padT - padB }
         val items = ms.map { it to ((it.parentData as? Item)?.s) }
         val sideways = st["overflow-x"] == "auto" || st["overflow-x"] == "scroll"
-        items.forEach { (_, k) -> k?.cb = floatArrayOf(innerMax, defH ?: Float.NaN); k?.inBlock = s.display.let { it == "block" || it == "list-item" } }
+        items.forEach { (_, k) -> k?.cb = floatArrayOf(innerMax, defH ?: Float.NaN); k?.inBlock = s.display.let { it == "block" || it == "list-item" }
+            k?.fill = when (s.display) { "block", "list-item" -> true
+                "grid", "inline-grid" -> (k?.box()?.st?.get("justify-self") ?: st["justify-items"] ?: st["place-items"]?.split(" ")?.last() ?: "stretch").let { it == "stretch" || it == "normal" }
+                "flex", "inline-flex" -> !(st["flex-direction"] ?: "row").startsWith("row") && (k?.box()?.st?.get("align-self") ?: st["align-items"] ?: "stretch").let { it == "stretch" || it == "normal" }
+                else -> false } }
         val flow = items.filter { it.second?.absolute != true }
         val abs = items.filter { it.second?.absolute == true }
         val display = s.display
@@ -630,12 +700,18 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     val fl = flow.map { F(it.first, it.second, margins(it.second)) }
                     fun grow(k: S?) = k.box()?.st?.let { cs -> cs["flex-grow"]?.toFloatOrNull() ?: cs["flex"]?.let { f -> if (f == "none") 0f else if (f == "auto") 1f else f.split(" ")[0].toFloatOrNull() } } ?: 0f
                     fun shrink(k: S?) = k.box()?.st?.let { cs -> cs["flex-shrink"]?.toFloatOrNull() ?: cs["flex"]?.let { f -> if (f == "none") 0f else f.split(" ").getOrNull(1)?.toFloatOrNull() ?: 1f } } ?: 1f
-                    fun basis0(k: S?) = k.box()?.st?.get("flex")?.let { f -> f.split(" ").let { p -> p.size == 1 && p[0].toFloatOrNull() != null || p.getOrNull(2)?.startsWith("0") == true } } == true
+                    /** flex-basis in px, or null for auto/content (the item's own width). */
+                    fun basis(k: S?): Float? = k.box()?.st?.get("flex-basis")?.trim()?.let { b -> when { b == "auto" || b == "content" -> null; b.toFloatOrNull() == 0f || b == "0%" || b == "0px" -> 0f; b.endsWith("%") -> if (innerMax.isInfinite()) null else (b.removeSuffix("%").toFloatOrNull() ?: 0f) / 100f * innerMax; else -> Style.len(b, k.box()!!.st.fontSize(), 0f)?.times(dp) } }
+                    /** min-width:auto: a flex item can't shrink below its longest word (unless it clips its overflow, or is set smaller) */
+                    fun autoMin(f: F): Float { val cs = f.k.box()?.st ?: return 0f
+                        if ((cs["overflow"] ?: cs["overflow-x"] ?: "visible") != "visible") return 0f
+                        val mc = f.m.minIntrinsicWidth(Constraints.Infinity).toFloat()
+                        return childW(f.k, innerMax)?.let { min(it, mc) } ?: mc }
                     val lines = mutableListOf<MutableList<F>>(mutableListOf())
                     var used = 0f
                     for (f in fl) {
                         val mw = innerMax - f.mg[1] - f.mg[3]
-                        val nat = if (basis0(f.k)) 0f else (childW(f.k, innerMax) ?: f.m.maxIntrinsicWidth(Constraints.Infinity).toFloat()).let { w -> min(w, if (wrap) mw else Float.MAX_VALUE) }
+                        val nat = basis(f.k)?.let { b -> if (wrap) min(b, mw) else b } ?: (childW(f.k, innerMax) ?: f.m.maxIntrinsicWidth(Constraints.Infinity).toFloat()).let { w -> min(w, if (wrap) mw else Float.MAX_VALUE) }
                         f.w = nat
                         val need = nat + f.mg[1] + f.mg[3] + if (lines.last().isEmpty()) 0f else gapCol
                         if (wrap && lines.last().isNotEmpty() && used + need > innerMax + 0.5f) { lines += mutableListOf<F>(); used = 0f }
@@ -649,7 +725,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                         var free = innerMax - total
                         if (!innerMax.isInfinite()) {
                             if (free > 0) { val g = line.sumOf { grow(it.k).toDouble() }.toFloat(); if (g > 0) { line.forEach { it.w += free * grow(it.k) / g }; free = 0f } }
-                            else if (free < 0) { val sh = line.sumOf { (shrink(it.k) * it.w).toDouble() }.toFloat(); if (sh > 0) line.forEach { val minW = it.k.box()?.st?.get("min-width")?.let { v -> Style.len(v, 16f, 0f)?.times(dp) } ?: if (it.k?.e?.tag == "#text" || it.k?.kidsAllInline == true) 0f else 0f; it.w = max(minW, it.w + free * shrink(it.k) * it.w / sh) }; free = 0f }
+                            else if (free < 0) { val sh = line.sumOf { (shrink(it.k) * it.w).toDouble() }.toFloat(); if (sh > 0) line.forEach { val minW = it.k.box()?.st?.get("min-width")?.takeIf { v -> v != "auto" }?.let { v -> Style.len(v, 16f, 0f)?.times(dp) } ?: autoMin(it); it.w = max(minW, it.w + free * shrink(it.k) * it.w / sh) }; free = 0f }
                         }
                         // stretch needs the line height first: worked out from each item's height at its width
                         val stretchAny = line.any { (it.k.box()?.st?.get("align-self") ?: align) == "stretch" }
@@ -712,7 +788,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                 val n = max(1, tracks.size)
                 // shrink-to-fit (a badge, a floating box): as wide as its content, like the browser
                 var innerMax = innerMax
-                if (ownW == null && !fixedW && cons.minWidth < cons.maxWidth && flow.isNotEmpty() && (st["aspect-ratio"] == null || innerMax.isInfinite())) {
+                if (ownW == null && !fixedW && cons.minWidth < cons.maxWidth && flow.isNotEmpty() && (st["aspect-ratio"] == null || innerMax.isInfinite()) && !(s.fill && display == "grid" && !s.absolute && !s.fixed)) {
                     val cols = FloatArray(n)
                     flow.forEachIndexed { idx, (m, k) -> val mg = margins(k); cols[idx % n] = max(cols[idx % n], (childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) + mg[1] + mg[3]) }
                     val natural = cols.sum() + gapCol * (n - 1)
@@ -742,7 +818,9 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     val cellW = row.mapIndexed { j, (m, k) -> val mg = margins(k); val w = widths.getOrElse(j) { innerMax } - mg[1] - mg[3]
                         val stretch = justifyI == "stretch" && childW(k, w) == null
                         if (stretch) w else min(w, childW(k, w) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) }
-                    var rowH = row.mapIndexed { j, (m, k) -> val mg = margins(k); (childH(k, defH) ?: max(minH(k), m.minIntrinsicHeight(cellW[j].roundToInt().coerceAtLeast(0)).toFloat())) + mg[0] + mg[2] }.maxOrNull() ?: 0f
+                    // an item with aspect-ratio (and no height) is as tall as its width says
+                    fun arOf(k: S?, w: Float) = k.box()?.st?.get("aspect-ratio")?.takeIf { it != "auto" }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }?.let { p -> w * p.getOrElse(1) { 1f } / p[0] } ?: 0f
+                    var rowH = row.mapIndexed { j, (m, k) -> val mg = margins(k); (childH(k, defH) ?: max(max(minH(k), arOf(k, cellW[j])), m.minIntrinsicHeight(cellW[j].roundToInt().coerceAtLeast(0)).toFloat())) + mg[0] + mg[2] }.maxOrNull() ?: 0f
                     if (boxH != null && rowsN == 1) rowH = max(rowH, boxH) else rowH += grow
                     val fin = row.mapIndexed { j, (m, k) -> val mg = margins(k)
                         val a = k.box()?.st?.get("align-self") ?: align
@@ -811,6 +889,8 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
             all.sortedWith(compareBy({ layer((it.first.parentData as? Item)?.s) }, { dom[(it.first.parentData as? Item)?.s] ?: 0 })).forEach { (p, x, y) -> p.place(x, y) }
         }
     }
+    }
+    Layout(content, modifier, policy)
 }
 
 /**
@@ -893,22 +973,47 @@ object Abs {
     }
 }
 
-/** A whole page: the body scrolls, position:fixed boxes stay on the screen (below or above by z-index). */
+/** A sticky box drawn over the page: at its place in the page, but never above its "top"; with the page blurred behind it if it asks. */
+@Composable
+private fun StickyOver(k: S, v: FloatArray, sticks: Stickies, blurred: androidx.compose.ui.graphics.layer.GraphicsLayer, extra: Modifier) {
+    val d = LocalDensity.current.density; val st = k.st
+    val topPx = (st["top"]?.let { Style.len(it, st.fontSize(), 0f) } ?: 0f) * d
+    val inner = remember(k) { S(k.e, k.node, k.st, k.kids, k.after, k.before, k.path).also { it.stuck = true; it.contained = k.contained; it.cb = k.cb } }
+    val blur = st["backdrop-filter"]?.let { Regex("blur\\(([\\d.]+)px\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() }
+    fun y() = max(topPx, v[1] - sticks.scroll.value)
+    val back = if (blur == null) Modifier else Modifier.drawWithContent {
+        // CSS blur(n) is a Gaussian of deviation n; Android's blur radius r gives a deviation of 0.577 r + 0.5
+        val r = Shadow.radius(blur * d)
+        blurred.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Clamp)
+        clipRect(0f, 0f, size.width, size.height) { translate(-v[0], -y()) { drawLayer(blurred) } }
+        drawContent()
+    }
+    Render(inner, extra.layout { m, c -> val p = m.measure(Constraints.fixedWidth(v[2].roundToInt()).copy(maxHeight = c.maxHeight)); layout(c.maxWidth, c.maxHeight) { p.place(v[0].roundToInt(), y().roundToInt()) } }.then(back))
+}
+
+/** A whole page: the body scrolls, position:fixed boxes stay on the screen (below or above by z-index); sticky boxes are drawn over it. */
 @Composable
 fun PageRender(body: S, modifier: Modifier = Modifier) {
     // a fixed box inside another one stays in that one's layer (z-index makes a stacking context): the tour's card over the menu
     val fixed = remember(body) { val out = mutableListOf<Pair<S, Int>>(); fun walk(s: S, outer: Int?) { s.kids.forEach { var o = outer; if (it.fixed) { out += it to (outer ?: it.z); if (outer == null) o = it.z }; walk(it, o) } }; walk(body, null); out.sortedBy { it.second }.map { it.first } }
-    val scroll = androidx.compose.foundation.rememberScrollState()
+    val scroll = androidx.compose.foundation.rememberScrollState((Dom.startScroll * androidx.compose.ui.platform.LocalDensity.current.density).toInt())
     // backdrop-filter: blur() on a window that covers the screen (a sheet, a celebration) blurs everything behind it
     val (veil, blurPx) = remember(fixed) { val v = fixed.lastOrNull { it.st["backdrop-filter"]?.contains("blur(") == true && (it.st["inset"] == "0" || listOf("top", "right", "bottom", "left").all { k -> it.st[k] == "0" || it.st[k] == "0px" }) }
         v to (v?.st?.get("backdrop-filter")?.let { Regex("blur\\(([\\d.]+)px\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() } ?: 0f) }
     val under = veil?.let { fixed.indexOf(it) } ?: -1
+    val sticks = remember(scroll) { Stickies(scroll) }
+    val blurred = androidx.compose.ui.graphics.rememberGraphicsLayer()
     // Chrome's blur radius is the Gaussian's standard deviation; Compose's is about twice that
     val behind = if (blurPx > 0f) Modifier.blur((blurPx * 2f).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle) else Modifier
     Layout({
         fixed.forEachIndexed { i, it -> if (it.z < 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
         val mg = body.st.box("margin")
-        Box(androidx.compose.ui.Modifier.then(if (under >= 0) behind else Modifier).verticalScroll(scroll)) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) }
+        Box(androidx.compose.ui.Modifier.then(if (under >= 0) behind else Modifier)
+            .onGloballyPositioned { sticks.box = it }
+            // a blurred copy of the page for a sticky bar's backdrop-filter (Android 12 and up)
+            .drawWithContent { if (sticks.at.isNotEmpty()) blurred.record { this@drawWithContent.drawContent() }; drawContent() }
+            .verticalScroll(scroll)) { androidx.compose.runtime.CompositionLocalProvider(LocalStickies provides sticks) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) } }
+        sticks.at.forEach { (k, v) -> StickyOver(k, v, sticks, blurred, if (under >= 0) behind else Modifier) }
         fixed.forEachIndexed { i, it -> if (it.z >= 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
     }, modifier) { ms, c ->
         val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat()
