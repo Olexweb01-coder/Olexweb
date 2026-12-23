@@ -1,0 +1,401 @@
+package com.olexweb.meet.app
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import com.olexweb.meet.app.call.CallService
+import com.olexweb.meet.app.call.Engine
+import com.olexweb.meet.app.call.Keys
+import com.olexweb.meet.app.call.Rtc
+import com.olexweb.meet.app.call.VideoView
+import com.olexweb.meet.app.look.Fonts
+import com.olexweb.meet.app.look.Screen
+import com.olexweb.meet.app.net.Api
+import com.olexweb.meet.app.screens.CallActions
+import com.olexweb.meet.app.screens.CallPerson
+import com.olexweb.meet.app.screens.CallState
+import com.olexweb.meet.app.screens.Ctx
+import com.olexweb.meet.app.screens.Floater
+import com.olexweb.meet.app.screens.Msg
+import com.olexweb.meet.app.screens.Photos
+import com.olexweb.meet.app.screens.RoomActions
+import com.olexweb.meet.app.screens.RoomState
+import com.olexweb.meet.app.screens.Video
+import com.olexweb.meet.app.screens.callPage
+import com.olexweb.meet.app.screens.roomPage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.webrtc.VideoTrack
+
+/**
+ * A meeting (MeetRoom.jsx + P2PRoom.jsx): its page before the call, then the call itself, run by the phone's own call
+ * engine. Meetings that run on Olexweb's servers (big rooms) still open Meet's call page in the browser for now.
+ */
+class Meeting : ComponentActivity() {
+    companion object {
+        private const val SAVED_NAME = "olexweb-meet-name"
+        fun open(c: Context, code: String) = c.startActivity(Intent(c, Meeting::class.java).putExtra("code", code))
+        /** the meeting that is on now (one at a time, like the website's one tab) */
+        @Volatile private var live: Meeting? = null
+    }
+    private lateinit var api: Api
+    private lateinit var rs: RoomState
+    internal val room get() = rs          // for the tests
+    private var cs: CallState? = null
+    private var engine: Engine? = null
+    private var dev: Keys.Device? = null
+    private var theme = "dark"
+    private val prefs by lazy { getSharedPreferences("olexweb-meet", MODE_PRIVATE) }
+    private var previewCam: Rtc.Cam? = null
+    private var previewTrack: VideoTrack? = null
+    private var lastReact = 0L
+    private var monthCarried = 0L
+    private var net: ConnectivityManager.NetworkCallback? = null
+    private var askCb: ((Boolean) -> Unit)? = null
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> val f = askCb; askCb = null; f?.invoke(r.values.all { it }) }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val code = intent.getStringExtra("code")?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) } ?: run { finish(); return }
+        live?.let { other -> if (other !== this && other.cs != null) { if (other.rs.code == code) { finish(); return } } }
+        enableEdgeToEdge()
+        Fonts.init(assets)
+        Rtc.app = applicationContext
+        api = Api(this)
+        Photos.base = api.base; Photos.cookie = { api.token }
+        theme = prefs.getString("meet-theme", null)?.takeIf { it == "light" || it == "dark" } ?: "dark"
+        rs = RoomState(code)
+        rs.name = prefs.getString(SAVED_NAME, "") ?: ""
+        Video.draw = { track, mirror, m -> AndroidView(factory = { VideoView(it) }, modifier = m, update = { it.show(track as? VideoTrack, mirror) }, onRelease = { it.release() }) }
+        lifecycleScope.launch { load() }
+        setContent {
+            val c = cs
+            BackHandler(enabled = true) { if (c != null) { if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
+            LaunchedEffect(Unit) { while (true) { delay(30_000); rs.now = System.currentTimeMillis() } }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val screen = Screen(maxWidth.value, maxHeight.value)
+                val ctx = Ctx(null, emptyList(), theme)
+                val tree = if (c != null) { readCall(c); callPage(c, callActions(c), ctx) } else { readRoom(); roomPage(rs, roomActions(), ctx) }
+                Page(tree, screen, Modifier.fillMaxSize())
+            }
+        }
+    }
+
+    // read here, outside the measured part, so every change redraws the page
+    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow }
+
+    private suspend fun load() {
+        val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
+        r.onSuccess { j ->
+            rs.info = j
+            if (j.optBoolean("host") && j.optString("hostName").isNotEmpty() && rs.name.isEmpty()) rs.name = j.optString("hostName")
+            when (j.optString("state")) { "ended" -> rs.phase = "ended"; "unavailable" -> rs.phase = "unavailable" }
+            if (j.optString("mode") == "video" && j.optBoolean("video", true)) rs.cam = false
+        }.onFailure { rs.info = JSONObject().put("title", "Meeting"); rs.error = "Couldn\u2019t open this meeting just now. Check your connection and try again." }
+        if (api.token != null) withContext(Dispatchers.IO) { runCatching { api.home().optJSONObject("me") } }.getOrNull()?.let { me ->
+            rs.pic = me.optString("picture").ifEmpty { null }
+            if (rs.name.isEmpty()) rs.name = me.optString("name")
+        }
+    }
+
+    // ---------- the page before the call ----------
+    private fun roomActions() = RoomActions(
+        back = { finish() },
+        home = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() },
+        copy = { copy(link()); rs.copied = true; lifecycleScope.launch { delay(1800); rs.copied = false } },
+        mic = { rs.mic = !rs.mic },
+        cam = { preview(!rs.cam) },
+        saver = { rs.saver = !rs.saver; if (rs.saver && rs.cam) preview(false) },
+        noise = { rs.noise = !rs.noise },
+        blur = { rs.blur = !rs.blur },
+        name = { rs.name = it },
+        join = { join(false) },
+        takeOver = { join(true) },
+        toLobby = { rs.phase = "lobby"; rs.error = "" },
+        calendar = { kind -> calendar(kind) },
+    )
+    private fun link() = api.base + "/" + rs.code
+
+    private fun preview(on: Boolean) {
+        rs.error = ""
+        stopPreview()
+        if (!on) { rs.cam = false; return }
+        allow(listOf(Manifest.permission.CAMERA)) { ok ->
+            if (!ok) { rs.cam = false; rs.error = "Your camera is blocked for Meet. Allow it in your phone\u2019s Settings, then try again."; return@allow }
+            runCatching { val c = Rtc.Cam(true); previewCam = c; previewTrack = c.track; rs.preview = c.track; rs.cam = true }
+                .onFailure { rs.cam = false; rs.error = "Your camera couldn\u2019t start. Close other apps using it, then try again." }
+        }
+    }
+    private fun stopPreview() { rs.preview = null; previewTrack = null; previewCam?.let { runCatching { it.stop() } }; previewCam = null }
+
+    private fun calendar(kind: String) {
+        val info = rs.info ?: return
+        if (kind == "ics") { open(api.base + "/api/meet?calendar=1&code=" + Uri.encode(rs.code)); return }
+        val t = info.optString("startsAt").let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return
+        val f = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val end = t + info.optInt("minutes", 60) * 60_000L
+        open("https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + Uri.encode(info.optString("title")) + "&dates=" + f.format(java.util.Date(t)) + "/" + f.format(java.util.Date(end)) +
+            "&details=" + Uri.encode("Join the meeting: " + link()) + "&location=" + Uri.encode(link()))
+    }
+
+    private fun join(takeOver: Boolean) {
+        val n = rs.name.replace(Regex("\\s+"), " ").trim()
+        if (n.isEmpty()) { rs.error = "Type your name to join."; return }
+        // the microphone is asked for once, before joining (a listener in a big talk doesn't need it yet)
+        val want = mutableListOf<String>()
+        if (rs.mic) want += Manifest.permission.RECORD_AUDIO
+        if (rs.cam) want += Manifest.permission.CAMERA
+        if (android.os.Build.VERSION.SDK_INT >= 33) want += Manifest.permission.POST_NOTIFICATIONS
+        allow(want) { _ ->
+            if (rs.mic && !granted(Manifest.permission.RECORD_AUDIO)) rs.mic = false
+            if (rs.cam && !granted(Manifest.permission.CAMERA)) { rs.cam = false; stopPreview() }
+            joinNow(n, takeOver)
+        }
+    }
+
+    private fun joinNow(n: String, takeOver: Boolean) {
+        rs.error = ""; rs.phase = "joining"
+        prefs.edit().putString(SAVED_NAME, n).apply()
+        lifecycleScope.launch {
+            runCatching {
+                val d = withContext(Dispatchers.Default) { Keys.deviceKey() }
+                val againKey = "olex-meet-again:" + rs.code
+                val again = prefs.getString(againKey, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { System.currentTimeMillis() - it.optLong("t") < 12 * 3600_000L }
+                val body = JSONObject().put("code", rs.code).put("name", n).put("key", d.pub)
+                prefs.getString("olex-meet-pass:" + rs.code, null)?.let { body.put("pass", it) }
+                if (again != null) { body.put("again", JSONObject().put("as", again.optString("as")).put("seat", again.optString("seat"))); again.optString("hold").ifEmpty { null }?.let { body.put("hold", it) } }
+                if (takeOver) body.put("takeOver", true)
+                val j = withContext(Dispatchers.IO) { api.call("/api/meet", body) }
+                if (j.optString("state") == "elsewhere") { rs.phase = "twice"; return@launch }
+                if (j.optString("identity").isNotEmpty() && j.optString("seat").isNotEmpty())
+                    prefs.edit().putString(againKey, JSONObject().put("as", j.optString("identity")).put("seat", j.optString("seat")).put("hold", j.optString("hold")).put("t", System.currentTimeMillis()).toString()).apply()
+                when (j.optString("state")) {
+                    "register" -> { rs.phase = "lobby"; rs.error = "Register to join. You\u2019ll get your own entry code."; return@launch }
+                    "ticket" -> { rs.phase = "lobby"; rs.error = "This is a paid meeting. Get your ticket to join."; return@launch }
+                    "members" -> { rs.phase = "lobby"; val h = j.optString("host").ifEmpty { "the host" }; rs.error = if (j.optBoolean("signedIn")) "This meeting is for members of $h\u2019s community." else "This meeting is for members of $h\u2019s community. Sign in to join."; return@launch }
+                    "waiting" -> { rs.phase = "waiting"; waitForHost(); return@launch }
+                    "ended" -> { rs.phase = "ended"; return@launch }
+                    "unavailable" -> { rs.phase = "unavailable"; return@launch }
+                }
+                if (j.optString("engine") != "p2p") {
+                    // a big room on Olexweb's servers: Meet's own call page, in the browser, until the app has it too
+                    rs.phase = "lobby"; open(link()); return@launch
+                }
+                dev = d
+                startCall(j, d, n)
+            }.onFailure { e -> rs.phase = "lobby"; rs.error = (e as? Api.Fail)?.body?.optString("error")?.takeIf { it.isNotBlank() } ?: "Couldn\u2019t join just now. Try again." }
+        }
+    }
+
+    // the waiting screen asks every 10 seconds whether the host has started
+    private fun waitForHost() = lifecycleScope.launch {
+        while (rs.phase == "waiting") {
+            delay(10_000)
+            val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) }.getOrNull() } ?: continue
+            if (r.optString("state") == "open") { join(false); return@launch }
+            if (r.optString("state") == "ended") { rs.phase = "ended"; return@launch }
+        }
+    }
+
+    // ---------- the call ----------
+    private fun startCall(info: JSONObject, d: Keys.Device, n: String) {
+        stopPreview()
+        val title = rs.info?.optString("title")?.ifEmpty { null } ?: "Meeting"
+        val c = CallState(rs.code, title, link())
+        c.host = info.optBoolean("host"); c.speakers = rs.info?.optString("speakers") ?: "everyone"
+        c.pro = info.opt("pro") != false; c.videoSwitch = info.optBoolean("videoSwitch")
+        c.toolsNew = prefs.getString("meet-tools-seen", null) != "1"
+        c.saver = rs.saver; c.noise = rs.noise
+        monthCarried = 0L; c.monthBytes = month(0)
+        cs = c; live = this
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        CallService.start(this, title, rs.cam)
+        val e = Engine(api, info, d, n, rs.code, phoneLike = true, fxNoise = rs.noise) { t, x -> runOnUiThread { onEvent(c, t, x) } }
+        engine = e
+        if (rs.saver) e.setSaver(true)
+        e.start(rs.mic, rs.cam)
+        if (info.optBoolean("back")) lifecycleScope.launch { delay(300); toast(c, "You\u2019re back in the main room.") }
+        watchNetwork(e)
+        lifecycleScope.launch { while (cs === c) { e.snapshot { s -> runOnUiThread { if (cs === c) fill(c, s) } }; c.now = System.currentTimeMillis(); delay(500) } }
+    }
+
+    /** the call's state onto the screen, twice a second */
+    private fun fill(c: CallState, s: Engine.Snapshot) {
+        c.people = s.tiles.map { t -> CallPerson(t.id, t.me, t.name, t.host, t.co, t.camOk, t.st.mic, t.camOn, t.st.hand, t.st.speak, t.st.ask, t.link, t.pic ?: t.st.pic, t.keyOk, t.keyChanged, t.cam, t.screen) }
+        c.speaking = s.speaking; c.wsUp = s.wsUp; c.secured = s.secured; c.hostAway = s.hostAway; c.boss = s.boss; c.videoOn = s.videoOn
+        c.saver = s.saver; c.noise = s.noise
+        val mine = s.tiles.firstOrNull { it.me }
+        c.myKeyOk = mine?.keyOk; c.keyBad = s.tiles.any { it.keyOk == false }
+        c.canSpeakNow = (mine?.st?.speak == true) || s.boss
+        val before = c.bytes ?: 0L
+        if (s.bytes > before) { c.monthBytes = month(s.bytes - before) }
+        c.bytes = s.bytes
+    }
+    /** this month's data on this device (DataMeter.jsx: kept on the device only) */
+    private fun month(add: Long): Long {
+        val m = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
+        val o = prefs.getString("olexMeetData", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val v = (if (o?.optString("m") == m) o.optLong("b") else 0L) + add
+        if (add > 0) prefs.edit().putString("olexMeetData", JSONObject().put("m", m).put("b", v).toString()).apply()
+        return v
+    }
+
+    private fun onEvent(c: CallState, t: String, d: Any?) {
+        when (t) {
+            "chat" -> { val m = d as? JSONObject ?: return; c.messages = (c.messages + Msg(System.nanoTime(), m.optString("who"), m.optString("name"), m.optString("text"))).takeLast(200); if (c.panel != "chat") c.unread++ }
+            "react" -> { val m = d as? JSONObject ?: return; float(c, m.optString("e"), m.optString("who")) }
+            "muted-by-host" -> toast(c, "The host muted your microphone.")
+            "may-speak" -> toast(c, "The host let you speak. Turn on your microphone when you\u2019re ready.")
+            "stop-speak" -> toast(c, "The host stopped you speaking.")
+            "cohost" -> toast(c, if (d == true) "The host made you a co-host. You can now mute, remove, record and take AI notes." else "You\u2019re no longer a co-host.")
+            "cam-allowed" -> toast(c, "The host allowed your camera. Tap Start video when you\u2019re ready.")
+            "cam-denied" -> toast(c, "The host didn\u2019t allow your camera this time.")
+            "cam-stopped" -> toast(c, "Your camera is off now. This meeting is audio first.")
+            "cam-ask" -> toast(c, "$d asks to use their camera. Open People to allow it.")
+            "video-on" -> toast(c, "Video is on. Everyone can turn on their camera now.")
+            "key-warning" -> toast(c, "Warning: $d\u2019s security key isn\u2019t one Olexweb vouched for. Tap the lock at the top for the safety check before sharing anything private.")
+            "key-changed" -> toast(c, "$d\u2019s security key changed (they may have rejoined). Compare the safety code again.")
+            "moving" -> toast(c, "Someone can\u2019t connect directly. Moving this call to Olexweb\u2019s servers\u2026")
+            "host-back" -> toast(c, "$d (the host) is back.")
+            "host-gone" -> toast(c, "The host hasn\u2019t come back yet. The meeting carries on.")
+            "mic-lost" -> toast(c, "Your phone stopped the microphone. Tap Unmute to talk again.")
+            "error" -> toast(c, if (d == "cam") "Your camera couldn\u2019t start. Close other apps using it, then try again." else "Your microphone couldn\u2019t start. Close other apps using it, then try again.")
+            "breakout" -> {}   // breakout rooms come with the host tools
+            "closed" -> ended(c, d as? String ?: "left")
+        }
+    }
+    private fun toast(c: CallState, text: String) {
+        val id = System.nanoTime(); c.toasts = (c.toasts.takeLast(1) + (id to text))
+        lifecycleScope.launch { delay(5000); c.toasts = c.toasts.filter { it.first != id } }
+    }
+    private fun float(c: CallState, e: String, who: String) {
+        val id = System.nanoTime(); c.floats = (c.floats.takeLast(11) + Floater(id, e, who, 8 + Math.random() * 30))
+        lifecycleScope.launch { delay(3200); c.floats = c.floats.filter { it.id != id } }
+    }
+
+    /** the call is over for this phone: back to the meeting's page, with why (P2PRoom onDone) */
+    private fun ended(c: CallState, why: String) {
+        if (cs !== c) return
+        cs = null; engine = null; live = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        CallService.stop(this); unwatchNetwork()
+        when (why) {
+            "moved" -> { rs.phase = "joining"; join(false) }
+            "full" -> { rs.phase = "lobby"; rs.error = "This call is full (5,000 people)." }
+            "ended" -> rs.phase = "ended"
+            "removed" -> rs.phase = "removed"
+            "elsewhere" -> rs.phase = "away"
+            else -> rs.phase = "left"
+        }
+    }
+
+    private fun callActions(c: CallState): CallActions {
+        val e = engine
+        fun me() = c.people.firstOrNull { it.me }
+        return CallActions(
+            mic = { val on = me()?.mic != true; if (on && !granted(Manifest.permission.RECORD_AUDIO)) allow(listOf(Manifest.permission.RECORD_AUDIO)) { ok -> if (ok) e?.setMic(true) else toast(c, "Your microphone is blocked for Meet. Allow it in your phone\u2019s Settings, then try again.") } else e?.setMic(on) },
+            cam = { val on = me()?.camOn != true; if (on && !granted(Manifest.permission.CAMERA)) allow(listOf(Manifest.permission.CAMERA)) { ok -> if (ok) { CallService.start(this, c.title, true); e?.setCam(true) } else toast(c, "Your camera is blocked for Meet. Allow it in your phone\u2019s Settings, then try again.") } else { if (on) CallService.start(this, c.title, true); e?.setCam(on) } },
+            hand = { e?.setHand((me()?.hand ?: 0L) == 0L) },
+            react = { x -> val now = System.currentTimeMillis(); if (now - lastReact >= 700) { lastReact = now; e?.react(x); float(c, x, "You"); c.pop = null } },
+            send = { val txt = c.text; if (e?.chat(txt) == true) { c.messages = (c.messages + Msg(System.nanoTime(), me()?.id ?: "", "You", txt.trim().take(1000))).takeLast(200); c.text = "" } },
+            panel = { p -> c.panel = if (c.panel == p) null else p; if (c.panel == "chat") c.unread = 0; c.pop = null },
+            pop = { p -> c.pop = if (c.pop == p) null else p; if (p == "more" && c.toolsNew) { c.toolsNew = false; prefs.edit().putString("meet-tools-seen", "1").apply() } },
+            saver = { val v = !c.saver; c.saver = v; e?.setSaver(v); c.pop = null; toast(c, if (v) "Data saver on: you get voices and shared screens, no cameras." else "Data saver off.") },
+            leave = { c.leaving = false; e?.leave("left") },
+            end = { c.leaving = false; lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", "end")) }.isSuccess }
+                if (ok) e?.leave("ended") else toast(c, "Couldn\u2019t end the meeting. Try again.") } },
+            stay = { c.leaving = false },
+            security = { on -> c.security = on; if (on && e != null) { e.checkKeysSoon(); e.safetyNow { v -> runOnUiThread { c.safety = v } } } },
+            noise = { val v = !c.noise; c.noise = v; e?.setNoise(v); c.pop = null; toast(c, if (v) "Noise cancellation is on." else "Noise cancellation is off.") },
+            copyLink = { copy(c.link); toast(c, "Link copied.") },
+            home = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) },
+            invite = { c.pop = null; open("https://wa.me/?text=" + Uri.encode("Join my Olexweb Meet call: " + c.link)) },
+            hostDo = { what, p -> hostDo(c, what, p) },
+            muteAll = { e?.hostMuteAll(); toast(c, "Asked everyone to mute.") },
+            askCam = { val on = !(me()?.ask ?: false); e?.askCam(on) },
+            text = { c.text = it },
+            picker = { c.picker = !c.picker },
+            emoji = { x -> c.text = c.text + x },
+            data = { c.dataShow = if (c.dataShow == "call") "month" else "call" },
+            video = { if (!c.videoSwitch && !c.pro) toast(c, "Video meetings are part of Pro.") else lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", "video")) }.isSuccess }
+                if (ok) { e?.setVideoOn(); toast(c, "Video is on. Everyone can turn on their camera now.") } else toast(c, "That didn\u2019t work. Try again.") }; c.pop = null },
+            report = { c.pop = null; toast(c, "Reporting from the app comes in the next test version.") },
+            share = { c.pop = null; toast(c, "Sharing your screen comes in the next test version of the app.") },
+            soon = { what -> c.pop = null; toast(c, "$what comes in the next test version of the app.") },
+        )
+    }
+
+    private fun hostDo(c: CallState, what: String, p: CallPerson) {
+        val e = engine ?: return
+        when (what) {
+            "mute" -> { e.hostMute(p.id); toast(c, "Asked ${p.name}\u2019s device to mute.") }
+            "allow-speak" -> e.hostSpeak(p.id, true)
+            "stop-speak" -> { e.hostSpeak(p.id, false); if (p.camOk && !p.co) e.bossCam(p.id, false) }
+            "remove" -> android.app.AlertDialog.Builder(this).setMessage("Remove ${p.name.ifEmpty { "this person" }} from the meeting?")
+                .setPositiveButton("OK") { _, _ -> e.bossRemove(p.id); toast(c, "${p.name} was removed. They can\u2019t come back to this meeting.") }.setNegativeButton("Cancel", null).show()
+            "allow-cam" -> toast(c, if (e.bossCam(p.id, true)) "${p.name.ifEmpty { "They" }} can use their camera now." else "${Engine.FREE_CAMERAS} people can already use their camera, the most a meeting allows for now. Stop someone\u2019s camera first.")
+            "deny-cam" -> { e.bossCam(p.id, false, true); toast(c, "You said no to ${p.name.ifEmpty { "their" }} camera.") }
+            "stop-cam" -> { e.bossCam(p.id, false); toast(c, "${p.name.ifEmpty { "Their" }} camera is off.") }
+            "make-cohost", "unmake-cohost" -> lifecycleScope.launch {
+                val make = what == "make-cohost"
+                val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", what).put("identity", p.id)) }.isSuccess }
+                if (!ok) { toast(c, "That didn\u2019t work. Try again."); return@launch }
+                e.setCohost(p.id, make); toast(c, if (make) "${p.name.ifEmpty { "They" }} is a co-host now." else "${p.name.ifEmpty { "They" }} is no longer a co-host.")
+            }
+        }
+    }
+
+    // ---------- the phone ----------
+    private fun watchNetwork(e: Engine) {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        var first = true
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: Network) { if (first) { first = false; return }; e.networkChanged() }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb); net = cb }
+    }
+    private fun unwatchNetwork() { net?.let { cb -> runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(cb) } }; net = null }
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+    private fun allow(perms: List<String>, done: (Boolean) -> Unit) {
+        val need = perms.filter { !granted(it) }
+        if (need.isEmpty()) { done(true); return }
+        askCb = done; ask.launch(need.toTypedArray())
+    }
+    private fun copy(t: String) = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Meet", t))
+    private fun open(url: String) = runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+
+    override fun onStop() { super.onStop(); engine?.background(true) }
+    override fun onStart() { super.onStart(); engine?.background(false) }
+    override fun onDestroy() {
+        stopPreview()
+        if (cs != null) { engine?.leave("left"); cs = null; engine = null; CallService.stop(this); unwatchNetwork() }
+        if (live === this) live = null
+        super.onDestroy()
+    }
+}

@@ -26,6 +26,7 @@ class RoomState(val code: String) {
     var copied by mutableStateOf(false)
     var pic by mutableStateOf<String?>(null)                // their profile photo (myPicture)
     var now by mutableStateOf(System.currentTimeMillis())   // When's clock (every 30 seconds)
+    var preview by mutableStateOf<Any?>(null)               // the camera's picture while "Camera on" (the call library's track)
 }
 
 class RoomActions(
@@ -98,6 +99,8 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
             else -> h("form", "mt-lobby") {
                 h("div", "mt-gl") {
                     h("div", if (s.cam) "mt-preview on" else "mt-preview") {
+                        val pv = s.preview
+                        draw("video", "mt-mirror") { m -> val d = Video.draw; if (d != null && pv != null) d(pv, true, m) }
                         if (!s.cam) {
                             val pic = s.pic?.takeIf { PIC_OK.matches(it) }?.let { ctx.picture(it) }
                             if (pic != null) draw("img", "mt-av mt-av-lg mt-pic") { m -> Photo(pic, m) }

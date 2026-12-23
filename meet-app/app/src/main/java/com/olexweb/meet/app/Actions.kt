@@ -158,8 +158,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     fun open(url: String) = runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     private fun copyText(t: String) { (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Meet", t)) }
 
-    /** A meeting opens in the call screen (calls come last in the new app; until then the phone opens Meet's own call page). */
-    fun openMeeting(code: String) { open(linkFor(code)) }
+    /** A meeting opens in the app's own meeting page and call screen. */
+    fun openMeeting(code: String) { Meeting.open(act, code) }
 
     fun startNow(mode: String = "audio") = go {
         val first = (s.home?.optJSONObject("me")?.optString("name") ?: "").split(" ")[0].ifEmpty { "My" }

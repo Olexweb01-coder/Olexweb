@@ -833,7 +833,7 @@ class Engine(
     fun sendBreakout(b: Any?) = go { if (boss) ctlAll(JSONObject().put("t", "br").put("b", b ?: JSONObject.NULL)) }
 
     // ---------- the safety check ----------
-    private fun checkKeysSoon() { keyCheckJob?.cancel(); keyCheckJob = later(if (people.size > Hub.MESH_MAX) 15_000L + (Math.random() * 15_000).toLong() else 1500) { checkKeys() } }
+    fun checkKeysSoon() { keyCheckJob?.cancel(); keyCheckJob = later(if (people.size > Hub.MESH_MAX) 15_000L + (Math.random() * 15_000).toLong() else 1500) { checkKeys() } }
     private suspend fun checkKeys() {
         if (closed) return
         val body = JSONObject().put("code", code).put("as", me).put("seat", info.opt("seat")).put("keys", true)
@@ -850,6 +850,8 @@ class Engine(
         changed()
     }
     fun safety(): Pair<String, Int> = safetyCode(room, listOf(me to dev.pub) + people.values.map { it.id to it.key })
+    /** the safety code, worked out on the call's own thread */
+    fun safetyNow(back: (Pair<String, Int>) -> Unit) = go { back(safety()) }
 
     // ---------- the meeting key ----------
     private fun view(): List<JSONObject> = listOf(JSONObject().put("i", me).put("j", myJ).put("h", if (truthy(info.opt("host"))) 1 else 0).put("k", dev.pub).put("m", JSONObject().put("c", cls))) + people.values.map { it.card }
