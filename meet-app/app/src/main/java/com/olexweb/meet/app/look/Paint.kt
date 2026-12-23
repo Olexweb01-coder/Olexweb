@@ -67,19 +67,24 @@ object BoxPaint {
         val p = Path()
         if (s.oval) { p.addOval(r, Path.Direction.CW); return p }
         val max = minOf(r.width(), r.height()) / 2
-        val rr = FloatArray(8) { i -> maxOf(0f, minOf(s.radii[i / 2] * s.density - inset, max)) }
+        val rr = FloatArray(8) { i -> if (s.radii[i / 2] <= 0f) 0f else maxOf(0f, minOf(s.radii[i / 2] * s.density - inset, max)) }
         p.addRoundRect(r, rr, Path.Direction.CW); return p
     }
 
     fun drawShadows(c: Canvas, rect: RectF, s: Spec) {
+        if (s.shadows.none { !it.inset && it.color ushr 24 != 0 }) return
+        // the browser never draws an outer shadow under the box itself (a see-through box shows what's behind, not its shadow)
+        c.save(); c.clipOutPath(path(rect, s))
         for (sh in s.shadows.reversed()) {
             if (sh.inset || sh.color ushr 24 == 0) continue
-            val r = RectF(rect); r.inset(-sh.spread * s.density, -sh.spread * s.density); r.offset(sh.x * s.density, sh.y * s.density)
+            val r = RectF(rect); r.offset(sh.x * s.density, sh.y * s.density)
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             p.color = sh.color
             if (sh.blur > 0) p.maskFilter = BlurMaskFilter(sh.blur * s.density / 2, BlurMaskFilter.Blur.NORMAL)
-            c.drawPath(path(r, s), p)
+            // spread grows the box and its corners alike
+            c.drawPath(path(r, s, -sh.spread * s.density), p)
         }
+        c.restore()
     }
 
     fun drawBox(c: Canvas, rect: RectF, s: Spec) {

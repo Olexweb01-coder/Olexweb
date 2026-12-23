@@ -192,7 +192,12 @@ object Css {
     private fun matches(c: Compound, n: Node, scope: Node? = null): Boolean {
         if (c.tag != null && c.tag != "*" && c.tag != n.tag) return false
         if (!n.classes.containsAll(c.classes)) return false
-        for ((k, v) in c.attrs) { val have = n.attrs[k] ?: return false; if (v != null && have != v) return false }
+        for ((k0, v) in c.attrs) {
+            // [a=x], and [a*=x] [a^=x] [a$=x] (contains, starts, ends)
+            val op = k0.lastOrNull()?.takeIf { it == '*' || it == '^' || it == '$' }; val k = if (op != null) k0.dropLast(1) else k0
+            val have = n.attrs[k] ?: return false
+            if (v != null && !when (op) { '*' -> have.contains(v); '^' -> have.startsWith(v); '$' -> have.endsWith(v); else -> have == v }) return false
+        }
         val p = n.place
         for ((ps, arg) in c.pseudos) if (!when (ps) {
             "first-child" -> p.index == 1
@@ -216,6 +221,10 @@ object Css {
         for (x in c.has) if (!hasMatch(x, n)) return false
         return true
     }
+    private val selCache = java.util.concurrent.ConcurrentHashMap<String, List<Sel>>()
+    /** document.querySelector's test: does this element match the selector (list)? */
+    fun select(sel: String, n: Node): Boolean = selCache.getOrPut(sel) { splitList(sel).mapNotNull { parse(it) } }.any { matches(it, n) }
+
     private fun hasMatch(s: Sel, n: Node): Boolean {
         fun all(x: Node): Sequence<Node> = x.kids.asSequence().flatMap { sequenceOf(it) + all(it) }
         return all(n.place).any { matches(s, it, n.place) }

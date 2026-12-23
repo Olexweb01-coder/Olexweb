@@ -122,6 +122,9 @@ object Dom {
     /** Works out every element's values once (parents first), like the browser's style pass. */
     /** Set in checks: every element's box on screen, by its place in the markup (compared with the website's). */
     var probe: MutableMap<String, FloatArray>? = null
+    /** Selectors whose elements' places on the screen are wanted (in dp), and where they are. */
+    @Volatile var watch: List<String> = emptyList()
+    val spots = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.geometry.Rect>()
     var styles: MutableMap<String, String>? = null
     /** The whole markup first (so :last-child, :nth-child, + and :has can look at brothers, sisters and children), then the styles. */
     fun style(e: E, parent: Node, parentStyle: Style?, sc: Screen, path: String = ""): S {
@@ -225,6 +228,10 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     val pad = st.padding()
     val bw = box.borderWidth
     var m = modifier
+    // where the elements a selector asks about are on the screen (the guided tour lights them up)
+    val watched = Dom.watch.let { w -> remember(s, w) { w.filter { Css.select(it, s.node) } } }
+    if (watched.isNotEmpty()) androidx.compose.runtime.DisposableEffect(watched) { onDispose { watched.forEach { Dom.spots.remove(it) } } }
+    if (watched.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); val r = androidx.compose.ui.geometry.Rect(o.x / d, o.y / d, (o.x + c.size.width) / d, (o.y + c.size.height) / d); watched.forEach { k -> if (Dom.spots[k] != r) Dom.spots[k] = r } }
     Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[s.path] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
     // :active press (the website's buttons shrink a little)
     val src = remember { MutableInteractionSource() }
@@ -668,7 +675,8 @@ object Abs {
 /** A whole page: the body scrolls, position:fixed boxes stay on the screen (below or above by z-index). */
 @Composable
 fun PageRender(body: S, modifier: Modifier = Modifier) {
-    val fixed = remember(body) { val out = mutableListOf<S>(); fun walk(s: S) { s.kids.forEach { if (it.fixed) out += it; walk(it) } }; walk(body); out.sortedBy { it.z } }
+    // a fixed box inside another one stays in that one's layer (z-index makes a stacking context): the tour's card over the menu
+    val fixed = remember(body) { val out = mutableListOf<Pair<S, Int>>(); fun walk(s: S, outer: Int?) { s.kids.forEach { var o = outer; if (it.fixed) { out += it to (outer ?: it.z); if (outer == null) o = it.z }; walk(it, o) } }; walk(body, null); out.sortedBy { it.second }.map { it.first } }
     val scroll = androidx.compose.foundation.rememberScrollState()
     // backdrop-filter: blur() on a window that covers the screen (a sheet, a celebration) blurs everything behind it
     val (veil, blurPx) = remember(fixed) { val v = fixed.lastOrNull { it.st["backdrop-filter"]?.contains("blur(") == true && (it.st["inset"] == "0" || listOf("top", "right", "bottom", "left").all { k -> it.st[k] == "0" || it.st[k] == "0px" }) }
