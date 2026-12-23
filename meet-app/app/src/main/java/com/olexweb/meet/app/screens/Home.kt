@@ -22,6 +22,7 @@ class Ctx(
     val sched: Sched? = null, val schedA: SchedActions? = null,
     val bell: Boolean = false, val onBell: () -> Unit = {}, val joinText: String = "", val setJoin: (String) -> Unit = {}, val copyLink: (String) -> Unit = {}, val openLink: (String) -> Unit = {},
     val pops: PopState? = null, val popA: PopActions = PopActions(),
+    val tour: TourState? = null, val tourA: TourActions = TourActions(),
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
@@ -88,18 +89,18 @@ val PAGES = listOf(listOf("home", "Home", "home"), listOf("meetings", "Meetings"
 /** MeetApp's menu (slides in from the left on phones). */
 fun E.menu(ctx: Ctx, page: String, onMenu: (Boolean) -> Unit) {
     val h0 = ctx.h; val lvl = h0?.optJSONObject("level"); val me = h0?.optJSONObject("me")
-    h("aside", "sb") {
+    h("aside", "sb", attrs = mapOf("aria-label" to "Menu")) {
         h("a", "brand", click = { ctx.nav("home") }) { draw("img", "", mapOf()) { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
         h("button", "btn newbtn", click = { onMenu(false); ctx.setNewMenu(true) }) { i("plus"); t("New meeting") }
         for (p in PAGES) {
             if (p[0].startsWith("-")) { h("div", "sl") { t(p[0].drop(1)) }; continue }
-            h("a", if (page == p[0]) "nl on" else "nl", click = { if (p[0] != "room" && p[0] != "whatsnew") onMenu(false); ctx.nav(p[0]) }) {
+            h("a", if (page == p[0]) "nl on" else "nl", attrs = if (page == p[0]) mapOf("href" to "#" + p[0], "aria-current" to "page") else mapOf("href" to "#" + p[0]), click = { if (p[0] != "room" && p[0] != "whatsnew") onMenu(false); ctx.nav(p[0]) }) {
                 h("span", "ni") { i(p[2]) }; t(p[1])
                 if (p[0] == "leaders") h0?.optJSONObject("rank")?.let { r -> h("span", "new") { t("#" + r.optInt("rank")) } }
                 if (p[0] == "earn" && h0?.optJSONObject("dash")?.optJSONObject("pricing")?.optBoolean("on") == true) h("span", "new") { t("New") }
             }
         }
-        h("a", "me", click = { onMenu(false); ctx.nav("profile") }) {
+        h("a", "me", attrs = mapOf("href" to "#profile"), click = { onMenu(false); ctx.nav("profile") }) {
             ring(lvl?.optInt("pct") ?: 0, lvl?.optInt("level"), me?.str("name"), me?.str("picture"), ctx)
             h("span") { h("b") { t(me?.str("name") ?: "") }; h("small") { t(if (lvl != null) "${lvl.optString("title")} · ${n(lvl.optInt("xp"))} XP" else " ") } }
         }
@@ -111,13 +112,13 @@ fun E.topBar(ctx: Ctx, onMenu: () -> Unit, onTheme: () -> Unit, onBell: () -> Un
     val h0 = ctx.h; val lvl = h0?.optJSONObject("level"); val me = h0?.optJSONObject("me")
     val unread = h0?.optJSONObject("dash")?.optInt("unread") ?: 0
     h("div", "top") {
-        h("button", "ib menu-btn", click = onMenu) { i("menu") }
+        h("button", "ib menu-btn", attrs = mapOf("aria-label" to "Open the menu"), click = onMenu) { i("menu") }
         h("a", "brand tb-brand", click = { ctx.nav("home") }) { draw("img", "", mapOf()) { m -> Logo(m) }; t("Meet") }
         joinBox(ctx)
         h("span", "grow", style = mapOf("flex" to "1"))
-        h("button", "ib theme-btn", click = onTheme) { i("sun") }
-        h("button", "ib", attrs = mapOf("aria-expanded" to ctx.bell.toString()), click = ctx.onBell) { i("bell"); if (unread > 0) h("span", "dot") { t(if (unread > 9) "9+" else "$unread") } }
-        h("a", "topav", click = { ctx.nav("profile") }) { ring(lvl?.optInt("pct") ?: 0, null, me?.str("name"), me?.str("picture"), ctx); h("span") { t((me?.str("name") ?: "").split(" ")[0]) } }
+        h("button", "ib theme-btn", attrs = mapOf("aria-label" to if (ctx.theme == "dark") "Switch to light" else "Switch to dark"), click = onTheme) { i("sun") }
+        h("button", "ib", attrs = mapOf("aria-label" to if (unread > 0) "$unread new notifications" else "Notifications", "aria-expanded" to ctx.bell.toString()), click = ctx.onBell) { i("bell"); if (unread > 0) h("span", "dot") { t(if (unread > 9) "9+" else "$unread") } }
+        h("a", "topav", attrs = mapOf("href" to "#profile"), click = { ctx.nav("profile") }) { ring(lvl?.optInt("pct") ?: 0, null, me?.str("name"), me?.str("picture"), ctx); h("span") { t((me?.str("name") ?: "").split(" ")[0]) } }
     }
 }
 

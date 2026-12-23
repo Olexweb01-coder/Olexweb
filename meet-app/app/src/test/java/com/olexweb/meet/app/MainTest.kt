@@ -58,6 +58,28 @@ class MainTest {
         check(!rule.activity.actions.announceDue()) { "would show again" }
     }
 
+    /** The guided tour, from the update's "Take the tour": steps 1, 2, 12 and the last, pictured like the website's. */
+    @Test fun takesTheTour() {
+        rule.waitUntil(20000) { rule.activity.loaded }
+        val a = rule.activity.actions; val t = rule.activity.state.tour
+        fun settle() = repeat(8) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); rule.waitForIdle(); Thread.sleep(100) }
+        fun shot(n: Int) {
+            com.olexweb.meet.app.look.Dom.probe = java.util.concurrent.ConcurrentHashMap(); settle()
+            rule.onRoot().captureRoboImage("/tmp/nshots/tour-$n.png")
+            File("/tmp/nshots/tour-$n.boxes").writeText(com.olexweb.meet.app.look.Dom.probe!!.entries.sortedBy { it.key }.joinToString("\n") { (k, v) -> k + " " + v.joinToString(" ") { "%.1f".format(it) } })
+            com.olexweb.meet.app.look.Dom.probe = null
+        }
+        settle()
+        rule.runOnUiThread { a.startTour() }; shot(0)
+        check(t.i == 0 && t.box != null) { "tour didn't start: " + t.i + " " + t.box }
+        rule.runOnUiThread { a.tourNext(1) }; shot(1)
+        repeat(10) { rule.runOnUiThread { a.tourNext(1) }; settle() }; shot(11)
+        rule.runOnUiThread { a.tourNext(1) }; shot(12)
+        System.err.println("TOUR steps=" + t.steps.size + " i=" + t.i)
+        rule.runOnUiThread { a.tourEnd() }; settle()
+        check(t.i == -1) { "tour still open" }
+    }
+
     /** Schedule a meeting the way a person would: open the window, type a name, press Schedule; then delete it again. */
     @Test fun schedulesAMeeting() {
         rule.waitUntil(20000) { rule.activity.loaded }

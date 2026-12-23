@@ -25,4 +25,5 @@ class AppState {
     var bell by mutableStateOf(false)
     var join by mutableStateOf("")
     val pops = com.olexweb.meet.app.screens.PopState()
+    val tour = com.olexweb.meet.app.screens.TourState()
 }

@@ -14,6 +14,9 @@ import com.olexweb.meet.app.net.Api
 import com.olexweb.meet.app.screens.MeetingActions
 import com.olexweb.meet.app.screens.PopActions
 import com.olexweb.meet.app.screens.Releases
+import com.olexweb.meet.app.screens.TOUR_ALL
+import com.olexweb.meet.app.screens.TourActions
+import com.olexweb.meet.app.screens.tourSpot
 import com.olexweb.meet.app.screens.celebrations
 import com.olexweb.meet.app.screens.Sched
 import com.olexweb.meet.app.screens.SchedActions
@@ -51,6 +54,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         p.news = h.optJSONObject("news")?.takeIf { !welcome }
         p.read = false
         if (p.ann == null) { p.ann = if (announceDue()) "one" else ""; if (p.ann == "one") { val o = annLoad(); annSave(o.put("times", o.optInt("times") + 1).put("last", System.currentTimeMillis())) } }
+        com.olexweb.meet.app.look.Dom.watch = TOUR_ALL.map { it.at }
         if (welcome) h.optJSONObject("news")?.let { n -> quiet("/api/meet/home", JSONObject().put("action", "seen").put("news", n.optLong("id"))) }
     }
     private fun quiet(path: String, body: JSONObject) { act.lifecycleScope.launch { runCatching { call(path, body) } } }
@@ -67,8 +71,47 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         closeAnn = { tour -> if (s.pops.never) annSave(annLoad().put("off", true)); s.pops.ann = ""; s.pops.never = false; if (tour) startTour() },
         setNever = { s.pops.never = it },
     )
-    /** Help's and the update's "Take the tour" (the tour comes with the next screens). */
-    fun startTour() {}
+    // ---- the guided tour (Tour.jsx)
+    private val tourKey = "meet-tour-v1"
+    private var tourDir = 1
+    private var tourJob: kotlinx.coroutines.Job? = null
+    private fun phone() = s.tour.vw <= 900f
+    /** Help's and the update's "Take the tour". */
+    fun startTour() { s.drawer = false; tourBegin() }
+    private fun tourBegin() {
+        val t = s.tour; tourDir = 1
+        t.steps = TOUR_ALL.filter { it.menu || tourSpot(it.at) != null }
+        t.i = 0; tourShow()
+    }
+    /** The first time on this phone: once everything else is closed (new accounts only, as on the website). */
+    fun maybeTour() {
+        val h = s.home ?: return; val p = s.pops
+        if (s.tour.i >= 0 || p.queue.isNotEmpty() || p.news != null || p.ann != "") return
+        val since = iso(h.optJSONObject("me")?.optString("since")); val from = Releases.announce.optString("newFrom")
+        val newFrom = runCatching { java.time.OffsetDateTime.parse(from).toInstant().toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+        if (since == null || since.time < newFrom) return
+        if (!prefs.getString(tourKey, "").isNullOrEmpty()) return
+        act.lifecycleScope.launch { kotlinx.coroutines.delay(700); if (s.tour.i < 0 && prefs.getString(tourKey, "").isNullOrEmpty()) tourBegin() }
+    }
+    private fun tourShow() {
+        val t = s.tour; val st = t.steps.getOrNull(t.i) ?: return
+        if (phone()) s.drawer = st.menu
+        tourJob?.cancel()
+        tourJob = act.lifecycleScope.launch {
+            // the menu slides in on phones first
+            kotlinx.coroutines.delay(if (phone() && st.menu) 420 else 60)
+            val r = tourSpot(st.at)
+            if (r == null) { tourNext(tourDir); return@launch }   // not on this screen size: skip it
+            t.box = androidx.compose.ui.geometry.Rect(r.left - 6, r.top - 6, r.right + 6, r.bottom + 6)
+        }
+    }
+    fun tourNext(d: Int) {
+        val t = s.tour; tourDir = d; val m = t.i + d
+        if (m >= t.steps.size) { tourEnd(); return }
+        t.i = maxOf(0, m); tourShow()
+    }
+    fun tourEnd() { prefs.edit().putString(tourKey, "done").apply(); tourJob?.cancel(); s.tour.i = -1; s.tour.box = null; s.drawer = false }
+    val tourA = TourActions(next = ::tourNext, end = ::tourEnd)
     private fun shareCelebration(c: JSONObject) {
         val kind = c.optString("kind"); val lvl = c.optJSONObject("level"); val one = c.optJSONArray("badges")?.optJSONObject(0)
         val me = s.home?.optJSONObject("me")
