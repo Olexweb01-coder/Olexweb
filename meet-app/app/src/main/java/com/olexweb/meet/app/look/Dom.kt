@@ -654,7 +654,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         var ownW: Float? = if (fixedW) maxW else len("width", maxW)?.takeIf { st["width"] != "auto" }
         // an absolute box with no width is as wide as its content: max-width only caps that
         var capW: Float? = null
-        if (!fixedW) len("max-width", maxW)?.let { mw -> if (ownW == null && (s.absolute || !s.fill) && cons.minWidth == 0) capW = mw else ownW = min(ownW ?: maxW, mw) }
+        if (!fixedW) len("max-width", maxW)?.let { mw -> if (ownW == null && (s.absolute || !s.fill) && cons.minWidth == 0) capW = min(mw, maxW) else ownW = min(ownW ?: maxW, mw) }
         if (ownW?.isFinite() != true) ownW = null
         val innerMax = ((ownW ?: capW?.takeIf { it.isFinite() } ?: maxW) - padL - padR).coerceAtLeast(0f)
         // our definite content height, for children with height:100% and the like
@@ -736,7 +736,19 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                         val total = line.sumOf { (it.w + it.mg[1] + it.mg[3]).toDouble() }.toFloat() + gapCol * (line.size - 1)
                         var free = innerMax - total
                         if (!innerMax.isInfinite()) {
-                            if (free > 0) { val g = line.sumOf { grow(it.k).toDouble() }.toFloat(); if (g > 0) { line.forEach { it.w += free * grow(it.k) / g }; free = 0f } }
+                            if (free > 0) {
+                                // grow; an item that reaches its max-width stops there and the rest share what is left
+                                fun capOf(f: F) = f.k.box()?.st?.let { cs -> cs["max-width"]?.takeIf { it != "none" }?.let { Style.len(it, cs.fontSize(), innerMax / dp)?.times(dp) } } ?: Float.POSITIVE_INFINITY
+                                val done = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<F, Boolean>())
+                                repeat(line.size + 1) {
+                                    if (free <= 0.01f) return@repeat
+                                    val open = line.filter { it !in done && grow(it.k) > 0f }; val g = open.sumOf { grow(it.k).toDouble() }.toFloat()
+                                    if (g <= 0f) return@repeat
+                                    var left = 0f
+                                    open.forEach { val want = it.w + free * grow(it.k) / g; val cap = capOf(it); if (want > cap) { left += want - max(cap, it.w); it.w = max(cap, it.w); done += it } else it.w = want }
+                                    free = left
+                                }
+                                free = 0f }
                             else if (free < 0) { val sh = line.sumOf { (shrink(it.k) * it.w).toDouble() }.toFloat(); if (sh > 0) line.forEach { val minW = it.k.box()?.st?.get("min-width")?.takeIf { v -> v != "auto" }?.let { v -> Style.len(v, 16f, 0f)?.times(dp) } ?: autoMin(it); it.w = max(minW, it.w + free * shrink(it.k) * it.w / sh) }; free = 0f }
                         }
                         // stretch needs the line height first: worked out from each item's height at its width

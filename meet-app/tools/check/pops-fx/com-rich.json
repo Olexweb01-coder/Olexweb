@@ -1,0 +1,14 @@
+{"meetings":[
+ {"code":"abc-defg-hij","title":"Design critique hour","live":true,"reg":false,"startsAt":"2026-12-23T13:00:00.000Z","minutes":60,"price":0,"topic":"Design","host":{"name":"Adaeze Okafor","handle":"adaeze"},"link":"http://localhost:3100/meet/abc-defg-hij"},
+ {"code":"pri-cing-one","title":"Pricing your first product","live":false,"reg":true,"startsAt":"2027-01-15T14:00:00.000Z","minutes":60,"price":2500,"topic":"Business","host":{"name":"Tunde Bakare","handle":"tunde"},"link":"http://localhost:3100/meet/pri-cing-one"},
+ {"code":"fig-mabs-ics","title":"Figma basics for beginners: auto layout, components and variants","live":false,"reg":false,"startsAt":"2027-01-20T09:30:00.000Z","minutes":90,"price":0,"topic":null,"host":{"name":"App Tester","handle":"app-tester-f3ff9"},"link":"http://localhost:3100/meet/fig-mabs-ics"},
+ {"code":"off-icee-hrs","title":"Open office hours","live":false,"reg":false,"startsAt":null,"minutes":60,"price":0,"topic":"Careers","host":{"name":"Chioma Eze","handle":"chioma"},"link":"http://localhost:3100/meet/off-icee-hrs"}],
+"people":[
+ {"name":"App Tester","handle":"app-tester-f3ff9","picture":"/api/meet/pic/1?v=t","bio":"I teach design to students across Lagos, live and online.","upcoming":1},
+ {"name":"Adaeze Okafor","handle":"adaeze","picture":null,"bio":"","upcoming":2},
+ {"name":"Tunde Bakare","handle":"tunde","picture":null,"bio":"Product coach. Small businesses, big ideas.","upcoming":0}],
+"top":[
+ {"name":"Adaeze Okafor","handle":"adaeze","picture":null,"value":41.5},
+ {"name":"Tunde Bakare","handle":"tunde","picture":null,"value":33},
+ {"name":"App Tester","handle":"app-tester-f3ff9","picture":"/api/meet/pic/1?v=t","value":28.2}],
+"topics":["Design","Tech and coding","Business","Marketing","Careers","Finance","Writing","Languages","Music and arts","Health and fitness","Faith","School and exams","Other"]}

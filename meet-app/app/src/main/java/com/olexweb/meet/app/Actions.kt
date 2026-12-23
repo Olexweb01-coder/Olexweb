@@ -345,6 +345,24 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     // ---- Leaderboard (LeadersPage.jsx): the boards read fresh each time the page opens
     suspend fun loadLeaders() { runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/community?board=10") } }.onSuccess { r -> r.optJSONObject("leaderboard")?.let { s.leaders.lb = it } } }
 
+    // ---- Community (CommunityPage.jsx): each search seen before shows at once and is read again behind it
+    private val comSeen = HashMap<String, JSONObject>()
+    suspend fun loadCommunity() {
+        val c = s.cmty; val path = c.path
+        comSeen[path]?.let { c.d = it }; c.busy = !comSeen.containsKey(path)
+        if (c.q.isNotEmpty()) kotlinx.coroutines.delay(350)
+        runCatching { withContext(Dispatchers.IO) { api.call(path) } }
+            .onSuccess { r -> comSeen[path] = r; if (c.path == path) { c.d = r; c.err = "" } }
+            .onFailure { e -> if (c.path == path) c.err = e.message ?: "Something went wrong." }
+        if (c.path == path) c.busy = false
+    }
+    val comA get() = com.olexweb.meet.app.screens.CommunityActions(
+        join = { m -> openMeeting(m.optString("code")) },
+        open = { openLink(it) },
+        invite = { open("https://api.whatsapp.com/send?text=" + Uri.encode(it)) },
+        pick = sched.pick,
+    )
+
     // ---- Billing (HelpPage.jsx BillingPage)
     /** A payment page was opened in the browser: when the app comes back, its plan and payments are read again. */
     var paying = false

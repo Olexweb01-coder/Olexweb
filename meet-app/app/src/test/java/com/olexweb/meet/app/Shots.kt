@@ -140,6 +140,22 @@ class Shots {
     @Test fun lbBig() = lead("lb-big", "lb-private", "biggest")
     @Test fun lbEmpty() = lead("lb-empty", board = "rated")
     @Test fun lightLb() = light { lead("light-lb", "lb-rank") }
+    // Community: the rig's own, then live, paid, dated and open meetings (a filter picked; nothing public)
+    private fun com(name: String, fx: String? = null, scroll: Float = 0f, set: (com.olexweb.meet.app.screens.CommunityState) -> Unit = {}) {
+        com.olexweb.meet.app.look.Dom.startScroll = scroll
+        try { shotOf(name) {
+            val c = ctx(); val cs = com.olexweb.meet.app.screens.CommunityState(); set(cs)
+            cs.d = json(if (fx != null) "../tools/check/pops-fx/$fx.json" else "/tmp/fx/community-now.json"); cs.busy = false
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, cmty = cs), "community")
+        } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f }
+    }
+    @Test fun community() = com("community")
+    @Test fun comRich() = com("com-rich", "com-rich")
+    @Test fun comRichLow() = com("com-rich-low", "com-rich", 700f)
+    @Test fun comLive() = com("com-live", "com-rich") { it.whenK = "live" }
+    @Test fun comNone() = com("com-none", "com-none")
+    @Test fun comNoneLow() = com("com-none-low", "com-none", 400f)
+    @Test fun lightCom() = light { com("light-com", "com-rich") }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

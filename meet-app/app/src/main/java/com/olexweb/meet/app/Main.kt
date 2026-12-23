@@ -76,6 +76,8 @@ class Main : ComponentActivity() {
             val bl = st.bill; bl.busy; bl.choose; bl.one
             val lbs = st.leaders; lbs.lb; lbs.k
             androidx.compose.runtime.LaunchedEffect(st.page) { if (st.page == "leaders") act.loadLeaders() }
+            val cm = st.cmty; cm.d; cm.err; cm.busy; val cmPath = cm.path
+            androidx.compose.runtime.LaunchedEffect(st.page, cmPath) { if (st.page == "community") act.loadCommunity() }
             val dl = st.del; dl?.step; dl?.blockers; dl?.typed; dl?.busy; dl?.err; st.user
             // the clock and battery at the top: dark letters on the light look, light ones on the dark look
             LaunchedEffect(th) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).let { it.isAppearanceLightStatusBars = th == "light"; it.isAppearanceLightNavigationBars = th == "light" } }
@@ -88,7 +90,7 @@ class Main : ComponentActivity() {
                     val ctx = Ctx(h, l, th, toggleTheme = act::toggleTheme, nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else st.page = p },
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
-                        sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, bill = bl, billA = act.billA, leaders = lbs, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
+                        sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, bill = bl, billA = act.billA, leaders = lbs, cmty = cm, comA = act.comA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
                         bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal)
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)

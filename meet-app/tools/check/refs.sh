@@ -36,3 +36,7 @@ URL=$B r bill-choose FIX=$FX/bill-free.json CLICK='Pro ₦4,500/month' EVAL='win
 L=${U}leaders; R="community?board=$FX/lb-rich.json"; URL=$L r leaders
 URL=$L r lb-rich STUB=$R FIX=$FX/lb-rank.json; URL=$L r light-lb STUB=$R FIX=$FX/lb-rank.json THEME=light; URL=$L r lb-rich-low STUB=$R FIX=$FX/lb-rank.json EVAL='window.scrollTo(0,500)'
 URL=$L r lb-big STUB=$R FIX=$FX/lb-private.json CLICK='Biggest meeting'; URL=$L r lb-empty CLICK='Best rated'
+# Community (the rig's own; then live, paid, dated and open meetings; a filter picked; nothing public)
+C=${U}community; R="community?find=$FX/com-rich.json"; URL=$C r community
+URL=$C r com-rich STUB=$R; URL=$C r light-com STUB=$R THEME=light; URL=$C r com-rich-low STUB=$R EVAL='window.scrollTo(0,700)'
+URL=$C r com-live STUB=$R CLICK='Live now'; URL=$C r com-none STUB="community?find=$FX/com-none.json"; URL=$C r com-none-low STUB="community?find=$FX/com-none.json" EVAL="window.scrollTo(0,400)"
