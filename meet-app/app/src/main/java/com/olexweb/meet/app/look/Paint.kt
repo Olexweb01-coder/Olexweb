@@ -12,7 +12,7 @@ import android.graphics.SweepGradient
 
 /** Draws an element's CSS box the way the browser does: shadows, background layers, then the border. Sizes in px. */
 object BoxPaint {
-    class Spec(
+    data class Spec(
         val radii: FloatArray,            // top-left, top-right, bottom-right, bottom-left (px)
         val oval: Boolean,
         val layers: List<String>,         // background layers, top first (CSS order)
@@ -92,7 +92,11 @@ object BoxPaint {
 
     fun drawBox(c: Canvas, rect: RectF, s: Spec) {
         val clip = path(rect, s)
-        c.save(); c.clipPath(clip)
+        // under a solid border the background stops halfway into it, so its colour never shows round the outer edge
+        // (Chrome's background bleed avoidance)
+        val bw0 = s.borderWidth
+        val solid = !s.dashed && bw0.all { it > 0 && it == bw0[0] } && s.borderColor.all { it == s.borderColor[0] && it ushr 24 == 0xff }
+        c.save(); c.clipPath(if (solid) path(rect, s, bw0[0] * s.density / 2) else clip)
         val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         if (s.bgColor != 0) { p.color = s.bgColor; c.drawRect(rect, p) }
         for ((i, l) in s.layers.withIndex().reversed()) {

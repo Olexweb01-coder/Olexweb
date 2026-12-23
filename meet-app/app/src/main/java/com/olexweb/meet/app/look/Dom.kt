@@ -1,5 +1,6 @@
 package com.olexweb.meet.app.look
 
+import androidx.compose.foundation.layout.fillMaxSize
 import android.graphics.RectF
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -116,6 +117,8 @@ class Scroller { var off by androidx.compose.runtime.mutableFloatStateOf(0f); va
     var xoff by androidx.compose.runtime.mutableFloatStateOf(0f); var xlimit by androidx.compose.runtime.mutableFloatStateOf(0f) }
 
 class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
+    /** Its background colour is painted by the page under its fixed z-index:-1 boxes (it is their stacking context: isolation) */
+    var bgUnder = false
     var scroller: Scroller? = null
     /** Styled again against its own width (a container: cqw lengths inside are known now). */
     var contained = false
@@ -164,8 +167,9 @@ object Dom {
         fun build(x: E, p: Node) {
             if (x.tag == "#text") { if (!(x.text ?: "").isBlank()) p.text = true; return }
             val n = p.child(x.tag, x.cls, x.attrs); map[x] = n; x.kids.forEach { build(it, n) }
-            val f = x.field
-            if (f != null && f.name.isNotEmpty() && f.name == Focus.name) {
+            // a box with the keyboard, or a <select> a window put the focus on (data-focus names it)
+            val fname = x.field?.name?.takeIf { it.isNotEmpty() } ?: x.attrs["data-focus"]
+            if (fname != null && fname == Focus.name) {
                 n.states = n.states + "focus" + "focus-visible"
                 var a: Node? = n; while (a != null) { a.states = a.states + "focus-within"; a = a.parent }
             }
@@ -364,7 +368,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         Render(s2, modifier.onSizeChanged { outer = it.width / d })
         return
     }
-    val box = remember(s) { BoxPaint.spec(st, d) }
+    val box = remember(s) { BoxPaint.spec(st, d).let { if (s.bgUnder) it.copy(bgColor = 0) else it } }
     val pad = st.padding()
     val bw = box.borderWidth
     var m = modifier
@@ -454,7 +458,11 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                     }
                 } else {
                     w = st.px("width")?.let { (it * density).roundToInt() }?.coerceIn(c.minWidth, c.maxWidth) ?: if (c.hasBoundedWidth) c.maxWidth else c.minWidth
-                    h = st.px("height")?.let { (it * density).roundToInt() }?.coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE) ?: if (c.hasBoundedHeight) c.maxHeight else w
+                    // width: 100% with a max-width (a <canvas> that fills its column up to its own size)
+                    st["max-width"]?.takeIf { !it.endsWith("%") }?.let { st.px("max-width") }?.let { w = min(w.toFloat(), it * density).roundToInt().coerceAtLeast(c.minWidth) }
+                    val ar = st["aspect-ratio"]?.takeIf { it != "auto" && (st["height"] == null || st["height"] == "auto") }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }
+                    h = if (ar != null) (w * ar.getOrElse(1) { 1f } / ar[0]).roundToInt()
+                    else st.px("height")?.let { (it * density).roundToInt() }?.coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE) ?: if (c.hasBoundedHeight) c.maxHeight else w
                 }
                 val ps = ms.map { it.measure(Constraints.fixed(w, h)) }
                 layout(w, h) { ps.forEach { it.place(0, 0) } }
@@ -583,6 +591,8 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
     fun holes(): List<AnnotatedString.Range<androidx.compose.ui.text.Placeholder>> = at.mapIndexed { i, ix ->
         AnnotatedString.Range(androidx.compose.ui.text.Placeholder((widths[i] / (dens.density * dens.fontScale)).sp, (st.fontSize() * 0.8f).sp, androidx.compose.ui.text.PlaceholderVerticalAlign.AboveBaseline), ix, ix + 1) }
     fun lay(maxW: Int) = tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW), placeholders = holes())
+    // an icon (<svg>) sits with its bottom on the baseline: a tall one makes the first line taller above it
+    fun lift(d: Float): Float = atoms.filter { it.e.icon != null }.maxOfOrNull { (it.st.px("height") ?: 0f) + (it.st["vertical-align"]?.let { v -> Style.len(v, it.st.fontSize(), 0f) } ?: 0f) }?.let { max(0f, it - above) * d } ?: 0f
     val policy = remember(text, ts, box, softWrap, maxLines, overflow) {
         object : androidx.compose.ui.layout.MeasurePolicy {
             /** asked for its size before it is measured: the inline-blocks' widths from their own sizes */
@@ -591,8 +601,9 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
                 val ps = ms.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
                 ps.forEachIndexed { i, p -> if (i < widths.size) widths[i] = p.width + ((atoms.getOrNull(i)?.st?.box("margin")?.let { it[1] + it[3] } ?: 0f) * density).roundToInt() }
                 val r = lay(c.maxWidth); last[0] = r
-                val want = (box * density * r.lineCount).roundToInt().coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE)
-                dy[0] = above * density - r.firstBaseline
+                val up = lift(density)
+                val want = (box * density * r.lineCount + up).roundToInt().coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE)
+                dy[0] = above * density - r.firstBaseline + up
                 return layout(r.size.width.coerceIn(c.minWidth, c.maxWidth), want) {
                     // each inline-block on its line, its own text on the line's baseline (raised by vertical-align)
                     ps.forEachIndexed { i, p -> val ix = at.getOrNull(i) ?: return@forEachIndexed; val k = atoms.getOrNull(i) ?: return@forEachIndexed
@@ -602,11 +613,12 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
                         val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
                         val own = (ks.px("padding-top") ?: 0f) + (ks.px("border-top-width") ?: 0f) + asc + kotlin.math.floor((lh - asc - desc) / 2)
                         val va = ks["vertical-align"]?.let { Style.len(it, fs, 0f) } ?: 0f
-                        p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - (own + va) * density).roundToInt()) }
+                        if (k.e.icon != null) p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - p.height - va * density).roundToInt())
+                        else p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - (own + va) * density).roundToInt()) }
                 }
             }
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = run { prime(ms, density); (box * density * lay(width).lineCount).roundToInt() }
-            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = run { prime(ms, density); (box * density * lay(width).lineCount).roundToInt() }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = run { prime(ms, density); (box * density * lay(width).lineCount + lift(density)).roundToInt() }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = run { prime(ms, density); (box * density * lay(width).lineCount + lift(density)).roundToInt() }
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = run { prime(ms, density); lay(Constraints.Infinity).size.width }
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = run { prime(ms, density); if (!softWrap) lay(Constraints.Infinity).size.width else lay(Constraints.Infinity).let { r ->
                 // the widest word (a word never breaks inside, like the browser's min-content)
@@ -749,7 +761,20 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                                     free = left
                                 }
                                 free = 0f }
-                            else if (free < 0) { val sh = line.sumOf { (shrink(it.k) * it.w).toDouble() }.toFloat(); if (sh > 0) line.forEach { val minW = it.k.box()?.st?.get("min-width")?.takeIf { v -> v != "auto" }?.let { v -> Style.len(v, 16f, 0f)?.times(dp) } ?: autoMin(it); it.w = max(minW, it.w + free * shrink(it.k) * it.w / sh) }; free = 0f }
+                            else if (free < 0) {
+                                // shrink by each item's share (flex-shrink × size); an item that reaches its smallest size stops there and the rest share what is left
+                                val done = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<F, Boolean>())
+                                repeat(line.size + 1) {
+                                    if (free >= -0.01f) return@repeat
+                                    val open = line.filter { it !in done }; val sh = open.sumOf { (shrink(it.k) * it.w).toDouble() }.toFloat()
+                                    if (sh <= 0f) return@repeat
+                                    var left = 0f
+                                    open.forEach { val minW = it.k.box()?.st?.get("min-width")?.takeIf { v -> v != "auto" }?.let { v -> Style.len(v, 16f, 0f)?.times(dp) } ?: autoMin(it)
+                                        val want = it.w + free * shrink(it.k) * it.w / sh
+                                        if (want < minW) { left += want - min(minW, it.w); it.w = min(minW, it.w).let { w -> max(w, minW).coerceAtMost(it.w) }; done += it } else it.w = want }
+                                    free = left
+                                }
+                                free = 0f }
                         }
                         // stretch needs the line height first: worked out from each item's height at its width
                         val stretchAny = line.any { (it.k.box()?.st?.get("align-self") ?: align) == "stretch" }
@@ -840,7 +865,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     // auto tracks take their content's width
                     val widths = Grid.resolve(tracks, row.map { (m, k) -> m to k }, innerMax, gapCol, dp) { m, k -> childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat() }
                     val cellW = row.mapIndexed { j, (m, k) -> val mg = margins(k); val w = widths.getOrElse(j) { innerMax } - mg[1] - mg[3]
-                        val stretch = justifyI == "stretch" && childW(k, w) == null
+                        val stretch = (k.box()?.st?.get("justify-self") ?: justifyI).let { it == "stretch" || it == "normal" } && childW(k, w) == null
                         if (stretch) w else min(w, childW(k, w) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) }
                     // an item with aspect-ratio (and no height) is as tall as its width says
                     fun arOf(k: S?, w: Float) = k.box()?.st?.get("aspect-ratio")?.takeIf { it != "auto" }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }?.let { p -> w * p.getOrElse(1) { 1f } / p[0] } ?: 0f
@@ -1029,7 +1054,14 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
     val blurred = androidx.compose.ui.graphics.rememberGraphicsLayer()
     // Chrome's blur radius is the Gaussian's standard deviation; Compose's is about twice that
     val behind = if (blurPx > 0f) Modifier.blur((blurPx * 2f).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle) else Modifier
+    // a box that makes a stacking context (isolation) paints its background before its z-index:-1 fixed boxes (Meet's
+    // page glow): that colour fills the screen first, and the box itself then draws no background over the glow
+    val ground = remember(body) { var g: Int? = null
+        fun walk(s: S, ctx: S?) { val c = if (s.st["isolation"] == "isolate") s else ctx
+            s.kids.forEach { k -> if (k.fixed && k.z < 0 && c != null && !c.fixed) { c.bgUnder = true; g = BoxPaint.spec(c.st, 1f).bgColor }; walk(k, c) } }
+        walk(body, null); g }
     Layout({
+        if (ground != null && ground != 0) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(ground)))
         fixed.forEachIndexed { i, it -> if (it.z < 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
         val mg = body.st.box("margin")
         Box(androidx.compose.ui.Modifier.then(if (under >= 0) behind else Modifier)
