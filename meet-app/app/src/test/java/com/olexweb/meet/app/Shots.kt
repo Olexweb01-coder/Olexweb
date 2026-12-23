@@ -97,11 +97,16 @@ class Shots {
     @Test fun profP6() = prof("prof-p6", "prof-p6")
     @Test fun lightProfile() = light { prof("light-profile") }
     // Settings: as the owner, as everyone else, and the two steps of deleting an account
-    private fun sets(name: String, role: String = "owner", del: com.olexweb.meet.app.screens.DeleteState? = null) = shotOf(name) {
+    private fun sets(name: String, role: String = "owner", del: com.olexweb.meet.app.screens.DeleteState? = null, push: com.olexweb.meet.app.screens.PushState? = null) = shotOf(name) {
         val c = ctx(); val user = JSONObject().put("email", "apptester@sandbox.olexweb.test").put("role", role)
         if (role != "owner") c.h!!.getJSONObject("dash").put("plan", JSONObject().put("pro", false).put("owner", false))   // what the server says for everyone else
-        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, user = user, del = del, setA = com.olexweb.meet.app.screens.SettingsActions()), "settings")
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, user = user, del = del, setA = com.olexweb.meet.app.screens.SettingsActions(), push = push), "settings")
     }
+    // Phone notifications (the website's card with Meet's notification keys set: STUB /api/meet/push)
+    private fun push(fx: String, on: Boolean = false, ask: Boolean = false) = com.olexweb.meet.app.screens.PushState().apply { s = json("../tools/check/pops-fx/$fx.json"); this.on = on; this.ask = ask }
+    @Test fun pushCard() = sets("push-card", push = push("push-off"))
+    @Test fun pushPrefs() { com.olexweb.meet.app.look.Dom.startScroll = 700f; try { sets("push-prefs", push = push("push-prefs")) } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f } }
+    @Test fun pushAsk() { try { shotOf("push-ask") { com.olexweb.meet.app.look.Focus.name = "push-yes"; val c = ctx(); meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, push = push("push-off", ask = true)), "home") } } finally { com.olexweb.meet.app.look.Focus.name = null } }
     @Test fun settings() = sets("settings")
     @Test fun settingsUser() = sets("settings-user", "user")
     @Test fun settingsDel() = sets("settings-del", "user", com.olexweb.meet.app.screens.DeleteState().apply { blockers = emptyList() })

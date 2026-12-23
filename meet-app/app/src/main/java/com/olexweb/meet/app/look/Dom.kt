@@ -939,7 +939,8 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val bwv = BoxPaint.spec(st, dp).borderWidth.let { b -> FloatArray(4) { b[it] * dp } }
         val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w - bwv[1] - bwv[3], h - bwv[0] - bwv[2], padL - bwv[3], padT - bwv[0], dp).let { (p, x, y) -> Triple(p, x + bwv[3].roundToInt(), y + bwv[0].roundToInt()) } }
         // a <button> taller than its words keeps them in the middle (the browser centres a button's content)
-        val mid = if (s.e.tag == "button" && s.display.let { it != "flex" && it != "inline-flex" && it != "grid" && it != "inline-grid" }) ((h - padT - padB - contentH) / 2f).coerceAtLeast(0f).roundToInt() else 0
+        // a button's and a drop-down list's words sit in the middle when the box is taller (min-height)
+        val mid = if ((s.e.tag == "button" || s.e.tag == "select") && s.display.let { it != "flex" && it != "inline-flex" && it != "grid" && it != "inline-grid" }) ((h - padT - padB - contentH) / 2f).coerceAtLeast(0f).roundToInt() else 0
         val sc = s.scroller; if (sc != null) { sc.limit = max(0f, contentH + padT + padB - h); sc.laid = true; if (sideways) sc.xlimit = max(0f, contentW - (w - padL - padR)) }
         layout(w.roundToInt(), h.roundToInt()) {
             val scrolled = sc?.let { it.off.coerceAtMost(it.limit).roundToInt() } ?: 0

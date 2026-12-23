@@ -28,6 +28,8 @@ import com.olexweb.meet.app.screens.topBar
 import com.olexweb.meet.app.screens.pops
 import com.olexweb.meet.app.screens.tour
 import com.olexweb.meet.app.screens.paused
+import com.olexweb.meet.app.screens.pushAsk
+import com.olexweb.meet.app.screens.pushWhy
 
 /** MeetApp.jsx: the signed-in app (menu, top bar, the page). */
 fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -> Unit = {}): E = h("div", "ma", attrs = mapOf("data-theme" to ctx.theme, "id" to "meet-app")) {
@@ -54,7 +56,9 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
     }
     ctx.pops?.let { pops(ctx.h, it, ctx.popA) }
     ctx.tour?.let { tour(it, ctx.tourA) }
+    ctx.push?.let { if (page != "settings" && ctx.pops?.let { p -> p.queue.isEmpty() && p.news == null && p.ann == "" } != false) pushAsk(it, ctx.pushA) }
     if (ctx.toastText.isNotEmpty()) h("p", "toast", attrs = mapOf("role" to "status")) { t(ctx.toastText) }
+    ctx.push?.let { pushWhy(it, ctx.pushA) }
 }
 
 @Composable

@@ -52,6 +52,9 @@ class Main : ComponentActivity() {
         act.loadTheme()
         val pick = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> val f = act.onPicked; act.onPicked = null; if (f != null) { if (u != null) f(u) } else act.picked(u) }
         act.pickImage = { pick.launch("image/*") }
+        var allowCb: ((Boolean) -> Unit)? = null
+        val allow = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> val f = allowCb; allowCb = null; f?.invoke(ok) }
+        act.askNotifications = { done -> if (android.os.Build.VERSION.SDK_INT >= 33 && !com.olexweb.meet.app.notify.Phone.allowed(this)) { allowCb = done; allow.launch(android.Manifest.permission.POST_NOTIFICATIONS) } else done(com.olexweb.meet.app.notify.Phone.allowed(this)) }
         Photos.base = api.base; Photos.cookie = { api.token }
         st.signedIn = api.token != null
         handle(intent)
@@ -87,6 +90,11 @@ class Main : ComponentActivity() {
             val ns = st.notes; ns?.apply { n; step; err }
             val at = st.att; at?.apply { a; err; busy }
             LaunchedEffect(h, ps.queue, ps.news, ps.ann) { act.maybeTour() }
+            val pu = st.push; pu.s; pu.on; pu.busy; pu.dirty; pu.ask; pu.why
+            // PushAsk (MeetApp.jsx): once the home is in and no other window is up, and not on the Settings page
+            val pushReady = h != null && ps.queue.isEmpty() && ps.news == null && ps.ann == "" && pg != "settings" && tr.i < 0
+            LaunchedEffect(pushReady) { if (pushReady) act.pushCheck() }
+            LaunchedEffect(pg) { if (pg == "settings") act.loadPush() }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val screen = Screen(maxWidth.value, maxHeight.value); tr.vw = screen.width; tr.vh = screen.height
                 val tree = if (inside) {
@@ -94,7 +102,7 @@ class Main : ComponentActivity() {
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
                         sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, bill = bl, billA = act.billA, leaders = lbs, cmty = cm, comA = act.comA, help = hp, helpA = act.helpA, earn = en, earnA = act.earnA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
-                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal)
+                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA)
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
                 Page(tree, screen, Modifier.fillMaxSize())
@@ -102,7 +110,8 @@ class Main : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); if (::act.isInitialized) lifecycleScope.launch { act.afterPay() } }
+    override fun onResume() { super.onResume(); if (::act.isInitialized) { lifecycleScope.launch { act.afterPay() }; act.pushResume() } }
+    override fun onStop() { super.onStop(); if (::act.isInitialized) act.pushStop() }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
@@ -138,6 +147,14 @@ class Main : ComponentActivity() {
     private fun handle(intent: Intent?) {
         val u = intent?.data ?: return
         setIntent(Intent(this, Main::class.java))
+        // a tap on one of Meet's notifications (notify/Phone.kt): only Meet's own pages and meetings
+        if (u.scheme == "olexwebmeet" && u.host == "open") {
+            val to = Uri.parse(u.getQueryParameter("u") ?: return)
+            if (to.host != Uri.parse(api.base).host && to.host?.endsWith("olexweb.com") != true) return
+            val code = to.path?.trim('/')?.substringAfterLast('/')?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) }
+            if (code != null) act.openMeeting(code) else act.openLink(to.toString())
+            return
+        }
         if (u.scheme == "olexwebmeet" && u.host == "signin") {
             val prefs = getSharedPreferences("olexweb-meet", MODE_PRIVATE)
             val c = u.getQueryParameter("c"); val v = prefs.getString("verifier", null)

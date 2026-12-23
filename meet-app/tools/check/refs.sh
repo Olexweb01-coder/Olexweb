@@ -57,3 +57,8 @@ URL=$E r earn-bank STUB=$R CLICK='Change bank'; URL=$E r earn-bundle STUB=$R CLI
 URL=$E r earn-bundle-edit STUB=$R CLICK=Sell EVAL="$C1;c('Change')[0].click()"; URL=$E r earn-link STUB=$R CLICK=Sell EVAL="$C1;c('Make a link')[0].click()"
 URL=$E r earn-issued STUB=$R CLICK=Certificates EVAL="$C1;c('Issued')[0].click()"
 URL=${U}home r unread FIX=$FX/unread.json
+# Phone notifications: the website at a meet. address inside the app (Meet's notification keys answered by a stub)
+M='http://meet.localhost:3100/#'
+URL=${M}settings r push-card INAPP=1 STUB=/api/meet/push=$FX/push-off.json
+URL=${M}settings r push-prefs INAPP=1 STUB=/api/meet/push=$FX/push-prefs.json EVAL='window.scrollTo(0,700)'
+URL=${M}home r push-ask INAPP=1 STUB=/api/meet/push=$FX/push-off.json NOPOP=1

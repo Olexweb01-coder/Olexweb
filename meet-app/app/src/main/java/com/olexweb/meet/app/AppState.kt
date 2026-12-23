@@ -40,4 +40,5 @@ class AppState {
     val pops = com.olexweb.meet.app.screens.PopState()
     val tour = com.olexweb.meet.app.screens.TourState()
     val paused = com.olexweb.meet.app.screens.PausedState()
+    val push = com.olexweb.meet.app.screens.PushState()
 }

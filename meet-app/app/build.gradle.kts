@@ -29,6 +29,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui-text-google-fonts")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(bom)
     testImplementation("junit:junit:4.13.2")
@@ -36,6 +37,7 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.39.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.39.0")
+    testImplementation("androidx.work:work-testing:2.10.0")
 }
 
 // Screen pictures for the side-by-side check: always written; settings passed on with -P (e.g. -Ptok=/path)

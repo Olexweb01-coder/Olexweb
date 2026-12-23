@@ -25,7 +25,7 @@ class SettingsActions(
 
 private val GONE = listOf("Your profile, photo, banner and sign-ins", "Every meeting you made, with its notes, guest lists, sign-ups, ratings and certificates", "Your course bundles, links, community and memberships", "Your badges, levels, rewards, free Pro and notifications", "Your bookings, reviews, follows and support messages")
 
-/** HelpPage.jsx SettingsPage. Install button: the website hides it inside the app. Phone notifications: none until the phone's own are built. */
+/** HelpPage.jsx SettingsPage. Install button: the website hides it inside the app. Phone notifications: the phone's own (PushCard.jsx in Push.kt). */
 fun E.settings(ctx: Ctx, user: org.json.JSONObject?, del: DeleteState?, a: SettingsActions) = h("div", "wrap") {
     val h0 = ctx.h ?: return@h
     val plan = h0.optJSONObject("dash")?.optJSONObject("plan")
@@ -35,6 +35,7 @@ fun E.settings(ctx: Ctx, user: org.json.JSONObject?, del: DeleteState?, a: Setti
         h("p", "dim", style = mapOf("margin-top" to "0")) { t("You\u2019re on ${if (plan?.optBoolean("owner") == true) "the owner plan" else if (plan?.optBoolean("pro") == true) "Pro" else "Free"}. Your plan, buying Pro and your payments are on the Billing page.") }
         h("div", "row-btns") { h("button", "btn", click = { ctx.nav("billing") }) { i("coin"); t("Open Billing") } }
     }
+    ctx.push?.let { pushCard(it, ctx.pushA) }
     h("section", "card") {
         h("div", "ch") { h("h3") { t("Look") } }
         h("div", "row-btns") { h("button", "btn", click = ctx.toggleTheme) { i("sun"); t(if (ctx.theme == "dark") "Switch to light" else "Switch to dark") } }

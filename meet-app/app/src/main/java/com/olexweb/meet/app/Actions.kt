@@ -11,6 +11,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.olexweb.meet.app.net.Api
+import com.olexweb.meet.app.notify.Phone
 import com.olexweb.meet.app.screens.MeetingActions
 import com.olexweb.meet.app.screens.MarkActions
 import com.olexweb.meet.app.screens.MarkState
@@ -429,6 +430,64 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
                 .onSuccess { reloadHome(); refresh() }.onFailure { toast(fail2(it)) }; b.busy = "" } },
         schedule = { s.page = "meetings"; schedule(null) })
 
+    // ---- Phone notifications (PushCard.jsx): the phone's own, see notify/Phone.kt
+    /** Asks Android for notifications (Android 13 and later); answers whether they're allowed. Set by Main. */
+    var askNotifications: ((Boolean) -> Unit) -> Unit = { it(Phone.allowed(act)) }
+    private var pushAway = 0L
+    /** Settings and the ask read Meet's choices; the phone says whether it's on here. */
+    fun loadPush(then: (() -> Unit)? = null) {
+        act.lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/push") } }.onSuccess { r ->
+                s.push.s = r; s.push.dirty = false; s.push.on = Phone.isOn(act)
+                Phone.prefs(act).edit().putString("choices", r.toString()).apply()
+                if (s.push.on) Phone.start(act)
+                then?.invoke()
+            }
+        }
+    }
+    /** Phones that BLOCKED notifications aren't asked (the website's Notification.permission === 'denied'). */
+    private fun blockedHere(): Boolean = Phone.prefs(act).getBoolean("asked", false) && !Phone.allowed(act) &&
+        (android.os.Build.VERSION.SDK_INT < 33 || !act.shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS))
+    /** PushAsk's check: on opening the app and on coming back after 10 seconds away. */
+    fun pushCheck() {
+        if (!s.signedIn || s.home == null) return
+        if (blockedHere() && android.os.Build.VERSION.SDK_INT >= 33) return
+        val since = iso(s.home?.optJSONObject("me")?.optString("since")); val from = Releases.announce.optString("newFrom")
+        val newFrom = runCatching { java.time.OffsetDateTime.parse(from).toInstant().toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+        if (since != null && since.time >= newFrom && prefs.getString(tourKey, "") != "done") return   // never on top of the welcome tour
+        if (Phone.isOn(act)) { s.push.ask = false; s.push.on = true; return }
+        loadPush { val r = s.push.s; if (r != null && r.optBoolean("ready") && r.optString("key").isNotEmpty()) { s.push.ask = true; com.olexweb.meet.app.look.Focus.name = "push-yes" } }
+    }
+    fun pushStop() { pushAway = System.currentTimeMillis() }
+    fun pushResume() { if (pushAway > 0 && System.currentTimeMillis() - pushAway > 10_000) { pushAway = 0; pushCheck() } }
+    private fun turnOn(done: (Boolean) -> Unit) {
+        Phone.prefs(act).edit().putBoolean("asked", true).apply()
+        askNotifications { ok ->
+            if (!ok) { s.push.why = true; done(false); return@askNotifications }
+            Phone.turnOn(act); s.push.on = true
+            done(true)
+        }
+    }
+    val pushA get() = com.olexweb.meet.app.screens.PushActions(
+        enable = { val p = s.push; p.busy = true
+            turnOn { ok -> p.busy = false; if (ok) toast("Notifications are on for this phone.") else toast("Notifications are blocked for Meet on this device. The steps to allow them are on screen.") } },
+        disable = { val p = s.push; p.busy = true; Phone.turnOff(act); p.on = false; p.busy = false; toast("Notifications are off for this phone.") },
+        save = { val p = s.push; val r = p.s
+            if (r != null) { p.busy = true
+                val kinds = JSONObject(); r.optJSONArray("kinds")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { kinds.put(it.optString("id"), it.optBoolean("on")) } }
+                act.lifecycleScope.launch { runCatching { call("/api/meet/push", JSONObject().put("action", "prefs").put("kinds", kinds).put("quietFrom", r.optInt("quietFrom")).put("quietTo", r.optInt("quietTo")).put("cap", r.optInt("cap"))) }
+                    .onSuccess { n -> p.s = n; p.dirty = false; Phone.prefs(act).edit().putString("choices", n.toString()).apply(); toast("Saved.") }.onFailure { toast(fail2(it)) }; p.busy = false } } },
+        set = { k, v -> val p = s.push; p.s?.let { p.s = JSONObject(it.toString()).put(k, v); p.dirty = true } },
+        kind = { id, on -> val p = s.push; p.s?.let { o -> val n = JSONObject(o.toString()); n.optJSONArray("kinds")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("id") == id) it.put("on", on) } }; p.s = n; p.dirty = true } },
+        pickHour = { k -> val p = s.push; val r = p.s
+            if (r != null) { com.olexweb.meet.app.look.Focus.name = if (k == "quietFrom") "quiet-from" else "quiet-to"
+                AlertDialog.Builder(act).setTitle(if (k == "quietFrom") "Quiet from" else "Quiet until").setSingleChoiceItems(com.olexweb.meet.app.screens.HOURS.map { it.second }.toTypedArray(), r.optInt(k)) { d, i -> p.s = JSONObject(r.toString()).put(k, i); p.dirty = true; d.dismiss() }.show() } },
+        askYes = { val p = s.push; p.busy = true
+            turnOn { ok -> p.busy = false; if (ok) toast("Done. You’ll get reminders on this phone. Change what you get in Settings.") else toast("Notifications are blocked for Meet on this device. The steps to allow them are on screen."); p.ask = false } },
+        askLater = { s.push.ask = false; if (com.olexweb.meet.app.look.Focus.name == "push-yes") com.olexweb.meet.app.look.Focus.name = null },
+        openSettings = { runCatching { act.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, act.packageName)) } },
+        closeWhy = { s.push.why = false })
+
     // ---- Settings (HelpPage.jsx SettingsPage)
     /** Signs out on the server, forgets the sign-in, and shows the sign-in screen. */
     fun signOut() {
@@ -437,7 +496,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
             gone()
         }
     }
-    private fun gone() { api.token = null; s.home = null; s.list = emptyList(); s.user = null; s.del = null; s.page = "home"; s.drawer = false; s.signedIn = false }
+    private fun gone() { Phone.forget(act); s.push.on = false; s.push.ask = false; api.token = null; s.home = null; s.list = emptyList(); s.user = null; s.del = null; s.page = "home"; s.drawer = false; s.signedIn = false }
     val setA get() = com.olexweb.meet.app.screens.SettingsActions(
         signOut = { signOut() }, admin = { open("https://olexweb.com/admin") },
         openDelete = { val d = com.olexweb.meet.app.screens.DeleteState(); s.del = d

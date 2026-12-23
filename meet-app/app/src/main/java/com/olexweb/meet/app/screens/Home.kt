@@ -36,6 +36,7 @@ class Ctx(
     val pops: PopState? = null, val popA: PopActions = PopActions(),
     val tour: TourState? = null, val tourA: TourActions = TourActions(),
     val paused: PausedState = PausedState(), val appeal: () -> Unit = {},
+    val push: PushState? = null, val pushA: PushActions = PushActions(),
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
