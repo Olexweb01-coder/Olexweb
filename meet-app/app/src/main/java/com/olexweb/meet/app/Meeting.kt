@@ -84,6 +84,7 @@ class Meeting : ComponentActivity() {
         Fonts.init(assets)
         Rtc.app = applicationContext
         api = Api(this)
+        com.olexweb.meet.app.notify.Faults.watch(this)
         Photos.base = api.base; Photos.cookie = { api.token }
         theme = prefs.getString("meet-theme", null)?.takeIf { it == "light" || it == "dark" } ?: "dark"
         rs = RoomState(code)

@@ -48,6 +48,7 @@ class Main : ComponentActivity() {
         enableEdgeToEdge()
         Fonts.init(assets)
         api = Api(this)
+        com.olexweb.meet.app.notify.Faults.watch(this); com.olexweb.meet.app.notify.Faults.sendWaiting(this, api, "Meet app (new)")
         act = Actions(this, api, st)
         act.loadTheme()
         val pick = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> val f = act.onPicked; act.onPicked = null; if (f != null) { if (u != null) f(u) } else act.picked(u) }
