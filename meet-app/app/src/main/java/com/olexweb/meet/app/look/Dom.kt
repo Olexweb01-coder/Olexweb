@@ -2,6 +2,10 @@ package com.olexweb.meet.app.look
 
 import android.graphics.RectF
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
@@ -75,6 +80,8 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     var colours: String? = null
     /** For a box that scrolls inside: told when the end has been reached (or everything fits). */
     var onScrollEnd: (() -> Unit)? = null
+    /** For a drawn <img> with no set size: its picture's own width and height in px (null while loading). */
+    var nat: (() -> Pair<Int, Int>?)? = null
 
     fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
         val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); kids += e; return e
@@ -104,6 +111,10 @@ class Scroller { var off by androidx.compose.runtime.mutableFloatStateOf(0f); va
 
 class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
     var scroller: Scroller? = null
+    /** Styled again against its own width (a container: cqw lengths inside are known now). */
+    var contained = false
+    /** Its parent's content width and height in px (NaN when not known), for a picture's max-width: 55% and the like. */
+    var cb: FloatArray? = null
     val display: String get() = st["display"] ?: defaultDisplay(e.tag)
     val absolute: Boolean get() = e.tag != "#text" && st["position"] == "absolute"
     val fixed: Boolean get() = e.tag != "#text" && st["position"] == "fixed"
@@ -200,6 +211,18 @@ object Dom {
         while (b > a && all[b - 1] == ' ') b--
         return if (a == 0 && b == all.length) all else all.subSequence(a, b)
     }
+    /** The same tree, its insides styled again with a container width (cqw). */
+    fun restyle(s: S, cw: Float): S {
+        val sc = Style.screen.copy(container = cw)
+        fun again(k: S, parent: Style): S {
+            if (k.e.tag == "#text") return S(k.e, k.node, parent, emptyList(), null, null, k.path)
+            val st = Css.of(k.node, sc, parent, k.e.inline)
+            return S(k.e, k.node, st, k.kids.map { again(it, st) }, k.after?.let { again(it, st) }, k.before?.let { again(it, st) }, k.path)
+        }
+        // lengths are worked out against Style.screen, so it holds the container's width while this runs
+        val keep = Style.screen; Style.screen = sc
+        try { return S(s.e, s.node, s.st, s.kids.map { again(it, s.st) }, s.after, s.before, s.path).also { it.contained = true } } finally { Style.screen = keep }
+    }
     /** Stands in the text for an inline-block, which is drawn as its own box in that place. */
     const val ATOM = '\uFFFC'
     /** The inline-blocks inside a run of text, in the order they appear. */
@@ -226,6 +249,17 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     val d = LocalDensity.current.density
     val st = s.st
     if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier); return }
+    // container-type: its children's cqw lengths are its own width, known once it's measured: style them again then
+    if (!s.contained && (st["container-type"] == "size" || st["container-type"] == "inline-size")) {
+        // its own width is known after it is laid out once; until then the screen's width stands in
+        val pad0 = st.padding(); val bw0 = BoxPaint.spec(st, 1f).borderWidth
+        val guess = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.toFloat()
+        var outer by remember(s) { androidx.compose.runtime.mutableFloatStateOf(guess) }
+        val cw = outer - pad0[1] - pad0[3] - bw0[1] - bw0[3]
+        val s2 = remember(s, cw) { Dom.restyle(s, cw) }
+        Render(s2, modifier.onSizeChanged { outer = it.width / d })
+        return
+    }
     val box = remember(s) { BoxPaint.spec(st, d) }
     val pad = st.padding()
     val bw = box.borderWidth
@@ -281,10 +315,47 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             // a picture (photo, logo): it fills its own box and is cut to the box's rounded corners, like <img>
             val shape = remember(s) { RadiiShape(box) }
             Layout({ s.e.custom!!.invoke(Modifier) }, m.clip(shape)) { ms, c ->
-                val w = st.px("width")?.let { (it * density).roundToInt() }?.coerceIn(c.minWidth, c.maxWidth) ?: if (c.hasBoundedWidth) c.maxWidth else c.minWidth
-                val h = st.px("height")?.let { (it * density).roundToInt() }?.coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE) ?: if (c.hasBoundedHeight) c.maxHeight else w
+                val nat = s.e.nat
+                var w: Int; var h: Int
+                if (nat != null && st["width"] == null && st["height"] == null) {
+                    // the picture's own size, made smaller (never stretched) to fit max-width and max-height
+                    val n = nat()
+                    if (n == null) { w = 0; h = 0 } else {
+                        val cw = s.cb?.get(0)?.takeIf { it.isFinite() }?.let { it / density } ?: if (c.hasBoundedWidth) c.maxWidth / density else Float.MAX_VALUE
+                        val ch = s.cb?.get(1)?.takeIf { it.isFinite() }?.let { it / density } ?: if (c.hasBoundedHeight) c.maxHeight / density else Float.MAX_VALUE
+                        val mw = st["max-width"]?.let { if (it.endsWith("%")) it.dropLast(1).toFloatOrNull()?.let { p -> cw * p / 100 } else st.px("max-width") } ?: Float.MAX_VALUE
+                        val mh = st["max-height"]?.let { if (it.endsWith("%")) (if (ch < Float.MAX_VALUE) it.dropLast(1).toFloatOrNull()?.let { p -> ch * p / 100 } else null) else st.px("max-height") } ?: Float.MAX_VALUE
+                        val k = minOf(1f, mw / n.first, mh / n.second)
+                        w = (n.first * k * density).roundToInt(); h = (n.second * k * density).roundToInt()
+                    }
+                } else {
+                    w = st.px("width")?.let { (it * density).roundToInt() }?.coerceIn(c.minWidth, c.maxWidth) ?: if (c.hasBoundedWidth) c.maxWidth else c.minWidth
+                    h = st.px("height")?.let { (it * density).roundToInt() }?.coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE) ?: if (c.hasBoundedHeight) c.maxHeight else w
+                }
                 val ps = ms.map { it.measure(Constraints.fixed(w, h)) }
                 layout(w, h) { ps.forEach { it.place(0, 0) } }
+            }
+        }
+        s.e.tag == "input" && s.e.attrs["type"] == "range" -> {
+            // Chrome's slider: a thin rounded track, filled up to the round thumb, in the accent colour
+            val f = s.e.field
+            val min = s.e.attrs["min"]?.toFloatOrNull() ?: 0f; val max = s.e.attrs["max"]?.toFloatOrNull() ?: 100f; val step = s.e.attrs["step"]?.toFloatOrNull() ?: 1f
+            val v = (f?.value ?: s.e.attrs["value"])?.toFloatOrNull() ?: ((min + max) / 2)
+            val frac = if (max > min) ((v - min) / (max - min)).coerceIn(0f, 1f) else 0f
+            fun pick(x: Float, w: Float) { val t = 7.5f * d; val q = ((x - t) / (w - 2 * t)).coerceIn(0f, 1f)
+                val nv = (min + Math.round(q * (max - min) / step) * step).coerceIn(min, max); f?.onChange?.invoke(if (nv == Math.floor(nv.toDouble()).toFloat()) nv.toInt().toString() else nv.toString()) }
+            val drag = if (f != null) Modifier.pointerInput(f.name) { detectTapGestures { pick(it.x, size.width.toFloat()) } }.pointerInput(f.name + "d") { detectHorizontalDragGestures { ch, _ -> pick(ch.position.x, size.width.toFloat()) } } else Modifier
+            Flow(s, inset, m.then(drag).drawBehind { Slider.draw(this, frac, st) }) { }
+        }
+        s.e.tag == "input" && s.e.attrs["type"] == "file" -> {
+            // Chrome's file box: a grey "Choose File" button, then the file's name or "No file chosen"
+            val dark = st["color-scheme"]?.contains("dark") == true
+            val btn = remember(st) { Style(mapOf("color" to if (dark) "#ffffff" else "#000000", "font-size" to "${st.fontSize()}px", "font-family" to (st["font-family"] ?: "system-ui"), "font-weight" to (st["font-weight"] ?: "400"), "line-height" to "${st.fontSize() * 1.1667f}px"), null) }   // measured: 23.5 px tall with 16 px text
+            Flow(s, inset, m) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Box(Modifier.background(Color(if (dark) 0xff6b6b6b.toInt() else 0xffefefef.toInt())).padding(horizontal = 8.dp, vertical = 3.dp)) { Txt(AnnotatedString("Choose File"), btn, Modifier, maxLines = 1, softWrap = false) }
+                    Box(Modifier.padding(start = 4.dp)) { Txt(AnnotatedString(s.e.field?.value?.takeIf { it.isNotEmpty() } ?: "No file chosen"), st, Modifier, maxLines = 1, softWrap = false) }
+                }
             }
         }
         s.e.tag == "input" && s.e.attrs["type"] == "checkbox" -> Flow(s, inset, m.drawBehind { Checkbox.draw(this, s.e.attrs.containsKey("checked"), st) }) { }
@@ -432,12 +503,15 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val fixedW = cons.hasFixedWidth
         // when the parent has already sized us (a flex or grid item), that is our width: percentages were the parent's to resolve
         var ownW: Float? = if (fixedW) maxW else len("width", maxW)?.takeIf { st["width"] != "auto" }
-        if (!fixedW) len("max-width", maxW)?.let { mw -> ownW = min(ownW ?: maxW, mw) }
+        // an absolute box with no width is as wide as its content: max-width only caps that
+        var capW: Float? = null
+        if (!fixedW) len("max-width", maxW)?.let { mw -> if (ownW == null && s.absolute && cons.minWidth == 0) capW = mw else ownW = min(ownW ?: maxW, mw) }
         if (ownW?.isFinite() != true) ownW = null
-        val innerMax = ((ownW ?: maxW) - padL - padR).coerceAtLeast(0f)
+        val innerMax = ((ownW ?: capW?.takeIf { it.isFinite() } ?: maxW) - padL - padR).coerceAtLeast(0f)
         // our definite content height, for children with height:100% and the like
         val defH: Float? = (s.box()?.st?.get("height")?.takeIf { it != "auto" && !it.endsWith("%") }?.let { Style.len(it, fs, 0f)?.times(dp) } ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)?.let { it - padT - padB }
         val items = ms.map { it to ((it.parentData as? Item)?.s) }
+        items.forEach { (_, k) -> k?.cb = floatArrayOf(innerMax, defH ?: Float.NaN) }
         val flow = items.filter { it.second?.absolute != true }
         val abs = items.filter { it.second?.absolute == true }
         val display = s.display
@@ -458,7 +532,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         }
         fun childH(k: S?, availH: Float?): Float? = k.box()?.st?.let { cs -> cs["height"]?.let { if (it == "auto") null else if (it.endsWith("%") && availH == null) null else Style.len(it, cs.fontSize(), (availH ?: 0f) / dp)?.times(dp) } }
         fun minH(k: S?): Float = k.box()?.st?.get("min-height")?.let { Style.len(it, k!!.st.fontSize(), 0f)?.times(dp) } ?: 0f
-        fun blockLevel(k: S?): Boolean = k != null && (k.display == "block" || k.display == "flex" || k.display == "grid" || k.display == "list-item")
+        fun blockLevel(k: S?): Boolean = k != null && k.e.nat == null && (k.display == "block" || k.display == "flex" || k.display == "grid" || k.display == "list-item")
         fun measure(m: Measurable, k: S?, minW: Float, maxW0: Float, minH0: Float = 0f, maxH0: Float = Float.POSITIVE_INFINITY): Placeable {
             val w = childW(k, maxW0)?.takeIf { it.isFinite() }
             val h = childH(k, defH)?.takeIf { it.isFinite() }
@@ -566,15 +640,26 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                 val n = max(1, tracks.size)
                 // shrink-to-fit (a badge, a floating box): as wide as its content, like the browser
                 var innerMax = innerMax
-                if (ownW == null && !fixedW && cons.minWidth < cons.maxWidth && flow.isNotEmpty()) {
+                if (ownW == null && !fixedW && cons.minWidth < cons.maxWidth && flow.isNotEmpty() && (st["aspect-ratio"] == null || innerMax.isInfinite())) {
                     val cols = FloatArray(n)
                     flow.forEachIndexed { idx, (m, k) -> val mg = margins(k); cols[idx % n] = max(cols[idx % n], (childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) + mg[1] + mg[3]) }
                     val natural = cols.sum() + gapCol * (n - 1)
                     if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size) }
                 }
                 // a fixed height: the rows share it (one row takes it all, like align-content: normal)
-                val boxH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else minH(s).takeIf { it > 0f })?.let { it - padT - padB }
+                val arH = st["aspect-ratio"]?.takeIf { it != "auto" && !innerMax.isInfinite() }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }?.let { p -> (innerMax + padL + padR) * p.getOrElse(1) { 1f } / p[0] }
+                val boxH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else arH ?: minH(s).takeIf { it > 0f })?.let { it - padT - padB }
                 val rowsN = (flow.size + n - 1) / n
+                // with a set height, auto rows grow by the same amount to fill it (align-content: normal)
+                var grow = 0f
+                if (boxH != null && rowsN > 1) {
+                    var sum = 0f; var j0 = 0
+                    while (j0 < flow.size) { val row = flow.subList(j0, min(flow.size, j0 + n))
+                        val widths = Grid.resolve(tracks, row.map { (m, k) -> m to k }, innerMax, gapCol, dp) { m, k -> childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat() }
+                        sum += row.mapIndexed { j, (m, k) -> val mg = margins(k); (childH(k, defH) ?: max(minH(k), m.minIntrinsicHeight((widths.getOrElse(j) { innerMax } - mg[1] - mg[3]).roundToInt().coerceAtLeast(0)).toFloat())) + mg[0] + mg[2] }.maxOrNull() ?: 0f
+                        j0 += n }
+                    grow = max(0f, (boxH - sum - gapRow * (rowsN - 1)) / rowsN)
+                }
                 var y = 0f; var i = 0; var gridW = 0f
                 val align = st["align-items"] ?: st["place-items"]?.split(" ")?.first() ?: "stretch"
                 val justifyI = st["justify-items"] ?: st["place-items"]?.split(" ")?.last() ?: "stretch"
@@ -586,7 +671,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                         val stretch = justifyI == "stretch" && childW(k, w) == null
                         if (stretch) w else min(w, childW(k, w) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) }
                     var rowH = row.mapIndexed { j, (m, k) -> val mg = margins(k); (childH(k, defH) ?: max(minH(k), m.minIntrinsicHeight(cellW[j].roundToInt().coerceAtLeast(0)).toFloat())) + mg[0] + mg[2] }.maxOrNull() ?: 0f
-                    if (boxH != null && rowsN == 1) rowH = max(rowH, boxH)
+                    if (boxH != null && rowsN == 1) rowH = max(rowH, boxH) else rowH += grow
                     val fin = row.mapIndexed { j, (m, k) -> val mg = margins(k)
                         val a = k.box()?.st?.get("align-self") ?: align
                         val p = if (a == "stretch" && childH(k, defH) == null) m.measure(Constraints.fixed(cellW[j].roundToInt().coerceAtLeast(0), (rowH - mg[0] - mg[2]).roundToInt().coerceAtLeast(0))) else measure(m, k, cellW[j], cellW[j])
@@ -629,6 +714,9 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val ownMinW = len("min-width", maxW)?.takeIf { it.isFinite() } ?: 0f
         val w = max(ownMinW, if (wantW.isFinite()) wantW else contentW + padL + padR).coerceIn(cons.minWidth.toFloat(), if (cons.hasBoundedWidth) cons.maxWidth.toFloat() else Float.MAX_VALUE)
         var hh = (childH(s, if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else null) ?: (contentH + padT + padB))
+        // aspect-ratio: "16 / 9" makes the height follow the width (when no height is set)
+        if (childH(s, null) == null) st["aspect-ratio"]?.takeIf { it != "auto" }?.let { ar -> val p = ar.split("/").mapNotNull { it.trim().toFloatOrNull() }
+            if (p.isNotEmpty() && p[0] > 0f) hh = max(contentH + padT + padB, w * (p.getOrElse(1) { 1f }) / p[0]) }
         hh = max(hh, minH(s))
         st["max-height"]?.let { Style.len(it, fs, 0f)?.times(dp) }?.let { hh = min(hh, it) }
         val h = hh.coerceIn(cons.minHeight.toFloat(), if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else Float.MAX_VALUE)
@@ -749,6 +837,21 @@ internal fun outline(st: Style): Triple<Float, Float, Int>? {
     if (style == null || style == "none") return null
     val width = w ?: 3f; if (width <= 0f) return null
     return Triple(width, st["outline-offset"]?.let { Style.len(it, st.fontSize(), 0f) } ?: 0f, col ?: st.color() ?: 0xff000000.toInt())
+}
+
+/** Chrome's slider (input type=range), measured: track 7 px tall inset 1 px, thumb 15 px round. */
+internal object Slider {
+    fun draw(d: androidx.compose.ui.graphics.drawscope.DrawScope, frac: Float, st: Style) = with(d) {
+        val k = density; val dark = st["color-scheme"]?.contains("dark") == true
+        val accent = st["accent-color"]?.let { CssValue.color(it) }?.let { Color(it) } ?: Color(if (dark) 0xff99c8ff.toInt() else 0xff0075ff.toInt())
+        val cy = size.height / 2; val r = 7.5f * k; val cx = r + (size.width - 2 * r) * frac
+        val top = cy - 3.5f * k; val h = 7f * k; val left = 1f * k; val right = size.width - 1f * k
+        val cr = androidx.compose.ui.geometry.CornerRadius(3.5f * k)
+        drawRoundRect(Color(if (dark) 0xff3b3b3b.toInt() else 0xffefefef.toInt()), androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(right - left, h), cr)
+        drawRoundRect(accent, androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(cx - left, h), cr)
+        drawRoundRect(Color(if (dark) 0xff858585.toInt() else 0xffb2b2b2.toInt()), androidx.compose.ui.geometry.Offset(left, top), androidx.compose.ui.geometry.Size(right - left, h), cr, style = androidx.compose.ui.graphics.drawscope.Stroke(0.5f * k))
+        drawCircle(accent, r, androidx.compose.ui.geometry.Offset(cx, cy))
+    }
 }
 
 /** The browser's own checkbox and the arrow of a drop-down list (Chrome's drawing, in Meet's accent colour). */

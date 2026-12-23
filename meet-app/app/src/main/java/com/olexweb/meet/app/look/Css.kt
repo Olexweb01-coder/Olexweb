@@ -40,7 +40,7 @@ class Node(
 }
 
 /** The screen the rules are read for (CSS px = Android dp). */
-data class Screen(val width: Float, val height: Float, val reducedMotion: Boolean = false, val insetTop: Float = 0f, val insetBottom: Float = 0f)
+data class Screen(val width: Float, val height: Float, val reducedMotion: Boolean = false, val insetTop: Float = 0f, val insetBottom: Float = 0f, val container: Float = 0f)
 
 /** Works out a CSS length expression the way the browser does. */
 private class LenParser(val s: String, val em: Float, val pct: Float, val sc: Screen) {
@@ -82,10 +82,10 @@ private class LenParser(val s: String, val em: Float, val pct: Float, val sc: Sc
                 else -> error("fn")
             }
         }
-        val m = Regex("^(-?[\\d.]+)(px|em|rem|%|vw|vh|dvh|svh|lvh|ch)?").find(s.substring(i)) ?: error("len")
+        val m = Regex("^(-?[\\d.]+)(px|em|rem|%|vw|vh|dvh|svh|lvh|ch|cqw|cqi)?").find(s.substring(i)) ?: error("len")
         i += m.value.length
         val n = m.groupValues[1].toFloat()
-        return when (m.groupValues[2]) { "px", "" -> n; "em" -> n * em; "rem" -> n * 16f; "%" -> n / 100f * pct; "vw" -> n * sc.width / 100f; "ch" -> n * em * 0.614f; else -> n * sc.height / 100f }   // ch: the width of Mona Sans' "0"
+        return when (m.groupValues[2]) { "px", "" -> n; "em" -> n * em; "rem" -> n * 16f; "%" -> n / 100f * pct; "vw" -> n * sc.width / 100f; "cqw", "cqi" -> n * (if (sc.container > 0f) sc.container else sc.width) / 100f; "ch" -> n * em * 0.614f; else -> n * sc.height / 100f }   // ch: the width of Mona Sans' "0"
     }
 }
 

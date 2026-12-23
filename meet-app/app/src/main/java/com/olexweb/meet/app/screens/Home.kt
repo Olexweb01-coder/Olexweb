@@ -20,6 +20,7 @@ class Ctx(
     val toastText: String = "", val newMenu: Boolean = false, val setNewMenu: (Boolean) -> Unit = {}, val askPro: (String) -> Unit = {},
     val overlay: (com.olexweb.meet.app.look.E.() -> Unit)? = null,   // a window over the app
     val sched: Sched? = null, val schedA: SchedActions? = null,
+    val mark: MarkState? = null, val markA: MarkActions? = null,
     val bell: Boolean = false, val onBell: () -> Unit = {}, val joinText: String = "", val setJoin: (String) -> Unit = {}, val copyLink: (String) -> Unit = {}, val openLink: (String) -> Unit = {},
     val pops: PopState? = null, val popA: PopActions = PopActions(),
     val tour: TourState? = null, val tourA: TourActions = TourActions(),

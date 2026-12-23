@@ -12,6 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.olexweb.meet.app.net.Api
 import com.olexweb.meet.app.screens.MeetingActions
+import com.olexweb.meet.app.screens.MarkActions
+import com.olexweb.meet.app.screens.MarkState
 import com.olexweb.meet.app.screens.PopActions
 import com.olexweb.meet.app.screens.Releases
 import com.olexweb.meet.app.screens.TOUR_ALL
@@ -202,7 +204,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         start = { openMeeting(it.optString("code")) },
         copy = ::copyInvite,
         whatsapp = { open("https://api.whatsapp.com/send?text=" + Uri.encode(waText(it))) },
-        watermark = { toast("Watermark is coming in the next preview.") },
+        watermark = { watermark(it) },
         flyer = { open("$origin/api/meet/flyer/${it.optString("code")}?download") },
         schedule = { schedule(it) },
         end = { m -> confirm("End \u201c${m.optString("title")}\u201d for everyone? The link stops working.") { change(m, "end") } },
@@ -236,6 +238,50 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         return "https://calendar.google.com/calendar/render?" + listOf("action" to "TEMPLATE", "text" to m.optString("title"), "dates" to "${f.format(t)}/${f.format(t + m.optInt("minutes", 60) * 60_000L)}", "details" to "Join the meeting: $url", "location" to url)
             .joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
     }
+    // ---- the watermark window (Mark.jsx MarkSheet)
+    /** Opens the phone's picture chooser; Main fills it in, and hands the chosen picture to [picked]. */
+    var pickImage: () -> Unit = {}
+    private fun fail(e: Throwable) = (e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again."
+    fun watermark(m: JSONObject) {
+        val ms = MarkState(m); s.mark = ms
+        act.lifecycleScope.launch { runCatching { call("/api/meet/mine", JSONObject().put("action", "mark").put("code", m.optString("code")).put("get", true)) }
+            .onSuccess { ms.from(it.optJSONObject("mark")) }.onFailure { ms.err = fail(it) } }
+    }
+    /** Mark.jsx shrink(): at most 900 px, WEBP at 0.85, made smaller until it is under 390 KB. */
+    fun picked(uri: Uri?) {
+        val ms = s.mark ?: return; uri ?: return; ms.err = ""
+        act.lifecycleScope.launch {
+            val r = withContext(Dispatchers.Default) { runCatching {
+                val bmp = act.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: throw Exception("That file isn\u2019t a picture.")
+                var max = 900; var out: String? = null
+                for (k in 0 until 4) {
+                    val sc = minOf(1f, max.toFloat() / maxOf(bmp.width, bmp.height))
+                    val b = android.graphics.Bitmap.createScaledBitmap(bmp, maxOf(1, Math.round(bmp.width * sc)), maxOf(1, Math.round(bmp.height * sc)), true)
+                    val o = java.io.ByteArrayOutputStream()
+                    @Suppress("DEPRECATION") val fmt = if (android.os.Build.VERSION.SDK_INT >= 30) android.graphics.Bitmap.CompressFormat.WEBP_LOSSY else android.graphics.Bitmap.CompressFormat.WEBP
+                    b.compress(fmt, 85, o)
+                    val d = "data:image/webp;base64," + android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP)
+                    if (d.length * 0.75 < 390_000) { out = d; break }
+                    max = Math.round(max * 0.7f)
+                }
+                out ?: throw Exception("That picture is too big. Try a smaller one.")
+            } }
+            r.onSuccess { d -> ms.data = d; ms.src = d; ms.fileName = name(uri) }.onFailure { ms.err = it.message ?: "That file isn\u2019t a picture." }
+        }
+    }
+    private fun name(uri: Uri) = runCatching { act.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: uri.lastPathSegment ?: ""
+    val mark get() = MarkActions(close = { s.mark = null }, pick = { pickImage() }, save = {
+        val ms = s.mark
+        if (ms != null) { ms.busy = true; ms.err = ""
+            act.lifecycleScope.launch {
+                runCatching { call("/api/meet/mine", JSONObject().put("action", "mark").put("code", ms.meeting.optString("code")).put("kind", ms.kind).put("text", ms.text).put("style", ms.style).put("fade", ms.fade).apply { ms.data?.let { put("data", it) } }) }
+                    .onSuccess { toast(if (ms.kind == "off") "Watermark removed." else "Watermark saved. People who join from now on see it."); s.mark = null }
+                    .onFailure { ms.err = fail(it) }
+                ms.busy = false
+            }
+        }
+    })
+
     internal fun save() {
         val sc = s.sched ?: return; val at = sc.startsAt() ?: return toast("Choose a date and time.")
         val pricing = s.home?.optJSONObject("dash")?.optJSONObject("pricing")

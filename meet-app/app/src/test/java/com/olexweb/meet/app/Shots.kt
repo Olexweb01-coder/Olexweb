@@ -57,6 +57,18 @@ class Shots {
         val a = com.olexweb.meet.app.screens.SchedActions({}, {}, {}, {}, { _, _, _, _ -> }, {}, {}, {}, {}, { "" }, "localhost:3100/meet/r")
         meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, sched = sc, schedA = a), "meetings")
     }
+    private fun mark(name: String, kind: String, text: String = "", corner: Boolean = false, pic: Boolean = false) = shotOf(name) {
+        val c = ctx(); val m = c.list.first { it.optString("title") == "Team catch-up" }
+        val ms = com.olexweb.meet.app.screens.MarkState(m); ms.from(null); ms.kind = kind; ms.text = text
+        if (corner) { ms.style = "corner"; ms.fade = 80 }
+        if (pic) { ms.data = File("../tools/check/pops-fx/mark-logo.txt").readText().trim(); ms.src = ms.data; ms.fileName = "logo.png" }
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, mark = ms, markA = com.olexweb.meet.app.screens.MarkActions()), "meetings")
+    }
+    @Test fun markOff() = mark("mark-off", "off")
+    @Test fun markText() = mark("mark-text", "text", "Grace Academy")
+    @Test fun markImage() = mark("mark-image", "image")
+    @Test fun markPicBg() = mark("mark-pic-bg", "image", pic = true)
+    @Test fun markPicCorner() = mark("mark-pic-corner", "image", corner = true, pic = true)
     @Test fun signin() {
         val s = com.olexweb.meet.app.screens.SignIn()
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }

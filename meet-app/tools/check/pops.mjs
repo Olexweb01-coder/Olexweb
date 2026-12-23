@@ -14,6 +14,9 @@ await p.evaluateOnNewDocument((ann) => { try { if (ann !== 'show') localStorage.
 await p.goto(url, { waitUntil: 'networkidle2' }); await new Promise((r) => setTimeout(r, 1500))
 for (let i = 0; i < (process.env.NOPOP ? 0 : 4); i++) { await p.evaluate(() => { const b = [...document.querySelectorAll('a,button')].find((x) => /^(Let’s go|Got it|Not now|Close|Skip|Later|Maybe later)$/i.test(x.innerText) && x.offsetParent); if (b) b.click() }); await new Promise((r) => setTimeout(r, 400)) }
 if (process.env.CLICK) { await p.evaluate((t) => { const b = [...document.querySelectorAll('a,button')].find((x) => (x.innerText.trim() === t || x.getAttribute('aria-label') === t || (x.getAttribute('aria-label') || '').endsWith(t)) && x.offsetParent); if (b) b.click() }, process.env.CLICK); await new Promise((r) => setTimeout(r, 800)) }
+if (process.env.EVAL) { await p.evaluate(process.env.EVAL); await new Promise((r) => setTimeout(r, 800)) }
+// DUMP=file: save what the page put in window.__out (e.g. a picture made by EVAL), so the app test can use the same
+if (process.env.DUMP) { const { writeFileSync } = await import('node:fs'); writeFileSync(process.env.DUMP, String(await p.evaluate('window.__out || ""'))) }
 for (let i = 0; i < Number(process.env.NEXT || 0); i++) { await p.evaluate(() => { const b = [...document.querySelectorAll('.tour-card button')].find((x) => x.innerText.trim() === 'Next'); if (b) b.click() }); await new Promise((r) => setTimeout(r, 900)) }
 if (process.env.AT) await p.evaluate((t) => { document.getAnimations().forEach((a) => { a.pause(); a.currentTime = t }) }, Number(process.env.AT))
 else await p.evaluate(() => { document.querySelectorAll('*').forEach((e) => { e.style.animation = 'none'; e.style.transition = 'none' }) })
