@@ -162,7 +162,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
         }
         h("div", "mt-top-end") {
             h("button", "mt-btn mt-sm mt-apphome", attrs = mapOf("aria-label" to "Meet home (the call carries on)"), click = a.home) {
-                svgCss("<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>", "i")
+                i("<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>")
             }
             h("span", "mt-count") { i("mt.people", ""); t(all.size.toString()) }
             h("button", "mt-btn mt-sm", click = a.copyLink) { i("mt.link", ""); h("span") { t("Copy link") } }

@@ -97,8 +97,6 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     fun i(name: String, cls: String = "i") { val e = E("svg", cls); e.icon = name; kids += e }
     /** An <svg> with its own colours, copied from the website's markup. */
     fun svg(markup: String, size: Int = 20) { val e = E("svg", "", emptyMap(), mapOf("width" to "${size}px", "height" to "${size}px")); e.colours = markup; kids += e }
-    /** An <svg> sized by the style sheet alone (its class picks the rules). */
-    fun svgCss(markup: String, cls: String) { val e = E("svg", cls, emptyMap(), emptyMap()); e.colours = markup; kids += e }
     /** A drawn part that has no markup equivalent (a photo, a progress ring); it gets the element's box. */
     fun draw(tag: String, cls: String, style: Map<String, String> = emptyMap(), paint: @Composable (Modifier) -> Unit) { val e = E(tag, cls, emptyMap(), style); e.custom = paint; kids += e }
 }
