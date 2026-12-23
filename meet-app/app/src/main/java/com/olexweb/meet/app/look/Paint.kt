@@ -175,7 +175,8 @@ object BoxPaint {
         val st = two.mapNotNull { a ->
             val col = Regex("^(rgba?\\([^)]*\\)|#[0-9a-fA-F]{3,8}|transparent|white|black)").find(a.trim()) ?: return@mapNotNull null
             val rest = a.trim().substring(col.value.length).trim()
-            val pos = if (rest.isEmpty()) null else if (rest.contains("%")) Style.len(rest, s.fontSize, 100f)?.let { it / 100f } else Style.len(rest, s.fontSize, 0f)?.let { it * s.density / len }
+            val css = len / s.density
+            val pos = if (rest.isEmpty()) null else if (rest.contains("%") && !rest.startsWith("calc")) Style.len(rest, s.fontSize, 100f)?.let { it / 100f } else Style.len(rest, s.fontSize, css)?.let { it / css }
             Stop(CssValue.color(col.value) ?: 0, pos)
         }
         if (st.isEmpty()) return IntArray(0) to FloatArray(0)
@@ -191,6 +192,11 @@ object BoxPaint {
         return cols to pos
     }
 
+    /** mask-image: a gradient whose see-through parts hide the box (the fade at the end of a row of tabs) */
+    fun mask(c: Canvas, r: RectF, l: String, s: Spec) {
+        val p = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
+        c.saveLayer(r, p); drawLayer(c, r, l, s); c.restore()
+    }
     private fun drawLayer(c: Canvas, r: RectF, l: String, s: Spec) {
         val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         val name = l.substringBefore("(").trim()

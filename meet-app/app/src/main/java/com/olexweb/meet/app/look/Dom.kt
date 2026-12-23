@@ -393,6 +393,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         m = m.graphicsLayer { if (pressed) { scaleX = scale; scaleY = scale } }
     }
     st["opacity"]?.toFloatOrNull()?.let { o -> m = m.graphicsLayer { alpha = o } }
+    (st["mask-image"] ?: st["-webkit-mask-image"])?.takeIf { it.contains("gradient(") }?.let { mk ->
+        m = m.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent { drawContent(); drawIntoCanvas { c -> BoxPaint.mask(c.nativeCanvas, RectF(0f, 0f, size.width, size.height), mk, box) } } }
     m = with(Anim) { m.animated(st, d) }
     st["transform"]?.let { tr -> Move.of(tr)?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
     outline(st)?.let { (w, off, col) ->
