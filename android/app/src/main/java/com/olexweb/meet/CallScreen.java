@@ -299,7 +299,7 @@ public class CallScreen extends Activity {
     }
     private void screenFrame(String b64, int w, int h) {
         if (web == null) return;
-        web.evaluateJavascript(b64 == null ? "window.__olexFrame&&window.__olexFrame(null)" : "window.__olexFrame&&window.__olexFrame('" + b64 + "'," + w + "," + h + ")", null);
+        web.evaluateJavascript(b64 == null ? "window.__olexFrame&&window.__olexFrame(null)" : "window.__olexFrame&&window.__olexFrame('" + b64 + "'," + w + "," + h + ")", b64 == null ? null : (x) -> ScreenShare.taken());
         if (b64 == null && inCall) CallService.start(this, callTitle);               // back to a plain call notice
     }
 

@@ -19,16 +19,18 @@ import android.view.WindowManager;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Sharing the phone's screen in a call. Android's own screen recording (the person allows it each time) makes the
- * pictures; a few times a second the newest one is made smaller, turned into a JPEG and handed to the call page, which
- * sends it like any shared screen (components/meet/appScreen.js). Runs inside CallService, which Android requires.
+ * pictures; as soon as the screen changes (at most ~12 times a second) the newest one is made smaller,
+ * turned into a JPEG and handed to the call page, which sends it like any shared screen (components/meet/appScreen.js).
+ * Runs inside CallService, which Android requires.
  */
 final class ScreenShare {
     interface Sink { void frame(String b64, int w, int h); }   // b64 null: sharing stopped
 
-    private static final int MAX_SIDE = 1280, EVERY_MS = 333, KEEP_MS = 2000, QUALITY = 60;
+    private static final int MAX_SIDE = 1280, EVERY_MS = 80, KEEP_MS = 2000, QUALITY = 60, WAIT_MS = 1500;
     private static MediaProjection projection;
     private static VirtualDisplay display;
     private static ImageReader reader;
@@ -36,7 +38,9 @@ final class ScreenShare {
     private static Handler handler;
     static volatile Sink sink;
     private static byte[] last;
-    private static long sentAt;
+    private static long sentAt, grabbedAt;
+    private static boolean fresh, waiting;                       // the screen changed since the last picture; a grab is planned
+    private static final AtomicInteger inPage = new AtomicInteger();   // pictures the call page hasn't taken yet
 
     private ScreenShare() { }
 
@@ -53,17 +57,36 @@ final class ScreenShare {
         ((WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
         float k = Math.min(1f, MAX_SIDE / (float) Math.max(dm.widthPixels, dm.heightPixels));
         int w = Math.max(2, Math.round(dm.widthPixels * k) & ~1), h = Math.max(2, Math.round(dm.heightPixels * k) & ~1);
-        reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+        reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
         try {
             display = projection.createVirtualDisplay("olexweb-meet-screen", w, h, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
         } catch (Exception e) { stop(true); return; }
-        last = null; sentAt = 0;
-        handler.postDelayed(ScreenShare::grab, 200);
+        last = null; sentAt = 0; grabbedAt = 0; fresh = true; waiting = false; inPage.set(0);
+        reader.setOnImageAvailableListener((r) -> { fresh = true; plan(); }, handler);   // Android says when the screen changed
+        handler.postDelayed(ScreenShare::beat, 200);
+    }
+
+    /** the page has taken a picture (CallScreen): the next one may go. Never more than one waits, so nothing piles up late */
+    static void taken() { inPage.set(0); Handler h = handler; if (h != null) h.post(ScreenShare::plan); }
+
+    // at once when the last picture was long enough ago and the page has it; otherwise as soon as both are true
+    private static void plan() {
+        Handler h = handler; if (h == null || waiting || !fresh) return;
+        long now = System.currentTimeMillis();
+        if (inPage.get() > 0 && now - sentAt < WAIT_MS) return;   // taken() plans the next one
+        waiting = true; h.postDelayed(ScreenShare::grab, Math.max(0, EVERY_MS - (now - grabbedAt)));
+    }
+    // twice a second: the same picture again for people who just joined, and a safety net if a picture was never taken
+    private static void beat() {
+        Handler h = handler; if (h == null) return;
+        if (fresh) plan(); else if (last != null && System.currentTimeMillis() - sentAt > KEEP_MS) { sentAt = System.currentTimeMillis(); tell(Base64.encodeToString(last, Base64.NO_WRAP), -1, -1); }
+        h.postDelayed(ScreenShare::beat, 500);
     }
 
     private static void grab() {
-        ImageReader r = reader; Handler h = handler;
-        if (r == null || h == null) return;
+        waiting = false; fresh = false; grabbedAt = System.currentTimeMillis();
+        ImageReader r = reader;
+        if (r == null) return;
         try (Image img = r.acquireLatestImage()) {
             if (img != null) {
                 Image.Plane p = img.getPlanes()[0];
@@ -77,16 +100,12 @@ final class ScreenShare {
                 if (bmp != wide) bmp.recycle(); wide.recycle();
                 byte[] jpg = out.toByteArray();
                 long now = System.currentTimeMillis();
-                if (!Arrays.equals(jpg, last) || now - sentAt > KEEP_MS) {   // the same picture again only now and then (for people who just joined)
-                    last = jpg; sentAt = now;
+                if (!Arrays.equals(jpg, last)) {
+                    last = jpg; sentAt = now; inPage.set(1);
                     tell(Base64.encodeToString(jpg, Base64.NO_WRAP), w, ht);
                 }
-            } else if (last != null && System.currentTimeMillis() - sentAt > KEEP_MS) {
-                sentAt = System.currentTimeMillis();
-                tell(Base64.encodeToString(last, Base64.NO_WRAP), -1, -1);
             }
         } catch (Exception ignored) { }
-        h.postDelayed(ScreenShare::grab, EVERY_MS);
     }
 
     private static int lastW, lastH;
