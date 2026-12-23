@@ -191,7 +191,16 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     val inset = floatArrayOf(pad[0] + bw[0], pad[1] + bw[1], pad[2] + bw[2], pad[3] + bw[3])
 
     when {
-        s.e.custom != null -> Flow(s, inset, m) { s.e.custom!!.invoke(Modifier) }
+        s.e.custom != null -> {
+            // a picture (photo, logo): it fills its own box and is cut to the box's rounded corners, like <img>
+            val shape = remember(s) { RadiiShape(box) }
+            Layout({ s.e.custom!!.invoke(Modifier) }, m.clip(shape)) { ms, c ->
+                val w = st.px("width")?.let { (it * density).roundToInt() }?.coerceIn(c.minWidth, c.maxWidth) ?: if (c.hasBoundedWidth) c.maxWidth else c.minWidth
+                val h = st.px("height")?.let { (it * density).roundToInt() }?.coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE) ?: if (c.hasBoundedHeight) c.maxHeight else w
+                val ps = ms.map { it.measure(Constraints.fixed(w, h)) }
+                layout(w, h) { ps.forEach { it.place(0, 0) } }
+            }
+        }
         s.e.tag == "input" || s.e.tag == "textarea" -> {
             val ph = remember(s) { Css.of(Node(s.node.tag, s.node.classes, s.node.attrs, s.node.parent, "placeholder"), Screen(9999f, 9999f), st) }
             val value = s.e.attrs["value"] ?: ""
