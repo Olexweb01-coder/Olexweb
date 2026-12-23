@@ -2,6 +2,7 @@ package com.olexweb.meet.app.look
 
 import android.graphics.RectF
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -69,6 +71,8 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     /** For <input>: what is typed, and where it goes. */
     var field: Field? = null
     var colours: String? = null
+    /** For a box that scrolls inside: told when the end has been reached (or everything fits). */
+    var onScrollEnd: (() -> Unit)? = null
 
     fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
         val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); kids += e; return e
@@ -93,11 +97,17 @@ fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), st
 }
 
 /** A styled element, ready to lay out. */
+/** How far a box with overflow:auto has been scrolled, and how far it can go. */
+class Scroller { var off by androidx.compose.runtime.mutableFloatStateOf(0f); var limit by androidx.compose.runtime.mutableFloatStateOf(0f); var laid by androidx.compose.runtime.mutableStateOf(false) }
+
 class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
+    var scroller: Scroller? = null
     val display: String get() = st["display"] ?: defaultDisplay(e.tag)
     val absolute: Boolean get() = e.tag != "#text" && st["position"] == "absolute"
     val fixed: Boolean get() = e.tag != "#text" && st["position"] == "fixed"
     val z: Int get() = st["z-index"]?.toIntOrNull() ?: 0
+    /** An inline-block with a box of its own (background or border) inside a line of text. */
+    val atom: Boolean get() = e.tag != "#text" && display == "inline-block" && (st["background"] != null || st["background-color"] != null || st["background-image"] != null || (st["border-width"] ?: st["border-top-width"])?.let { it != "0" && it != "0px" } == true)
     val inlineLevel: Boolean get() = e.tag == "#text" || display == "inline" || (display == "inline-block" && kidsAllInline)
     val kidsAllInline: Boolean get() = kids.isNotEmpty() && kids.all { it.e.tag == "#text" || (it.display == "inline" && it.kidsAllInlineOrText) }
     private val kidsAllInlineOrText: Boolean get() = kids.all { it.e.tag == "#text" || it.display == "inline" }
@@ -173,6 +183,7 @@ object Dom {
             fun add(k: S, top: Boolean) {
                 if (k.e.tag == "#text") { append(transform(k.e.text ?: "", k.st)); return }
                 if (k.st["display"] == "block" && length > 0) append("\n")
+                if (k.atom) { append(ATOM); return }
                 withStyle(span(k.st)) { k.kids.forEach { add(it, false) } }
             }
             s.kids.forEach { add(it, true) }
@@ -184,9 +195,13 @@ object Dom {
         while (b > a && all[b - 1] == ' ') b--
         return if (a == 0 && b == all.length) all else all.subSequence(a, b)
     }
+    /** Stands in the text for an inline-block, which is drawn as its own box in that place. */
+    const val ATOM = '\uFFFC'
+    /** The inline-blocks inside a run of text, in the order they appear. */
+    fun atoms(s: S): List<S> { val out = mutableListOf<S>(); fun walk(k: S) { k.kids.forEach { if (it.atom) out += it else if (it.e.tag != "#text") walk(it) } }; walk(s); return out }
     // Chrome never starts a new line right after a "/" (Android would, inside links): a zero-width joiner keeps them together
     private val SLASH = Regex("/(?=\\S)")
-    private fun transform(t0: String, st: Style): String {
+    internal fun transform(t0: String, st: Style): String {
         val t = if (st["word-break"] == "break-all" || st["overflow-wrap"] == "anywhere") t0 else SLASH.replace(t0, "/\u2060")
         return when (st["text-transform"]) { "uppercase" -> t.uppercase(); "lowercase" -> t.lowercase(); else -> t }
     }
@@ -205,7 +220,7 @@ internal fun S?.box(): S? = this?.takeIf { it.e.tag != "#text" }
 fun Render(s: S, modifier: Modifier = Modifier) {
     val d = LocalDensity.current.density
     val st = s.st
-    if (s.e.tag == "#text") { Txt(AnnotatedString(s.e.text ?: ""), st, modifier); return }
+    if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier); return }
     val box = remember(s) { BoxPaint.spec(st, d) }
     val pad = st.padding()
     val bw = box.borderWidth
@@ -220,6 +235,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         m = m.graphicsLayer { if (pressed) { scaleX = scale; scaleY = scale } }
     }
     st["opacity"]?.toFloatOrNull()?.let { o -> m = m.graphicsLayer { alpha = o } }
+    m = with(Anim) { m.animated(st, d) }
     st["transform"]?.let { tr -> Move.of(tr)?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
     outline(st)?.let { (w, off, col) ->
         // outline: drawn outside the box, over everything, without moving anything (the green ring round a focused box)
@@ -240,7 +256,13 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             BoxPaint.drawBox(c.nativeCanvas, r, box)
         }
     }
-    if (st["overflow"] == "hidden" || st["overflow"] == "auto" || st["overflow-y"] == "auto") m = m.clip(RadiiShape(box))
+    if (st["overflow"] == "hidden" || st["overflow"] == "auto" || st["overflow-y"] == "auto") m = m.clip(RadiiShape(box, inside = true))
+    (st["overflow-y"] ?: st["overflow"]).let { oy -> if (oy == "auto" || oy == "scroll") {
+        // a box that scrolls by itself inside the page (max-height + overflow:auto)
+        val sc = remember(s.path) { Scroller() }; s.scroller = sc
+        m = m.scrollable(androidx.compose.foundation.gestures.rememberScrollableState { dd -> val old = sc.off; sc.off = (old - dd).coerceIn(0f, sc.limit); old - sc.off }, androidx.compose.foundation.gestures.Orientation.Vertical)
+        s.e.onScrollEnd?.let { cb -> val k = 8f * d; androidx.compose.runtime.LaunchedEffect(sc) { androidx.compose.runtime.snapshotFlow { sc.laid && sc.limit - sc.off <= k }.collect { if (it) cb() } } }
+    } }
     if (s.e.onClick != null) m = m.clickable(interactionSource = src, indication = null) { s.e.onClick?.invoke() }
     // the content box
     val inset = floatArrayOf(pad[0] + bw[0], pad[1] + bw[1], pad[2] + bw[2], pad[3] + bw[3])
@@ -291,13 +313,14 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         }
         s.e.icon != null -> Icon(s.e.icon!!, st, m)
         s.e.colours != null -> ColourIcon(s.e.colours!!, st, m)
-        s.kids.isNotEmpty() && s.kids.all { it.e.tag == "#text" || it.inlineLevel } && s.display != "flex" && s.display != "inline-flex" && s.display != "grid" -> {
+        s.kids.isNotEmpty() && s.kids.all { it.e.tag == "#text" || it.inlineLevel } && s.kids.any { it.e.tag == "#text" || (!it.absolute && !it.fixed) } && s.display != "flex" && s.display != "inline-flex" && s.display != "grid" -> {
             val text = Dom.inlineText(s)
             val clamp = st["-webkit-line-clamp"]?.toIntOrNull()
             val nowrap = st["white-space"] == "nowrap"
             val ellipsis = st["text-overflow"] == "ellipsis"
             val spans = remember(s) { val out = mutableListOf<Style>(); fun walk(k: S) { k.kids.forEach { if (it.e.tag == "#text") { if (k !== s) out += k.st } else walk(it) } }; walk(s); out }
-            Flow(s, inset, m) { Txt(text, st, Modifier, spans = spans, softWrap = !nowrap, maxLines = clamp ?: if (nowrap && ellipsis) 1 else Int.MAX_VALUE, overflow = if (ellipsis || clamp != null) TextOverflow.Ellipsis else TextOverflow.Clip) }
+            val atoms = remember(s) { Dom.atoms(s) }
+            Flow(s, inset, m) { Txt(text, st, Modifier, spans = spans, atoms = atoms, softWrap = !nowrap, maxLines = clamp ?: if (nowrap && ellipsis) 1 else Int.MAX_VALUE, overflow = if (ellipsis || clamp != null) TextOverflow.Ellipsis else TextOverflow.Clip) }
         }
         else -> Flow(s, inset, m) {
             s.before?.let { Render(it, Modifier.then(Item(it))) }
@@ -312,8 +335,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
  * line-height is smaller than the font's own height (Android would make such lines taller).
  */
 @Composable
-fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean = true, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, spans: List<Style> = emptyList()) {
+fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean = true, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, spans: List<Style> = emptyList(), atoms: List<S> = emptyList()) {
     val tm = androidx.compose.ui.text.rememberTextMeasurer(8)
+    val dens = LocalDensity.current
     // the line box: the block's own "strut" and every inline piece, lined up on one baseline (CSS 2 §10.8)
     val (above, below) = remember(st, spans) {
         var a = 0f; var b = 0f
@@ -331,14 +355,31 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
     val ts = remember(st, box) { Dom.textStyle(st).copy(lineHeight = box.sp, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None)) }
     val last = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
     val dy = remember { floatArrayOf(0f) }
-    fun lay(maxW: Int) = tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW))
+    // where each inline-block sits in the text, and how wide it is (the browser keeps it whole on one line)
+    val at = remember(text) { text.indices.filter { text[it] == Dom.ATOM } }
+    val widths = remember(text) { IntArray(at.size) }
+    fun holes(): List<AnnotatedString.Range<androidx.compose.ui.text.Placeholder>> = at.mapIndexed { i, ix ->
+        AnnotatedString.Range(androidx.compose.ui.text.Placeholder((widths[i] / (dens.density * dens.fontScale)).sp, (st.fontSize() * 0.8f).sp, androidx.compose.ui.text.PlaceholderVerticalAlign.AboveBaseline), ix, ix + 1) }
+    fun lay(maxW: Int) = tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW), placeholders = holes())
     val policy = remember(text, ts, box, softWrap, maxLines, overflow) {
         object : androidx.compose.ui.layout.MeasurePolicy {
             override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
+                val ps = ms.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
+                ps.forEachIndexed { i, p -> if (i < widths.size) widths[i] = p.width + ((atoms.getOrNull(i)?.st?.box("margin")?.let { it[1] + it[3] } ?: 0f) * density).roundToInt() }
                 val r = lay(c.maxWidth); last[0] = r
                 val want = (box * density * r.lineCount).roundToInt().coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE)
                 dy[0] = above * density - r.firstBaseline
-                return layout(r.size.width.coerceIn(c.minWidth, c.maxWidth), want) {}
+                return layout(r.size.width.coerceIn(c.minWidth, c.maxWidth), want) {
+                    // each inline-block on its line, its own text on the line's baseline (raised by vertical-align)
+                    ps.forEachIndexed { i, p -> val ix = at.getOrNull(i) ?: return@forEachIndexed; val k = atoms.getOrNull(i) ?: return@forEachIndexed
+                        val line = r.getLineForOffset(ix); val x = r.getHorizontalPosition(ix, true)
+                        val base = r.getLineBaseline(line) + dy[0]
+                        val ks = k.st; val fs = ks.fontSize(); val lh = ks.lineHeight()
+                        val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
+                        val own = (ks.px("padding-top") ?: 0f) + (ks.px("border-top-width") ?: 0f) + asc + kotlin.math.floor((lh - asc - desc) / 2)
+                        val va = ks["vertical-align"]?.let { Style.len(it, fs, 0f) } ?: 0f
+                        p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - (own + va) * density).roundToInt()) }
+                }
             }
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
@@ -346,12 +387,13 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
             override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = if (!softWrap) lay(Constraints.Infinity).size.width else lay(0).let { r -> (0 until r.lineCount).maxOfOrNull { kotlin.math.ceil(r.getLineRight(it) - r.getLineLeft(it)).toInt() } ?: 0 }
         }
     }
-    Layout({}, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])) } }, policy)
+    Layout({ atoms.forEach { Render(it) } }, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])) } }, policy)
 }
 
-private class RadiiShape(val b: BoxPaint.Spec) : Shape {
+private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Shape {
     override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: Density): androidx.compose.ui.graphics.Outline {
-        val p = BoxPaint.path(RectF(0f, 0f, size.width, size.height), b)
+        // overflow clips to the padding box: inside the border, as the browser does
+        val p = BoxPaint.path(RectF(0f, 0f, size.width, size.height), b, if (inside) b.borderWidth[0] * b.density else 0f)
         return androidx.compose.ui.graphics.Outline.Generic(p.asComposePath())
     }
 }
@@ -572,14 +614,20 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         st["max-height"]?.let { Style.len(it, fs, 0f)?.times(dp) }?.let { hh = min(hh, it) }
         val h = hh.coerceIn(cons.minHeight.toFloat(), if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else Float.MAX_VALUE)
         // absolute boxes (and ::after decorations) are placed against our padding box
-        val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w, h, padL, padT, dp) }
+        // against our padding box: inside the border
+        val bwv = BoxPaint.spec(st, dp).borderWidth.let { b -> FloatArray(4) { b[it] * dp } }
+        val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w - bwv[1] - bwv[3], h - bwv[0] - bwv[2], padL - bwv[3], padT - bwv[0], dp).let { (p, x, y) -> Triple(p, x + bwv[3].roundToInt(), y + bwv[0].roundToInt()) } }
         // a <button> taller than its words keeps them in the middle (the browser centres a button's content)
         val mid = if (s.e.tag == "button" && s.display.let { it != "flex" && it != "inline-flex" && it != "grid" && it != "inline-grid" }) ((h - padT - padB - contentH) / 2f).coerceAtLeast(0f).roundToInt() else 0
+        val sc = s.scroller; if (sc != null) { sc.limit = max(0f, contentH + padT + padB - h); sc.laid = true }
         layout(w.roundToInt(), h.roundToInt()) {
-            val behind = absPlaced.filterIndexed { i, _ -> (abs[i].second?.st?.get("z-index")?.toIntOrNull() ?: 0) < 0 }
-            behind.forEach { (p, x, y) -> p.place(x, y) }
-            placed.forEach { (p, x, y) -> p.place(x, y + mid) }
-            absPlaced.filter { it !in behind }.forEach { (p, x, y) -> p.place(x, y) }
+            val scrolled = sc?.let { it.off.coerceAtMost(it.limit).roundToInt() } ?: 0
+            // the browser's painting order: below (z-index < 0), then the ordinary boxes, then positioned ones in markup order
+            val dom = java.util.IdentityHashMap<S, Int>().also { m -> items.forEachIndexed { i, (_, k) -> if (k != null) m[k] = i } }
+            fun layer(k: S?): Int { val z = k?.st?.get("z-index")?.toIntOrNull() ?: 0; val pos = k?.st?.get("position")?.let { it != "static" } == true
+                return if (z < 0 && pos) -1 else if (pos) (if (z > 0) 2 else 1) else 0 }
+            val all = placed.map { (p, x, y) -> Triple(p, x, y + mid - scrolled) } + absPlaced
+            all.sortedWith(compareBy({ layer((it.first.parentData as? Item)?.s) }, { dom[(it.first.parentData as? Item)?.s] ?: 0 })).forEach { (p, x, y) -> p.place(x, y) }
         }
     }
 }
@@ -606,11 +654,13 @@ object Abs {
         val ins = cs["inset"]?.let { CssValue.words(it).map { p -> Style.len(p, cs.fontSize(), 0f)?.times(dp) } }
         fun side(i: Int) = ins?.let { when (it.size) { 1 -> it[0]; 2 -> it[i % 2]; 3 -> if (i == 3) it[1] else it[i]; else -> it.getOrNull(i) } }
         val l = v("left", w) ?: side(3); val r = v("right", w) ?: side(1); val t = v("top", h) ?: side(0); val b = v("bottom", h) ?: side(2)
-        val ww = v("width", w) ?: if (l != null && r != null) w - l - r else null
-        val hh2 = v("height", h) ?: if (t != null && b != null) h - t - b else null
+        val mg = cs.box("margin").map { it * dp }
+        val ww = v("width", w) ?: if (l != null && r != null) w - l - r - mg[1] - mg[3] else null
+        val hh2 = v("height", h) ?: if (t != null && b != null) h - t - b - mg[0] - mg[2] else null
         val p = m.measure(Constraints(minWidth = (ww ?: 0f).roundToInt().coerceAtLeast(0), maxWidth = (ww ?: w).roundToInt().coerceAtLeast(0), minHeight = (hh2 ?: 0f).roundToInt().coerceAtLeast(0), maxHeight = (hh2 ?: h).roundToInt().coerceAtLeast(0).let { if (hh2 == null) Constraints.Infinity else it }))
-        val x = l ?: r?.let { w - it - p.width } ?: padL
-        val y = t ?: b?.let { h - it - p.height } ?: padT
+        // margins push an absolute box from where left/top put it (Meet centres the rays with left:50% and a negative margin)
+        val x = l?.let { it + mg[3] } ?: r?.let { w - it - p.width - mg[1] } ?: (padL + mg[3])
+        val y = t?.let { it + mg[0] } ?: b?.let { h - it - p.height - mg[2] } ?: (padT + mg[0])
         return Triple(p, x.roundToInt(), y.roundToInt())
     }
 }
@@ -620,11 +670,17 @@ object Abs {
 fun PageRender(body: S, modifier: Modifier = Modifier) {
     val fixed = remember(body) { val out = mutableListOf<S>(); fun walk(s: S) { s.kids.forEach { if (it.fixed) out += it; walk(it) } }; walk(body); out.sortedBy { it.z } }
     val scroll = androidx.compose.foundation.rememberScrollState()
+    // backdrop-filter: blur() on a window that covers the screen (a sheet, a celebration) blurs everything behind it
+    val (veil, blurPx) = remember(fixed) { val v = fixed.lastOrNull { it.st["backdrop-filter"]?.contains("blur(") == true && (it.st["inset"] == "0" || listOf("top", "right", "bottom", "left").all { k -> it.st[k] == "0" || it.st[k] == "0px" }) }
+        v to (v?.st?.get("backdrop-filter")?.let { Regex("blur\\(([\\d.]+)px\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() } ?: 0f) }
+    val under = veil?.let { fixed.indexOf(it) } ?: -1
+    // Chrome's blur radius is the Gaussian's standard deviation; Compose's is about twice that
+    val behind = if (blurPx > 0f) Modifier.blur((blurPx * 2f).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle) else Modifier
     Layout({
-        fixed.filter { it.z < 0 }.forEach { Render(it, Modifier.then(Item(it))) }
+        fixed.forEachIndexed { i, it -> if (it.z < 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
         val mg = body.st.box("margin")
-        Box(androidx.compose.ui.Modifier.verticalScroll(scroll)) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) }
-        fixed.filter { it.z >= 0 }.forEach { Render(it, Modifier.then(Item(it))) }
+        Box(androidx.compose.ui.Modifier.then(if (under >= 0) behind else Modifier).verticalScroll(scroll)) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) }
+        fixed.forEachIndexed { i, it -> if (it.z >= 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
     }, modifier) { ms, c ->
         val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat()
         val ps = ms.map { m -> val k = m.parentData as? Item; if (k == null) Triple(m.measure(c), 0, 0) else Abs.place(m, k.s, w, h, 0f, 0f, density) }

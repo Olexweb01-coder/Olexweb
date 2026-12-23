@@ -1,0 +1,212 @@
+package com.olexweb.meet.app.look
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/**
+ * CSS animations (@keyframes from Meet's style sheets): transform and opacity, with the same timing functions, delays,
+ * repeats, directions and fill modes as the browser. The element is laid out where it rests; the movement is drawn.
+ */
+object Anim {
+    /** Tests switch movements off, the same way the website's reference pictures are taken. */
+    @Volatile var off = false
+    /** Tests can stop every movement at the same moment (ms after it started), to compare with the website paused there. */
+    @Volatile var frozenAt: Long? = null
+
+    class Spec(val name: String, val dur: Float, val delay: Float, val ease: (Float) -> Float, val count: Float, val dir: String, val fill: String)
+
+    private val EASES = setOf("linear", "ease", "ease-in", "ease-out", "ease-in-out", "step-start", "step-end")
+    private val DIRS = setOf("normal", "reverse", "alternate", "alternate-reverse")
+    private val FILLS = setOf("none", "forwards", "backwards", "both")
+
+    private fun time(v: String): Float? = when { v.endsWith("ms") -> v.removeSuffix("ms").toFloatOrNull(); v.endsWith("s") -> v.removeSuffix("s").toFloatOrNull()?.times(1000f); else -> null }
+
+    /** The element's animation, or null when it has none (or none we can draw). */
+    fun of(st: Style): Spec? {
+        val all = st["animation"]
+        var name: String? = null; var dur = 0f; var delay = 0f; var ease = "ease"; var count = 1f; var dir = "normal"; var fill = "none"
+        if (all != null && all != "none") {
+            val first = CssValue.splitTop(all).first()
+            var times = 0
+            for (w in CssValue.words(first)) {
+                val t = time(w)
+                when {
+                    t != null -> { if (times++ == 0) dur = t else delay = t }
+                    w in EASES || w.startsWith("cubic-bezier(") || w.startsWith("steps(") -> ease = w
+                    w == "infinite" -> count = Float.POSITIVE_INFINITY
+                    w.toFloatOrNull() != null -> count = w.toFloat()
+                    w in DIRS -> dir = w
+                    w in FILLS -> fill = w
+                    w == "running" || w == "paused" -> {}
+                    else -> name = w
+                }
+            }
+        }
+        st["animation-name"]?.let { name = it.takeIf { n -> n != "none" } }
+        st["animation-duration"]?.let { time(it)?.let { t -> dur = t } }
+        st["animation-delay"]?.let { time(it)?.let { t -> delay = t } }
+        st["animation-timing-function"]?.let { ease = it }
+        st["animation-iteration-count"]?.let { count = if (it == "infinite") Float.POSITIVE_INFINITY else it.toFloatOrNull() ?: 1f }
+        st["animation-direction"]?.let { dir = it }
+        st["animation-fill-mode"]?.let { fill = it }
+        val n = name ?: return null
+        if (CssData.keyframes[n] == null || dur <= 0f) return null
+        return Spec(n, dur, delay, easing(ease), count, dir, fill)
+    }
+
+    fun easing(v: String): (Float) -> Float = when {
+        v == "linear" -> { t -> t }
+        v == "ease" -> bezier(.25f, .1f, .25f, 1f)
+        v == "ease-in" -> bezier(.42f, 0f, 1f, 1f)
+        v == "ease-out" -> bezier(0f, 0f, .58f, 1f)
+        v == "ease-in-out" -> bezier(.42f, 0f, .58f, 1f)
+        v.startsWith("cubic-bezier(") -> { val p = v.removePrefix("cubic-bezier(").removeSuffix(")").split(",").map { it.trim().toFloat() }; bezier(p[0], p[1], p[2], p[3]) }
+        v.startsWith("steps(") -> { val p = v.removePrefix("steps(").removeSuffix(")").split(","); val n = p[0].trim().toInt(); val start = p.getOrNull(1)?.trim() in setOf("start", "jump-start");
+            { t -> (kotlin.math.floor(t * n) + if (start) 1 else 0).coerceAtMost(n.toFloat()) / n } }
+        v == "step-start" -> { t -> if (t > 0f) 1f else 0f }
+        v == "step-end" -> { t -> if (t >= 1f) 1f else 0f }
+        else -> bezier(.25f, .1f, .25f, 1f)
+    }
+
+    private fun bezier(x1: Float, y1: Float, x2: Float, y2: Float): (Float) -> Float = { x ->
+        fun bx(t: Float) = 3 * (1 - t) * (1 - t) * t * x1 + 3 * (1 - t) * t * t * x2 + t * t * t
+        fun by(t: Float) = 3 * (1 - t) * (1 - t) * t * y1 + 3 * (1 - t) * t * t * y2 + t * t * t
+        var lo = 0f; var hi = 1f; var t = x
+        repeat(30) { t = (lo + hi) / 2; if (bx(t) < x) lo = t else hi = t }
+        by(t)
+    }
+
+    /** One transform function: name and its numbers (px, deg, plain, or % of the element's own size). */
+    class Fn(val name: String, val a: FloatArray, val pct: BooleanArray)
+
+    fun parse(t: String?): List<Fn> {
+        if (t == null || t == "none") return emptyList()
+        return Regex("([a-zA-Z0-9]+)\\(([^)]*)\\)").findAll(t).map { m ->
+            val parts = m.groupValues[2].split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val pct = BooleanArray(parts.size) { parts[it].endsWith("%") }
+            Fn(m.groupValues[1], FloatArray(parts.size) { i -> val p = parts[i]; when {
+                p.endsWith("turn") -> p.removeSuffix("turn").toFloat() * 360f
+                p.endsWith("deg") -> p.removeSuffix("deg").toFloat()
+                p.endsWith("rad") -> Math.toDegrees(p.removeSuffix("rad").toDouble()).toFloat()
+                p.endsWith("%") -> p.removeSuffix("%").toFloat()
+                p.endsWith("px") -> p.removeSuffix("px").toFloat()
+                else -> p.toFloatOrNull() ?: 0f } }, pct)
+        }.toList()
+    }
+
+    private fun identity(f: Fn) = Fn(f.name, FloatArray(f.a.size) { if (f.name.startsWith("scale")) 1f else 0f }, f.pct)
+
+    /** Interpolates two transform lists the way the browser does when they match function by function (or one is none). */
+    private fun mix(a: List<Fn>, b: List<Fn>, p: Float): List<Fn> {
+        val aa = if (a.isEmpty()) b.map { identity(it) } else a
+        val bb = if (b.isEmpty()) aa.map { identity(it) } else b
+        if (aa.size != bb.size || aa.indices.any { aa[it].name != bb[it].name }) return if (p < .5f) aa else bb
+        return aa.indices.map { i -> val x = aa[i]; val y = bb[i]; Fn(x.name, FloatArray(maxOf(x.a.size, y.a.size)) { k -> val u = x.a.getOrElse(k) { if (x.name.startsWith("scale")) x.a[0] else 0f }; val v = y.a.getOrElse(k) { if (y.name.startsWith("scale")) y.a[0] else 0f }; u + (v - u) * p }, if (x.pct.size >= y.pct.size) x.pct else y.pct) }
+    }
+
+    /** 2D matrix [a b c d e f] (x' = a x + c y + e, y' = b x + d y + f) of a list, in px, for an element w x h. */
+    fun matrix(fns: List<Fn>, w: Float, h: Float, dp: Float): FloatArray {
+        var m = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
+        fun mul(n: FloatArray) { m = floatArrayOf(m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]) }
+        for (f in fns) {
+            fun len(i: Int, size: Float) = f.a.getOrElse(i) { 0f }.let { if (f.pct.getOrElse(i) { false }) it / 100f * size else it * dp }
+            when (f.name) {
+                "translate" -> mul(floatArrayOf(1f, 0f, 0f, 1f, len(0, w), len(1, h)))
+                "translateX" -> mul(floatArrayOf(1f, 0f, 0f, 1f, len(0, w), 0f))
+                "translateY" -> mul(floatArrayOf(1f, 0f, 0f, 1f, 0f, len(0, h)))
+                "scale" -> mul(floatArrayOf(f.a[0], 0f, 0f, f.a.getOrElse(1) { f.a[0] }, 0f, 0f))
+                "scaleX" -> mul(floatArrayOf(f.a[0], 0f, 0f, 1f, 0f, 0f))
+                "scaleY" -> mul(floatArrayOf(1f, 0f, 0f, f.a[0], 0f, 0f))
+                "rotate", "rotateZ" -> { val r = Math.toRadians(f.a[0].toDouble()); val c = cos(r).toFloat(); val s = sin(r).toFloat(); mul(floatArrayOf(c, s, -s, c, 0f, 0f)) }
+            }
+        }
+        return m
+    }
+
+    /** What the keyframes say at progress p (0..1 of one run): transform list and opacity (null = the element's own). */
+    fun at(name: String, p: Float, ease: (Float) -> Float, baseT: List<Fn>, baseO: Float): Pair<List<Fn>, Float> {
+        val frames = CssData.keyframes[name] ?: return baseT to baseO
+        // every stop, in order, with its transform and opacity (missing ends are the element's own values)
+        data class K(val at: Float, val t: List<Fn>?, val o: Float?)
+        val ks = mutableListOf<K>()
+        for ((sel, props) in frames) for (one in sel.split(",")) {
+            val at = when (val x = one.trim()) { "from" -> 0f; "to" -> 1f; else -> x.removeSuffix("%").toFloatOrNull()?.div(100f) ?: continue }
+            ks += K(at, props.firstOrNull { it.first == "transform" }?.let { parse(it.second) }, props.firstOrNull { it.first == "opacity" }?.second?.toFloatOrNull())
+        }
+        ks.sortBy { it.at }
+        fun track(get: (K) -> Any?, base: Any): List<Pair<Float, Any>> {
+            val out = ks.mapNotNull { k -> get(k)?.let { k.at to it } }.toMutableList()
+            if (out.none { it.first == 0f }) out.add(0, 0f to base)
+            if (out.none { it.first == 1f }) out.add(1f to base)
+            return out
+        }
+        fun <V> seg(tr: List<Pair<Float, Any>>, lerp: (V, V, Float) -> V): V {
+            @Suppress("UNCHECKED_CAST")
+            for (i in 0 until tr.size - 1) { val (a, va) = tr[i]; val (b, vb) = tr[i + 1]; if (p <= b || i == tr.size - 2) { val q = if (b > a) ((p - a) / (b - a)).coerceIn(0f, 1f) else 1f; return lerp(va as V, vb as V, ease(q)) } }
+            @Suppress("UNCHECKED_CAST") return tr.last().second as V
+        }
+        val t: List<Fn> = seg(track({ it.t }, baseT)) { a: List<Fn>, b: List<Fn>, q -> mix(a, b, q) }
+        val o: Float = seg(track({ it.o }, baseO)) { a: Float, b: Float, q -> a + (b - a) * q }
+        return t to o
+    }
+
+    /** Progress of one run at elapsed ms, or null when the animation is not applying (before a delay without fill, after the end without fill). */
+    fun progress(s: Spec, ms: Float): Float? {
+        val t = ms - s.delay
+        if (t < 0f) return if (s.fill == "backwards" || s.fill == "both") dirOf(s, 0, 0f) else null
+        val runs = t / s.dur
+        if (runs >= s.count) { if (s.fill != "forwards" && s.fill != "both") return null; val last = (s.count - 1).coerceAtLeast(0f).toInt(); val frac = s.count - kotlin.math.floor(s.count); return dirOf(s, if (frac == 0f) last else s.count.toInt(), if (frac == 0f) 1f else frac) }
+        val i = runs.toInt(); return dirOf(s, i, runs - i)
+    }
+
+    private fun dirOf(s: Spec, i: Int, f: Float) = when (s.dir) { "reverse" -> 1f - f; "alternate" -> if (i % 2 == 1) 1f - f else f; "alternate-reverse" -> if (i % 2 == 0) 1f - f else f; else -> f }
+
+    /** Draws the element's animation: the movement and fading relative to where it rests. */
+    @Composable
+    fun Modifier.animated(st: Style, dp: Float): Modifier {
+        if (off) return this
+        val spec = remember(st) { of(st) } ?: return this
+        val base = remember(st) { parse(st["transform"]) }
+        val baseO = remember(st) { st["opacity"]?.toFloatOrNull() ?: 1f }
+        var now by remember { mutableLongStateOf(0L) }
+        if (frozenAt == null) LaunchedEffect(spec) {
+            val start = withFrameMillis { it }
+            val end = spec.delay + spec.dur * spec.count
+            while (true) { val t = withFrameMillis { it } - start; now = t; if (t > end) break }
+        }
+        return this.graphicsLayer {
+            val p = progress(spec, (frozenAt ?: now).toFloat()) ?: return@graphicsLayer
+            val (tr, o) = at(spec.name, p, spec.ease, base, baseO)
+            // the resting transform (translate) is already in the layout; draw only the difference
+            val w = size.width; val h = size.height
+            val m = matrix(tr, w, h, dp); val b = matrix(base, w, h, dp)
+            val bi = invert(b); val dm = mulM(m, bi)
+            val sx = hypot(dm[0], dm[1]); val rot = Math.toDegrees(atan2(dm[1], dm[0]).toDouble()).toFloat()
+            val sy = if (sx != 0f) (dm[0] * dm[3] - dm[1] * dm[2]) / sx else 0f
+            transformOrigin = TransformOrigin.Center
+            scaleX = sx; scaleY = sy; rotationZ = rot
+            translationX = dm[4]; translationY = dm[5]
+            // opacity is already set by the element's own layer; scale it by the animated value
+            alpha = if (baseO > 0f) o / baseO else o
+        }
+    }
+
+    private fun mulM(m: FloatArray, n: FloatArray) = floatArrayOf(m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5])
+    private fun invert(m: FloatArray): FloatArray {
+        val det = m[0] * m[3] - m[1] * m[2]; if (det == 0f) return floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
+        val a = m[3] / det; val b = -m[1] / det; val c = -m[2] / det; val d = m[0] / det
+        return floatArrayOf(a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5]))
+    }
+}

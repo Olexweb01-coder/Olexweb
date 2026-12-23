@@ -144,7 +144,11 @@ object BoxPaint {
 
     private class Stop(val color: Int, val pos: Float?)
     private fun stops(args: List<String>, s: Spec, len: Float): Pair<IntArray, FloatArray> {
-        val st = args.mapNotNull { a ->
+        // a stop with two positions ("red 0 10deg") is two stops of the same colour
+        val two = args.flatMap { a -> val col = Regex("^(rgba?\\([^)]*\\)|#[0-9a-fA-F]{3,8}|transparent|white|black)").find(a.trim())
+            val ps = col?.let { CssValue.words(a.trim().substring(it.value.length).trim()) } ?: emptyList()
+            if (col != null && ps.size == 2) listOf(col.value + " " + ps[0], col.value + " " + ps[1]) else listOf(a) }
+        val st = two.mapNotNull { a ->
             val col = Regex("^(rgba?\\([^)]*\\)|#[0-9a-fA-F]{3,8}|transparent|white|black)").find(a.trim()) ?: return@mapNotNull null
             val rest = a.trim().substring(col.value.length).trim()
             val pos = if (rest.isEmpty()) null else if (rest.contains("%")) Style.len(rest, s.fontSize, 100f)?.let { it / 100f } else Style.len(rest, s.fontSize, 0f)?.let { it * s.density / len }
@@ -207,12 +211,19 @@ object BoxPaint {
                 val m = Matrix(); m.setScale(1f, ry / rx); m.postTranslate(cx, cy); g.setLocalMatrix(m)
                 p.shader = g; c.drawRect(r, p)
             }
-            "conic-gradient" -> {
+            "conic-gradient", "repeating-conic-gradient" -> {
                 var a = args; var from = 0f
                 val first = args[0].trim()
                 if (first.startsWith("from")) { from = first.removePrefix("from").trim().substringBefore("deg").substringBefore(" ").toFloatOrNull() ?: 0f; a = args.drop(1) }
-                val (cols, pos) = stops(a.map { it.replace(Regex("(-?[\\d.]+)deg")) { m -> (m.groupValues[1].toFloat() / 360f * 100f).toString() + "%" } }, s, 1f)
+                var (cols, pos) = stops(a.map { it.replace(Regex("(-?[\\d.]+)deg")) { m -> (m.groupValues[1].toFloat() / 360f * 100f).toString() + "%" } }, s, 1f)
                 if (cols.size < 2) return
+                if (name.startsWith("repeating") && pos.last() > 0f && pos.last() < 1f) {
+                    // the pattern again and again round the circle
+                    val period = pos.last(); val n = kotlin.math.ceil(1f / period).toInt()
+                    val c2 = mutableListOf<Int>(); val p2 = mutableListOf<Float>()
+                    for (k in 0 until n) for (i in cols.indices) { c2 += cols[i]; p2 += (pos[i] + k * period).coerceAtMost(1f) }
+                    cols = c2.toIntArray(); pos = p2.toFloatArray()
+                }
                 val g = SweepGradient(r.centerX(), r.centerY(), cols, pos)
                 val m = Matrix(); m.setRotate(-90f + from, r.centerX(), r.centerY()); g.setLocalMatrix(m)
                 p.shader = g; c.drawRect(r, p)
