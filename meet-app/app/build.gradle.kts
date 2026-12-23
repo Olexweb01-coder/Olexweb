@@ -22,6 +22,8 @@ android {
     testOptions { unitTests { isIncludeAndroidResources = true } }
     ndkVersion = "27.2.12479018"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
+    // the test version for the phone: a full-speed build, signed with the build machine's test key (the real key comes at the switch)
+    buildTypes { getByName("release") { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }
 }
 
 dependencies {
