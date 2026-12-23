@@ -40,3 +40,9 @@ URL=$L r lb-big STUB=$R FIX=$FX/lb-private.json CLICK='Biggest meeting'; URL=$L 
 C=${U}community; R="community?find=$FX/com-rich.json"; URL=$C r community
 URL=$C r com-rich STUB=$R; URL=$C r light-com STUB=$R THEME=light; URL=$C r com-rich-low STUB=$R EVAL='window.scrollTo(0,700)'
 URL=$C r com-live STUB=$R CLICK='Live now'; URL=$C r com-none STUB="community?find=$FX/com-none.json"; URL=$C r com-none-low STUB="community?find=$FX/com-none.json" EVAL="window.scrollTo(0,400)"
+# Help (the rig's own; Olex AI answers, not solved and solved; sent to the team; past requests)
+HL=${U}help; Q="const t=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'How do I record only the sound?');t.dispatchEvent(new Event('input',{bubbles:true}));new Promise((r)=>setTimeout(()=>{[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='Ask').click();setTimeout(r,800)},100))"
+URL=$HL r help; URL=$HL r light-help THEME=light; URL=$HL r help-tk FIX=$FX/help-tk.json
+URL=$HL r help-ans STUB=meet/dash=$FX/help-ans.json EVAL="$Q"; URL=$HL r help-ok STUB=meet/dash=$FX/help-ok.json EVAL="$Q"
+URL=$HL r help-sent STUB=meet/dash=$FX/help-ans.json EVAL="$Q.then(()=>new Promise((r)=>{[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='Send to the Olexweb team').click();setTimeout(r,1500)}))"
+URL=$HL r help-tk-low FIX=$FX/help-tk.json EVAL="window.scrollTo(0,500)"; URL=$HL r help-ans-low STUB=meet/dash=$FX/help-ans.json EVAL="$Q.then(()=>window.scrollTo(0,400))"

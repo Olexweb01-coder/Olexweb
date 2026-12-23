@@ -156,6 +156,25 @@ class Shots {
     @Test fun comNone() = com("com-none", "com-none")
     @Test fun comNoneLow() = com("com-none-low", "com-none", 400f)
     @Test fun lightCom() = light { com("light-com", "com-rich") }
+    // Help: the rig's own; Olex AI's answer (not solved, solved); sent to the team; past requests
+    private val helpQ = "How do I record only the sound?"
+    private fun helpShot(name: String, fx: String? = null, scroll: Float = 0f, set: (com.olexweb.meet.app.screens.HelpState) -> Unit = {}) {
+        com.olexweb.meet.app.look.Dom.startScroll = scroll
+        try { shotOf(name) {
+            val c = ctx(); if (fx != null) { val j = json("../tools/check/pops-fx/$fx.json"); j.keys().forEach { k -> c.h!!.put(k, j.get(k)) } }
+            val hs = com.olexweb.meet.app.screens.HelpState(); set(hs)
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, help = hs), "help")
+        } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f }
+    }
+    private fun answered(fx: String): (com.olexweb.meet.app.screens.HelpState) -> Unit = { hs -> val r = json("../tools/check/pops-fx/$fx.json"); hs.q = helpQ; hs.a = r.getString("answer"); hs.solved = r.getBoolean("solved") }
+    @Test fun help() = helpShot("help")
+    @Test fun lightHelp() = light { helpShot("light-help") }
+    @Test fun helpTk() = helpShot("help-tk", "help-tk")
+    @Test fun helpTkLow() = helpShot("help-tk-low", "help-tk", 500f)
+    @Test fun helpAns() = helpShot("help-ans", set = answered("help-ans"))
+    @Test fun helpAnsLow() = helpShot("help-ans-low", scroll = 400f, set = answered("help-ans"))
+    @Test fun helpOk() = helpShot("help-ok", set = answered("help-ok"))
+    @Test fun helpSent() = helpShot("help-sent") { it.q = helpQ; it.sent = true }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

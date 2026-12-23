@@ -525,7 +525,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 capitalization = if (f.kind == "caps") androidx.compose.ui.text.input.KeyboardCapitalization.Characters else androidx.compose.ui.text.input.KeyboardCapitalization.None,
                                 autoCorrectEnabled = f.kind != "caps",
-                                keyboardType = when (f.kind) { "email" -> androidx.compose.ui.text.input.KeyboardType.Email; "password" -> androidx.compose.ui.text.input.KeyboardType.Password; "number", "code" -> androidx.compose.ui.text.input.KeyboardType.Number; else -> androidx.compose.ui.text.input.KeyboardType.Text },
+                                keyboardType = when (f.kind) { "email" -> androidx.compose.ui.text.input.KeyboardType.Email; "password" -> androidx.compose.ui.text.input.KeyboardType.Password; "number", "code" -> androidx.compose.ui.text.input.KeyboardType.Number; "tel" -> androidx.compose.ui.text.input.KeyboardType.Phone; else -> androidx.compose.ui.text.input.KeyboardType.Text },
                                 imeAction = if (area) androidx.compose.ui.text.input.ImeAction.Default else if (f.onDone != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Next),
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { f.onDone?.invoke() }),
                         )

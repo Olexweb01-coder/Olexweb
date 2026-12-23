@@ -363,6 +363,24 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         pick = sched.pick,
     )
 
+    // ---- Help (HelpPage.jsx): Olex AI first, then the Olexweb team
+    /** MeetApp.jsx openWhatsNew(): every update, in the What's new window */
+    fun whatsNew() { s.drawer = false; s.pops.ann = "all" }
+    val helpA get() = com.olexweb.meet.app.screens.HelpActions(
+        ask = { val hs = s.help; if (hs.q.isNotBlank()) { hs.busy = "help"; act.lifecycleScope.launch {
+            runCatching { call("/api/meet/dash", JSONObject().put("action", "help").put("question", hs.q)) }
+                .onSuccess { r -> hs.a = r.optString("answer"); hs.solved = r.optBoolean("solved") }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") }
+            hs.busy = "" } } },
+        toTeam = { val hs = s.help; hs.busy = "ticket"; act.lifecycleScope.launch {
+            val phone = hs.phone.ifEmpty { s.home?.optJSONObject("dash")?.optString("phone")?.takeIf { it != "null" } ?: "" }
+            runCatching { call("/api/meet/dash", JSONObject().put("action", "ticket").put("question", hs.q).put("aiAnswer", hs.a ?: "").put("phone", phone)) }
+                .onSuccess { hs.sent = true; reloadHome() }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") }
+            hs.busy = "" } },
+        tour = { startTour() },
+        whatsNew = { whatsNew() },
+        open = { openLink(it) },
+    )
+
     // ---- Billing (HelpPage.jsx BillingPage)
     /** A payment page was opened in the browser: when the app comes back, its plan and payments are read again. */
     var paying = false
