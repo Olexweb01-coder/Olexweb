@@ -17,6 +17,9 @@ class Ctx(
     val nav: (String) -> Unit = {}, val startNow: (String) -> Unit = {}, val openRoom: () -> Unit = {}, val open: (String) -> Unit = {},
     val toast: (String) -> Unit = {}, val copy: (String) -> Unit = {}, val picture: (String?) -> String? = { it },
     val morePast: Int = 0, val meet: MeetingActions = MeetingActions(), val mem: MemoryState = MemoryState(), val memGo: () -> Unit = {},
+    val toastText: String = "", val newMenu: Boolean = false, val setNewMenu: (Boolean) -> Unit = {}, val askPro: (String) -> Unit = {},
+    val overlay: (com.olexweb.meet.app.look.E.() -> Unit)? = null,   // a window over the app
+    val sched: Sched? = null, val schedA: SchedActions? = null,
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
@@ -85,7 +88,7 @@ fun E.menu(ctx: Ctx, page: String, onMenu: (Boolean) -> Unit) {
     val h0 = ctx.h; val lvl = h0?.optJSONObject("level"); val me = h0?.optJSONObject("me")
     h("aside", "sb") {
         h("a", "brand", click = { ctx.nav("home") }) { draw("img", "", mapOf()) { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
-        h("button", "btn newbtn", click = { onMenu(false); ctx.open("new") }) { i("plus"); t("New meeting") }
+        h("button", "btn newbtn", click = { onMenu(false); ctx.setNewMenu(true) }) { i("plus"); t("New meeting") }
         for (p in PAGES) {
             if (p[0].startsWith("-")) { h("div", "sl") { t(p[0].drop(1)) }; continue }
             h("a", if (page == p[0]) "nl on" else "nl", click = { if (p[0] != "room" && p[0] != "whatsnew") onMenu(false); ctx.nav(p[0]) }) {

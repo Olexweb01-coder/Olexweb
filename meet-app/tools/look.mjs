@@ -1,5 +1,6 @@
 // Takes Meet's look from its own source and writes it into the app, so the app never drifts from Meet:
-//   app/meet/meet.css, pub.css, app.css, site.css (the order app/meet/layout.js loads them)
+//   app/meet/meet.css, pub.css, app.css, site.css (the order app/meet/layout.js loads them), then the <style> parts
+//   inside components/meet
 //                              -> CssData.kt (every rule: selector, the screen sizes it applies to, its values)
 //   components/meet/app/icons.jsx -> Icons.kt (every icon's drawing)
 // Run from the repo root after any change to those files:  node meet-app/tools/look.mjs
@@ -15,6 +16,14 @@ const ua = postcss.parse(fs.readFileSync('meet-app/tools/ua.css', 'utf8'))
 ua.walkRules((r) => { const props = []; r.walkDecls((d) => props.push([d.prop, d.value])); for (const sel of r.selectors) rules.push([sel.trim(), 'ua', props]) })
 const SHEETS = ['app/meet/meet.css', 'app/meet/pub.css', 'app/meet/app.css', 'app/meet/site.css']
 const root = postcss.root(); for (const f of SHEETS) root.append(postcss.parse(fs.readFileSync(f, 'utf8')).nodes)
+// styles that Meet's components carry themselves (<style> inside a component, like the join-details form): they come after
+// the sheets in the page, so they come after them here too
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(d + '/' + e.name) : e.name.endsWith('.jsx') ? [d + '/' + e.name] : []).sort()
+for (const f of walk('components/meet')) {
+  const js = fs.readFileSync(f, 'utf8')
+  const found = [...js.matchAll(/(?:__html:\s*(?:[A-Z_]+\s*\+\s*)?|const\s+[A-Z_]*CSS\s*=\s*)`([^`]*)`/g), ...js.matchAll(/<style>\{'([^']*)'\}<\/style>/g)].map((m) => m[1])
+  for (const css of found) if (!css.includes('${') && /\{[^}]*:[^}]*\}/.test(css)) { try { root.append(postcss.parse(css).nodes) } catch (e) { console.error('skipped a style in', f, e.message) } }
+}
 root.walkRules((r) => {
   let media = '', p = r.parent
   while (p && p.type !== 'root') { if (p.type === 'atrule' && p.name === 'media') media = p.params; if (p.type === 'atrule' && p.name === 'keyframes') return; p = p.parent }

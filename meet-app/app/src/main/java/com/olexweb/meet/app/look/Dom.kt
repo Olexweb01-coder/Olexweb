@@ -251,13 +251,18 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 layout(w, h) { ps.forEach { it.place(0, 0) } }
             }
         }
-        s.e.tag == "input" || s.e.tag == "textarea" -> {
+        s.e.tag == "input" && s.e.attrs["type"] == "checkbox" -> Flow(s, inset, m.drawBehind { Checkbox.draw(this, s.e.attrs.containsKey("checked"), st) }) { }
+        s.e.tag == "input" || s.e.tag == "textarea" || s.e.tag == "select" -> {
             val ph = remember(s) { Css.of(s.node.variant(pseudo = "placeholder"), Style.screen, st) }
             val f = s.e.field
             val value = f?.value ?: s.e.attrs["value"] ?: ""
             val shown = if (f?.kind == "password") "\u2022".repeat(value.length) else value
-            Flow(s, inset, m) {
-                Box {
+            val arrow = s.e.tag == "select" && st["appearance"] != "none"
+            // Chrome's date, time and drop-down boxes are a little taller inside than a text box (measured at 15 px: +1.5 and +0.5)
+            val extra = when { s.e.tag == "select" -> 0.5f; s.e.attrs["type"] == "date" || s.e.attrs["type"] == "time" || s.e.attrs["type"] == "button" -> 1.5f; else -> 0f } * st.fontSize() / 15f
+            Flow(s, inset, if (arrow) m.drawBehind { Checkbox.arrow(this, st, inset) } else m) {
+                // Chrome starts a drop-down list's words a little further in (3 px)
+                Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp) else Modifier)) {
                     Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = 1, softWrap = false)
                     if (f != null) {
                         // the typing itself: Android's own text box, see-through, over the drawn text (so the letters stay where the website puts them)
@@ -358,10 +363,11 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val padL = px(inset[3]); val padR = px(inset[1]); val padT = px(inset[0]); val padB = px(inset[2])
         // our own width: what the parent allows, or the CSS width
         val maxW = if (cons.hasBoundedWidth) cons.maxWidth.toFloat() else Float.POSITIVE_INFINITY
-        var ownW: Float? = len("width", maxW)?.takeIf { st["width"] != "auto" }
-        len("max-width", maxW)?.let { mw -> ownW = min(ownW ?: maxW, mw) }
-        if (ownW?.isFinite() != true) ownW = null
         val fixedW = cons.hasFixedWidth
+        // when the parent has already sized us (a flex or grid item), that is our width: percentages were the parent's to resolve
+        var ownW: Float? = if (fixedW) maxW else len("width", maxW)?.takeIf { st["width"] != "auto" }
+        if (!fixedW) len("max-width", maxW)?.let { mw -> ownW = min(ownW ?: maxW, mw) }
+        if (ownW?.isFinite() != true) ownW = null
         val innerMax = ((ownW ?: maxW) - padL - padR).coerceAtLeast(0f)
         // our definite content height, for children with height:100% and the like
         val defH: Float? = (s.box()?.st?.get("height")?.takeIf { it != "auto" && !it.endsWith("%") }?.let { Style.len(it, fs, 0f)?.times(dp) } ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)?.let { it - padT - padB }
@@ -490,7 +496,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                 }
             }
             "grid", "inline-grid" -> {
-                var tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp)
+                var tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size)
                 val n = max(1, tracks.size)
                 // shrink-to-fit (a badge, a floating box): as wide as its content, like the browser
                 var innerMax = innerMax
@@ -498,7 +504,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     val cols = FloatArray(n)
                     flow.forEachIndexed { idx, (m, k) -> val mg = margins(k); cols[idx % n] = max(cols[idx % n], (childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) + mg[1] + mg[3]) }
                     val natural = cols.sum() + gapCol * (n - 1)
-                    if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp) }
+                    if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size) }
                 }
                 // a fixed height: the rows share it (one row takes it all, like align-content: normal)
                 val boxH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else minH(s).takeIf { it > 0f })?.let { it - padT - padB }
@@ -562,10 +568,12 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val h = hh.coerceIn(cons.minHeight.toFloat(), if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else Float.MAX_VALUE)
         // absolute boxes (and ::after decorations) are placed against our padding box
         val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w, h, padL, padT, dp) }
+        // a <button> taller than its words keeps them in the middle (the browser centres a button's content)
+        val mid = if (s.e.tag == "button" && s.display.let { it != "flex" && it != "inline-flex" && it != "grid" && it != "inline-grid" }) ((h - padT - padB - contentH) / 2f).coerceAtLeast(0f).roundToInt() else 0
         layout(w.roundToInt(), h.roundToInt()) {
             val behind = absPlaced.filterIndexed { i, _ -> (abs[i].second?.st?.get("z-index")?.toIntOrNull() ?: 0) < 0 }
             behind.forEach { (p, x, y) -> p.place(x, y) }
-            placed.forEach { (p, x, y) -> p.place(x, y) }
+            placed.forEach { (p, x, y) -> p.place(x, y + mid) }
             absPlaced.filter { it !in behind }.forEach { (p, x, y) -> p.place(x, y) }
         }
     }
@@ -622,13 +630,15 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
 /** grid-template-columns: fr, px, auto, minmax(), repeat(). */
 object Grid {
     sealed class T { data class Fr(val f: Float) : T(); data class Px(val v: Float) : T(); object Auto : T() }
-    fun tracks(v: String, innerMax: Float, gap: Float, fs: Float, dp: Float): List<T> {
+    fun tracks(v: String, innerMax: Float, gap: Float, fs: Float, dp: Float, items: Int = 1): List<T> {
         if (v == "none") return listOf(T.Fr(1f))
         var s = v
         Regex("repeat\\((\\d+),\\s*([^()]*(?:\\([^()]*\\))?)\\)").findAll(v).forEach { m -> s = s.replace(m.value, List(m.groupValues[1].toInt()) { m.groupValues[2] }.joinToString(" ")) }
         Regex("repeat\\(auto-(fill|fit),\\s*minmax\\(([^,]+),([^)]+)\\)\\)").find(s)?.let { m ->
             val minW = (Style.len(m.groupValues[2].trim(), fs, 0f) ?: 100f) * dp
-            val n = max(1, ((innerMax + gap) / (minW + gap)).toInt()); return List(n) { T.Fr(1f) }
+            // as many as fit; auto-fit folds away the empty ones, so never more than there are items
+            val fit = if (minW + gap <= 0f || innerMax.isInfinite() || innerMax > 1e7f) items else ((innerMax + gap) / (minW + gap)).toInt()
+            val n = max(1, if (m.groupValues[1] == "fit") minOf(fit, max(1, items)) else minOf(fit, 1000)); return List(n) { T.Fr(1f) }
         }
         val parts = mutableListOf<String>(); var depth = 0; var cur = StringBuilder()
         for (ch in s) { if (ch == '(') depth++; if (ch == ')') depth--; if (ch == ' ' && depth == 0) { if (cur.isNotBlank()) parts += cur.toString(); cur = StringBuilder() } else cur.append(ch) }
@@ -658,4 +668,31 @@ internal fun outline(st: Style): Triple<Float, Float, Int>? {
     if (style == null || style == "none") return null
     val width = w ?: 3f; if (width <= 0f) return null
     return Triple(width, st["outline-offset"]?.let { Style.len(it, st.fontSize(), 0f) } ?: 0f, col ?: st.color() ?: 0xff000000.toInt())
+}
+
+/** The browser's own checkbox and the arrow of a drop-down list (Chrome's drawing, in Meet's accent colour). */
+internal object Checkbox {
+    fun draw(d: androidx.compose.ui.graphics.drawscope.DrawScope, on: Boolean, st: Style) = with(d) {
+        val k = density; val r = 2f * k
+        val accent = st["accent-color"]?.let { CssValue.color(it) }?.let { Color(it) } ?: Color(0xff1a73e8)
+        if (on) {
+            drawRoundRect(accent, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
+            val w = size.width; val h = size.height
+            val p = androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.22f, h * 0.52f); lineTo(w * 0.42f, h * 0.72f); lineTo(w * 0.78f, h * 0.30f) }
+            // Chrome picks a dark tick on a light accent and a white one on a dark accent
+            val light = accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f
+            drawPath(p, if (light) Color(0xff000000) else Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f * k, cap = androidx.compose.ui.graphics.StrokeCap.Square))
+        } else {
+            val dark = st["color-scheme"]?.contains("dark") == true
+            drawRoundRect(if (dark) Color(0xff3b3b3b) else Color.White, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
+            drawRoundRect(if (dark) Color(0xff858585) else Color(0xff767676), topLeft = androidx.compose.ui.geometry.Offset(0.5f * k, 0.5f * k), size = androidx.compose.ui.geometry.Size(size.width - k, size.height - k),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(k))
+        }
+    }
+    // measured on Chrome: centre 9.25 px from the right edge, 6.5 px wide, 3.2 px tall, 2.2 px thick
+    fun arrow(d: androidx.compose.ui.graphics.drawscope.DrawScope, st: Style, inset: FloatArray) = with(d) {
+        val k = density; val cx = size.width - 9.25f * k; val cy = size.height / 2f
+        val p = androidx.compose.ui.graphics.Path().apply { moveTo(cx - 3.25f * k, cy - 1.6f * k); lineTo(cx, cy + 1.6f * k); lineTo(cx + 3.25f * k, cy - 1.6f * k) }
+        drawPath(p, Color(st.color() ?: 0xff000000.toInt()), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    }
 }

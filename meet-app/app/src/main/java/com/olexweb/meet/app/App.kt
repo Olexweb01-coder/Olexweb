@@ -12,6 +12,8 @@ import com.olexweb.meet.app.screens.Ctx
 import com.olexweb.meet.app.screens.home
 import com.olexweb.meet.app.screens.meetings
 import com.olexweb.meet.app.screens.memory
+import com.olexweb.meet.app.screens.sheet
+import com.olexweb.meet.app.screens.lockedFor
 import com.olexweb.meet.app.screens.menu
 import com.olexweb.meet.app.screens.topBar
 
@@ -26,6 +28,17 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
             h("div", "page on") { when (page) { "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
         }
     }
+    ctx.overlay?.invoke(this)
+    if (ctx.newMenu) sheet("New meeting", { ctx.setNewMenu(false) }) {
+        val locked = lockedFor(ctx.h)
+        h("button", "opt", click = { ctx.startNow("audio") }) { h("span", "ni bg-b") { i("mic") }; h("span") { h("b") { t("Start a meeting now") }; h("br"); h("small") { t("Audio first, light on data. You can still share your screen") } } }
+        h("button", "opt", click = { if (locked) { ctx.setNewMenu(false); ctx.askPro("Video meetings") } else ctx.startNow("video") }) {
+            h("span", "ni bg-g") { i("video") }; h("span") { h("b") { t("Start a video meeting now") }; if (locked) h("b", "probadge") { t("PRO") }; h("br"); h("small") { t("Everyone can turn on their camera") } }
+        }
+        h("button", "opt", click = { ctx.setNewMenu(false); ctx.openRoom() }) { h("span", "ni bg-v") { i("door") }; h("span") { h("b") { t("Open my room") }; h("br"); h("small") { t("Your own link that never changes") } } }
+        h("button", "opt", click = { ctx.setNewMenu(false); ctx.nav("schedule") }) { h("span", "ni bg-o") { i("cal") }; h("span") { h("b") { t("Schedule a meeting") }; h("br"); h("small") { t("Pick a time, share the invite") } } }
+    }
+    if (ctx.toastText.isNotEmpty()) h("p", "toast", attrs = mapOf("role" to "status")) { t(ctx.toastText) }
 }
 
 @Composable

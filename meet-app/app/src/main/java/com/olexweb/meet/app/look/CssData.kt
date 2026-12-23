@@ -5,6 +5,7 @@ internal object CssData {
     val rules: List<CssRule> by lazy { part0() + part1() + part2() + part3() + part4() + part5() + part6() + part7() + part8() + part9() + part10() + part11() + part12() + part13() }
     private fun part0(): List<CssRule> = listOf(
         CssRule("html", "ua", listOf("font-size" to "16px", "line-height" to "normal", "color" to "#000")),
+        CssRule("html", "ua", listOf("color-scheme" to "dark")),
         CssRule("html", "ua", listOf("--font-hubot" to "hubot, \"hubot Fallback\"", "--font-mona" to "mona, \"mona Fallback\"", "--font-manrope" to "manrope, \"manrope Fallback\"")),
         CssRule("h1", "ua", listOf("display" to "block", "font-size" to "2em", "font-weight" to "700", "margin" to ".67em 0")),
         CssRule("h2", "ua", listOf("display" to "block", "font-size" to "1.5em", "font-weight" to "700", "margin" to ".83em 0")),
@@ -22,6 +23,8 @@ internal object CssData {
         CssRule("textarea", "ua", listOf("display" to "inline-block", "padding" to "1px 2px", "border" to "2px inset #767676", "background" to "#fff", "font-size" to "13.333px", "color" to "#000")),
         CssRule("select", "ua", listOf("display" to "inline-block", "padding" to "1px 2px", "border" to "2px inset #767676", "background" to "#fff", "font-size" to "13.333px", "color" to "#000")),
         CssRule("input::placeholder", "ua", listOf("color" to "#757575")),
+        CssRule("input[type=checkbox]", "ua", listOf("margin" to "3px 3px 3px 4px", "padding" to "0", "border" to "0", "box-sizing" to "border-box")),
+        CssRule("input[type=radio]", "ua", listOf("margin" to "3px 3px 3px 4px", "padding" to "0", "border" to "0", "box-sizing" to "border-box")),
         CssRule("a", "ua", listOf("color" to "#0000ee")),
         CssRule("code", "ua", listOf("font-family" to "monospace")),
         CssRule("br", "ua", listOf("display" to "block")),
@@ -150,12 +153,12 @@ internal object CssData {
         CssRule(".mt-zbar button:disabled", "", listOf("opacity" to ".35", "cursor" to "default")),
         CssRule(".mt-zbar button:not(:disabled):hover", "", listOf("background" to "rgba(255,255,255,.1)")),
         CssRule(".mt-zbar .mt-zfit", "", listOf("font-size" to "13px", "min-width" to "44px")),
-        CssRule(".mt-zhint", "", listOf("position" to "absolute", "left" to "50%", "top" to "12px", "transform" to "translateX(-50%)", "padding" to "6px 12px", "border-radius" to "999px", "background" to "rgba(10,11,10,.78)", "color" to "#eef3ea", "font-size" to "13px", "white-space" to "nowrap", "pointer-events" to "none", "z-index" to "2")),
-        CssRule(".mt-panel", "", listOf("width" to "340px", "flex" to "none", "display" to "flex", "flex-direction" to "column", "min-height" to "0", "border-radius" to "20px", "background" to "var(--tile)", "border" to "1px solid var(--line)")),
-        CssRule(".mt-panel-h", "", listOf("display" to "flex", "align-items" to "center", "justify-content" to "space-between", "padding" to "12px 10px 8px 16px")),
-        CssRule(".mt-panel-h h2", "", listOf("margin" to "0", "font-size" to "15.5px", "font-weight" to "700"))
+        CssRule(".mt-zhint", "", listOf("position" to "absolute", "left" to "50%", "top" to "12px", "transform" to "translateX(-50%)", "padding" to "6px 12px", "border-radius" to "999px", "background" to "rgba(10,11,10,.78)", "color" to "#eef3ea", "font-size" to "13px", "white-space" to "nowrap", "pointer-events" to "none", "z-index" to "2"))
     )
     private fun part1(): List<CssRule> = listOf(
+        CssRule(".mt-panel", "", listOf("width" to "340px", "flex" to "none", "display" to "flex", "flex-direction" to "column", "min-height" to "0", "border-radius" to "20px", "background" to "var(--tile)", "border" to "1px solid var(--line)")),
+        CssRule(".mt-panel-h", "", listOf("display" to "flex", "align-items" to "center", "justify-content" to "space-between", "padding" to "12px 10px 8px 16px")),
+        CssRule(".mt-panel-h h2", "", listOf("margin" to "0", "font-size" to "15.5px", "font-weight" to "700")),
         CssRule(".mt-x", "", listOf("display" to "grid", "place-items" to "center", "width" to "38px", "height" to "38px", "border-radius" to "50%", "border" to "0", "background" to "transparent", "cursor" to "pointer", "color" to "var(--dim)")),
         CssRule(".mt-x:hover", "", listOf("background" to "rgba(242,239,233,.06)", "color" to "var(--paper)")),
         CssRule(".mt-chat", "", listOf("flex" to "1", "min-height" to "0", "display" to "flex", "flex-direction" to "column")),
@@ -302,12 +305,12 @@ internal object CssData {
         CssRule(".mh-quiet", "", listOf("border-color" to "transparent", "color" to "var(--dim)")),
         CssRule(".mh-link", "", listOf("border" to "0", "color" to "var(--green)", "padding" to "12px 18px")),
         CssRule(".mh-link:disabled", "", listOf("color" to "var(--faint)", "opacity" to "1")),
-        CssRule(".mh-sm", "", listOf("padding" to "8px 14px", "font-size" to "14px")),
-        CssRule(".mh-me", "", listOf("position" to "relative")),
-        CssRule(".mh-me summary", "", listOf("list-style" to "none", "cursor" to "pointer", "border-radius" to "50%")),
-        CssRule(".mh-me summary::-webkit-details-marker", "", listOf("display" to "none"))
+        CssRule(".mh-sm", "", listOf("padding" to "8px 14px", "font-size" to "14px"))
     )
     private fun part2(): List<CssRule> = listOf(
+        CssRule(".mh-me", "", listOf("position" to "relative")),
+        CssRule(".mh-me summary", "", listOf("list-style" to "none", "cursor" to "pointer", "border-radius" to "50%")),
+        CssRule(".mh-me summary::-webkit-details-marker", "", listOf("display" to "none")),
         CssRule(".mh-me summary img", "", listOf("width" to "36px", "height" to "36px", "border-radius" to "50%", "display" to "grid", "place-items" to "center", "background" to "var(--tile2)", "font-style" to "normal", "font-weight" to "800", "object-fit" to "cover")),
         CssRule(".mh-me summary i", "", listOf("width" to "36px", "height" to "36px", "border-radius" to "50%", "display" to "grid", "place-items" to "center", "background" to "var(--tile2)", "font-style" to "normal", "font-weight" to "800", "object-fit" to "cover")),
         CssRule(".mh-me-menu", "", listOf("position" to "absolute", "right" to "0", "top" to "calc(100% + 8px)", "z-index" to "20", "min-width" to "230px", "display" to "grid", "gap" to "4px", "padding" to "12px", "border-radius" to "16px", "background" to "var(--tile2)", "border" to "1px solid var(--line)", "box-shadow" to "0 18px 40px rgba(0,0,0,.45)")),
@@ -454,12 +457,12 @@ internal object CssData {
         CssRule(".bk-times button", "", listOf("appearance" to "none", "border" to "1px solid var(--line)", "background" to "transparent", "color" to "var(--paper)", "font" to "inherit", "font-size" to "14px", "font-weight" to "600", "padding" to "9px 14px", "border-radius" to "999px", "cursor" to "pointer")),
         CssRule(".bk-days button[aria-pressed=true]", "", listOf("background" to "var(--green)", "color" to "#0e1a0b", "border-color" to "var(--green)")),
         CssRule(".bk-times button[aria-pressed=true]", "", listOf("background" to "var(--green)", "color" to "#0e1a0b", "border-color" to "var(--green)")),
-        CssRule(".bk-form", "", listOf("display" to "grid", "margin-top" to "6px")),
-        CssRule(".bk-pick", "", listOf("margin" to "0 0 12px", "font-weight" to "700")),
-        CssRule(".bk-wide", "", listOf("width" to "100%")),
-        CssRule(".bk-trap", "", listOf("position" to "absolute", "left" to "-9999px", "width" to "1px", "height" to "1px", "overflow" to "hidden"))
+        CssRule(".bk-form", "", listOf("display" to "grid", "margin-top" to "6px"))
     )
     private fun part3(): List<CssRule> = listOf(
+        CssRule(".bk-pick", "", listOf("margin" to "0 0 12px", "font-weight" to "700")),
+        CssRule(".bk-wide", "", listOf("width" to "100%")),
+        CssRule(".bk-trap", "", listOf("position" to "absolute", "left" to "-9999px", "width" to "1px", "height" to "1px", "overflow" to "hidden")),
         CssRule(".mt-tile", "", listOf("transition" to "border-color .35s ease,box-shadow .35s ease")),
         CssRule(".mt-audiochip", "", listOf("opacity" to ".8", "cursor" to "default")),
         CssRule(".mt-after", "", listOf("display" to "grid", "gap" to "14px", "margin-top" to "18px")),
@@ -606,12 +609,12 @@ internal object CssData {
         CssRule(".mt-eyebrow", "", listOf("justify-self" to "start", "display" to "inline-flex", "align-items" to "center", "gap" to "7px", "padding" to "5px 12px", "border-radius" to "999px", "background" to "rgba(143,227,106,.12)", "border" to "1px solid rgba(143,227,106,.3)", "color" to "var(--green)", "font-weight" to "750", "font-size" to "12.5px", "margin-bottom" to "12px")),
         CssRule(".mt-eyebrow:before", "", listOf("content" to "\"\"", "width" to "7px", "height" to "7px", "border-radius" to "50%", "background" to "var(--green)", "box-shadow" to "0 0 0 4px rgba(143,227,106,.18)")),
         CssRule(".mt-lob2 .mt-h", "", listOf("font-size" to "clamp(28px,3.6vw,44px)")),
-        CssRule(".mt-trust", "", listOf("margin" to "12px 0 0", "color" to "var(--faint)", "font-size" to "12.5px", "text-align" to "center")),
-        CssRule(".mt-solo .mt-card:not(.mt-lob2)", "", listOf("text-align" to "left", "padding" to "28px", "border-radius" to "26px", "background" to "var(--tile)", "border" to "1px solid var(--line)", "box-shadow" to "0 24px 70px rgba(0,0,0,.4)")),
-        CssRule(".mt-lob2 .mt-lobby", "(max-width:860px)", listOf("grid-template-columns" to "minmax(0,1fr)")),
-        CssRule(".mt-gl", "(max-width:860px)", listOf("position" to "static", "order" to "0"))
+        CssRule(".mt-trust", "", listOf("margin" to "12px 0 0", "color" to "var(--faint)", "font-size" to "12.5px", "text-align" to "center"))
     )
     private fun part4(): List<CssRule> = listOf(
+        CssRule(".mt-solo .mt-card:not(.mt-lob2)", "", listOf("text-align" to "left", "padding" to "28px", "border-radius" to "26px", "background" to "var(--tile)", "border" to "1px solid var(--line)", "box-shadow" to "0 24px 70px rgba(0,0,0,.4)")),
+        CssRule(".mt-lob2 .mt-lobby", "(max-width:860px)", listOf("grid-template-columns" to "minmax(0,1fr)")),
+        CssRule(".mt-gl", "(max-width:860px)", listOf("position" to "static", "order" to "0")),
         CssRule(".mt-gr", "(max-width:860px)", listOf("order" to "1")),
         CssRule(".mt-card.mt-lob2", "(max-width:860px)", listOf("max-width" to "560px")),
         CssRule(".mt-back span", "(max-width:520px)", listOf("display" to "none")),
@@ -758,12 +761,12 @@ internal object CssData {
         CssRule(".mt-recbadge.mt-notesbadge:not(.mt-secbtn) .mt-ts", "(max-width:480px)", listOf("display" to "none")),
         CssRule(".mt-recbadge.mt-notesbadge:not(.mt-secbtn)", "(max-width:480px)", listOf("gap" to "0", "padding" to "3px 6px")),
         CssRule(".mt-title>b", "(max-width:480px)", listOf("flex" to "1 1 auto", "min-width" to "0")),
-        CssRule(".mt-title>*:not(b)", "(max-width:480px)", listOf("flex" to "none")),
-        CssRule(".mt-title .mt-time", "(max-width:340px)", listOf("display" to "none")),
-        CssRule(".mt-top .mt-recbadge", "(max-width:340px)", listOf("padding" to "3px 5px", "font-size" to "12px")),
-        CssRule(".mt-top", "(max-width:340px)", listOf("gap" to "5px"))
+        CssRule(".mt-title>*:not(b)", "(max-width:480px)", listOf("flex" to "none"))
     )
     private fun part5(): List<CssRule> = listOf(
+        CssRule(".mt-title .mt-time", "(max-width:340px)", listOf("display" to "none")),
+        CssRule(".mt-top .mt-recbadge", "(max-width:340px)", listOf("padding" to "3px 5px", "font-size" to "12px")),
+        CssRule(".mt-top", "(max-width:340px)", listOf("gap" to "5px")),
         CssRule(".mt-title", "(max-width:340px)", listOf("gap" to "5px")),
         CssRule(".mt-top-end", "(max-width:340px)", listOf("gap" to "5px")),
         CssRule(".mt-native .mt-top", "", listOf("display" to "none")),
@@ -910,12 +913,12 @@ internal object CssData {
         CssRule(".ma .ring>*", "", listOf("width" to "36px", "height" to "36px", "border-radius" to "50%", "display" to "grid", "place-items" to "center", "font-family" to "var(--font-hubot),'Hubot Sans',sans-serif", "font-weight" to "850", "color" to "#111")),
         CssRule(".ma .ring .lv", "", listOf("position" to "absolute", "right" to "-4px", "bottom" to "-4px", "width" to "20px", "height" to "20px", "border-radius" to "7px", "background" to "var(--sun)", "color" to "#3a2a00", "font-size" to "11px", "border" to "2px solid var(--bg)")),
         CssRule(".ma .me b", "", listOf("display" to "block", "font-size" to "14px")),
-        CssRule(".ma .me small", "", listOf("color" to "var(--dim)", "font-size" to "12px")),
-        CssRule(".ma .main", "", listOf("min-width" to "0")),
-        CssRule(".ma .top", "", listOf("position" to "sticky", "top" to "0", "z-index" to "20", "display" to "flex", "align-items" to "center", "gap" to "10px", "padding" to "12px clamp(16px,3vw,32px)", "background" to "color-mix(in srgb,var(--bg) 78%,transparent)", "backdrop-filter" to "blur(16px)", "border-bottom" to "1px solid var(--line)")),
-        CssRule(".ma .search", "", listOf("flex" to "1", "min-width" to "0", "max-width" to "440px", "display" to "flex", "align-items" to "center", "gap" to "10px", "padding" to "10px 14px", "border-radius" to "14px", "background" to "var(--card)", "border" to "1px solid var(--line)", "color" to "var(--faint)", "font-size" to "14px", "white-space" to "nowrap", "overflow" to "hidden"))
+        CssRule(".ma .me small", "", listOf("color" to "var(--dim)", "font-size" to "12px"))
     )
     private fun part6(): List<CssRule> = listOf(
+        CssRule(".ma .main", "", listOf("min-width" to "0")),
+        CssRule(".ma .top", "", listOf("position" to "sticky", "top" to "0", "z-index" to "20", "display" to "flex", "align-items" to "center", "gap" to "10px", "padding" to "12px clamp(16px,3vw,32px)", "background" to "color-mix(in srgb,var(--bg) 78%,transparent)", "backdrop-filter" to "blur(16px)", "border-bottom" to "1px solid var(--line)")),
+        CssRule(".ma .search", "", listOf("flex" to "1", "min-width" to "0", "max-width" to "440px", "display" to "flex", "align-items" to "center", "gap" to "10px", "padding" to "10px 14px", "border-radius" to "14px", "background" to "var(--card)", "border" to "1px solid var(--line)", "color" to "var(--faint)", "font-size" to "14px", "white-space" to "nowrap", "overflow" to "hidden")),
         CssRule(".ma .ib", "", listOf("width" to "42px", "height" to "42px", "border-radius" to "14px", "display" to "grid", "place-items" to "center", "border" to "1px solid var(--line)", "background" to "var(--card)", "position" to "relative", "flex" to "none")),
         CssRule(".ma .ib .dot", "", listOf("position" to "absolute", "top" to "-4px", "right" to "-4px", "min-width" to "20px", "height" to "20px", "border-radius" to "10px", "padding" to "0 5px", "display" to "grid", "place-items" to "center", "font-size" to "11px", "font-weight" to "850", "background" to "var(--coral)", "color" to "#fff", "border" to "2px solid var(--bg)")),
         CssRule(".ma .topav", "", listOf("display" to "flex", "align-items" to "center", "gap" to "8px", "padding" to "4px 12px 4px 4px", "border-radius" to "999px", "border" to "1px solid var(--line)", "background" to "var(--card)", "font-weight" to "700", "font-size" to "14px")),
@@ -1062,12 +1065,12 @@ internal object CssData {
         CssRule(".ma .bd svg", "", listOf("width" to "26px", "height" to "26px")),
         CssRule(".ma .bd.off", "", listOf("background" to "var(--card2)", "color" to "var(--faint)")),
         CssRule(".ma .cards", "", listOf("display" to "grid", "grid-template-columns" to "repeat(auto-fill,minmax(190px,1fr))", "gap" to "14px")),
-        CssRule(".ma .acard", "", listOf("position" to "relative", "aspect-ratio" to "4/5", "border-radius" to "22px", "padding" to "16px", "display" to "flex", "flex-direction" to "column", "justify-content" to "space-between", "overflow" to "hidden", "color" to "#f2efe9", "transition" to "transform .25s var(--ease)")),
-        CssRule(".ma .acard:before", "", listOf("content" to "\"\"", "position" to "absolute", "width" to "180px", "height" to "180px", "border-radius" to "50%", "right" to "-60px", "top" to "-60px", "background" to "rgba(255,255,255,.14)")),
-        CssRule(".ma .acard .big", "", listOf("width" to "54px", "height" to "54px", "border-radius" to "16px", "display" to "grid", "place-items" to "center", "background" to "rgba(255,255,255,.2)")),
-        CssRule(".ma .acard .big svg", "", listOf("width" to "28px", "height" to "28px"))
+        CssRule(".ma .acard", "", listOf("position" to "relative", "aspect-ratio" to "4/5", "border-radius" to "22px", "padding" to "16px", "display" to "flex", "flex-direction" to "column", "justify-content" to "space-between", "overflow" to "hidden", "color" to "#f2efe9", "transition" to "transform .25s var(--ease)"))
     )
     private fun part7(): List<CssRule> = listOf(
+        CssRule(".ma .acard:before", "", listOf("content" to "\"\"", "position" to "absolute", "width" to "180px", "height" to "180px", "border-radius" to "50%", "right" to "-60px", "top" to "-60px", "background" to "rgba(255,255,255,.14)")),
+        CssRule(".ma .acard .big", "", listOf("width" to "54px", "height" to "54px", "border-radius" to "16px", "display" to "grid", "place-items" to "center", "background" to "rgba(255,255,255,.2)")),
+        CssRule(".ma .acard .big svg", "", listOf("width" to "28px", "height" to "28px")),
         CssRule(".ma .acard h4", "", listOf("font-size" to "19px", "line-height" to "1.1")),
         CssRule(".ma .acard small", "", listOf("opacity" to ".8", "font-size" to "12px")),
         CssRule(".ma .acard .who", "", listOf("display" to "flex", "justify-content" to "space-between", "font-size" to "11.5px", "opacity" to ".85")),
@@ -1214,12 +1217,12 @@ internal object CssData {
         CssRule(".ma .earnhero", "(max-width:900px)", listOf("grid-template-columns" to "minmax(0,1fr)", "padding" to "20px", "border-radius" to "24px")),
         CssRule(".ma .earnhero .cring", "(max-width:900px)", listOf("justify-self" to "center")),
         CssRule(".ma .hello>div", "(max-width:900px)", listOf("min-width" to "0")),
-        CssRule(".ma .next", "(max-width:900px)", listOf("gap" to "10px")),
-        CssRule(".ma .challenge", "(max-width:900px)", listOf("grid-template-columns" to "minmax(0,1fr)", "justify-items" to "center", "text-align" to "center")),
-        CssRule(".ma .ld-nav .links", "(max-width:900px)", listOf("display" to "none")),
-        CssRule(".ma .ld-nav .brand span", "(max-width:900px)", listOf("display" to "none"))
+        CssRule(".ma .next", "(max-width:900px)", listOf("gap" to "10px"))
     )
     private fun part8(): List<CssRule> = listOf(
+        CssRule(".ma .challenge", "(max-width:900px)", listOf("grid-template-columns" to "minmax(0,1fr)", "justify-items" to "center", "text-align" to "center")),
+        CssRule(".ma .ld-nav .links", "(max-width:900px)", listOf("display" to "none")),
+        CssRule(".ma .ld-nav .brand span", "(max-width:900px)", listOf("display" to "none")),
         CssRule(".ma .ld-nav .brand:after", "(max-width:900px)", listOf("content" to "\"Meet\"", "font-size" to "18px")),
         CssRule(".ma .ld-nav .signin", "(max-width:900px)", listOf("padding" to "9px 12px")),
         CssRule(".ma .hero", "(max-width:900px)", listOf("grid-template-columns" to "minmax(0,1fr)", "padding-top" to "28px", "gap" to "30px")),
@@ -1366,12 +1369,12 @@ internal object CssData {
         CssRule(".ma .due:first-of-type", "", listOf("border-top" to "0")),
         CssRule(".ma .plan .big", "", listOf("font-family" to "var(--font-hubot),'Hubot Sans',sans-serif", "font-size" to "30px", "font-weight" to "900")),
         CssRule(".ma .plan p", "", listOf("margin" to "4px 0 12px")),
-        CssRule(".ma .newsitem", "", listOf("padding" to "10px 0", "border-top" to "1px solid var(--line)")),
-        CssRule(".ma .newsitem:first-of-type", "", listOf("border-top" to "0")),
-        CssRule(".ma .newsitem p", "", listOf("margin" to "4px 0", "color" to "var(--dim)")),
-        CssRule(".ma .sh-h", "", listOf("display" to "flex", "justify-content" to "space-between", "align-items" to "center", "gap" to "10px"))
+        CssRule(".ma .newsitem", "", listOf("padding" to "10px 0", "border-top" to "1px solid var(--line)"))
     )
     private fun part9(): List<CssRule> = listOf(
+        CssRule(".ma .newsitem:first-of-type", "", listOf("border-top" to "0")),
+        CssRule(".ma .newsitem p", "", listOf("margin" to "4px 0", "color" to "var(--dim)")),
+        CssRule(".ma .sh-h", "", listOf("display" to "flex", "justify-content" to "space-between", "align-items" to "center", "gap" to "10px")),
         CssRule(".ma .sh-h h3", "", listOf("font-size" to "19px")),
         CssRule(".ma .sheet>div", "", listOf("max-height" to "calc(100dvh - 32px)", "overflow" to "auto", "overscroll-behavior" to "contain")),
         CssRule(".ma .sheet>div.wide", "", listOf("width" to "min(640px,100%)")),
@@ -1518,12 +1521,12 @@ internal object CssData {
         CssRule(".ma .sb", "(max-width:900px)", listOf("box-shadow" to "none", "visibility" to "hidden", "transition" to "transform .38s var(--ease),visibility 0s linear .38s,box-shadow .38s")),
         CssRule(".ma .app.drawer .sb", "(max-width:900px)", listOf("box-shadow" to "30px 0 80px rgba(0,0,0,.45)", "visibility" to "visible", "transition" to "transform .38s var(--ease),visibility 0s,box-shadow .38s")),
         CssRule(".ma .mrow.wrap-sm .acts", "(max-width:520px)", listOf("display" to "grid", "grid-template-columns" to "repeat(2,minmax(0,1fr))", "gap" to "8px")),
-        CssRule(".ma .mrow.wrap-sm .acts>.btn", "(max-width:520px)", listOf("width" to "100%", "padding-inline" to "10px")),
-        CssRule(".ma .mrow.wrap-sm .acts>.btn.quiet", "(max-width:520px)", listOf("border-color" to "var(--line)")),
-        CssRule(".ma .acard", "", listOf("gap" to "10px")),
-        CssRule(".ma .acard .big", "", listOf("flex" to "none"))
+        CssRule(".ma .mrow.wrap-sm .acts>.btn", "(max-width:520px)", listOf("width" to "100%", "padding-inline" to "10px"))
     )
     private fun part10(): List<CssRule> = listOf(
+        CssRule(".ma .mrow.wrap-sm .acts>.btn.quiet", "(max-width:520px)", listOf("border-color" to "var(--line)")),
+        CssRule(".ma .acard", "", listOf("gap" to "10px")),
+        CssRule(".ma .acard .big", "", listOf("flex" to "none")),
         CssRule(".ma .acard", "(max-width:600px)", listOf("aspect-ratio" to "auto", "min-height" to "200px")),
         CssRule(".ma .seg", "(max-width:520px)", listOf("display" to "grid", "grid-template-columns" to "repeat(auto-fit,minmax(0,1fr))", "width" to "100%", "border-radius" to "18px")),
         CssRule(".ma .seg:has(>button:nth-child(4))", "(max-width:520px)", listOf("grid-template-columns" to "repeat(2,minmax(0,1fr))")),
@@ -1670,12 +1673,12 @@ internal object CssData {
         CssRule(".ms .chip .ni", "", listOf("width" to "34px", "height" to "34px", "border-radius" to "11px", "display" to "grid", "place-items" to "center", "flex" to "none")),
         CssRule(".ms .c1", "", listOf("left" to "-26px", "top" to "22%")),
         CssRule(".ms .c2", "", listOf("right" to "-20px", "top" to "-16px", "animation-delay" to "-1.5s")),
-        CssRule(".ms .c3", "", listOf("right" to "-14px", "bottom" to "-22px", "animation-delay" to "-3s")),
-        CssRule(".ms .c1", "(max-width:960px)", listOf("left" to "-6px")),
-        CssRule(".ms .c2", "(max-width:960px)", listOf("right" to "-4px")),
-        CssRule(".ms .c3", "(max-width:960px)", listOf("right" to "-4px"))
+        CssRule(".ms .c3", "", listOf("right" to "-14px", "bottom" to "-22px", "animation-delay" to "-3s"))
     )
     private fun part11(): List<CssRule> = listOf(
+        CssRule(".ms .c1", "(max-width:960px)", listOf("left" to "-6px")),
+        CssRule(".ms .c2", "(max-width:960px)", listOf("right" to "-4px")),
+        CssRule(".ms .c3", "(max-width:960px)", listOf("right" to "-4px")),
         CssRule(".ms .react", "", listOf("position" to "absolute", "bottom" to "70px", "left" to "46%", "font-size" to "22px", "animation" to "ms-up 3.4s ease-in infinite", "opacity" to "0")),
         CssRule(".ms .react.r2", "", listOf("left" to "54%", "animation-delay" to "1.2s")),
         CssRule(".ms .react.r3", "", listOf("left" to "40%", "animation-delay" to "2.3s")),
@@ -1822,12 +1825,12 @@ internal object CssData {
         CssRule(".ms .way .ni", "", listOf("width" to "48px", "height" to "48px", "border-radius" to "15px", "display" to "grid", "place-items" to "center")),
         CssRule(".ms .way h3", "", listOf("font-size" to "21px")),
         CssRule(".ms .way p", "", listOf("margin" to "0", "color" to "var(--dim)", "font-size" to "15px")),
-        CssRule(".ms .way .k", "", listOf("font-weight" to "800", "color" to "var(--g)", "font-size" to "14px")),
-        CssRule(".ms .ways", "(max-width:900px)", listOf("grid-template-columns" to "1fr 1fr")),
-        CssRule(".ms .ways", "(max-width:600px)", listOf("grid-template-columns" to "1fr")),
-        CssRule(".ms .timeline", "", listOf("display" to "grid", "grid-template-columns" to "repeat(4,minmax(0,1fr))", "gap" to "14px", "position" to "relative"))
+        CssRule(".ms .way .k", "", listOf("font-weight" to "800", "color" to "var(--g)", "font-size" to "14px"))
     )
     private fun part12(): List<CssRule> = listOf(
+        CssRule(".ms .ways", "(max-width:900px)", listOf("grid-template-columns" to "1fr 1fr")),
+        CssRule(".ms .ways", "(max-width:600px)", listOf("grid-template-columns" to "1fr")),
+        CssRule(".ms .timeline", "", listOf("display" to "grid", "grid-template-columns" to "repeat(4,minmax(0,1fr))", "gap" to "14px", "position" to "relative")),
         CssRule(".ms .timeline div", "", listOf("padding" to "22px", "border-radius" to "22px", "background" to "var(--card)", "border" to "1px solid var(--line)")),
         CssRule(".ms .timeline b", "", listOf("display" to "block", "font-size" to "18px", "margin" to "10px 0 4px")),
         CssRule(".ms .timeline p", "", listOf("margin" to "0", "color" to "var(--dim)", "font-size" to "14.5px")),
@@ -1974,12 +1977,12 @@ internal object CssData {
         CssRule(".ms .lbcard ol", "", listOf("list-style" to "none", "margin" to "0", "padding" to "0", "display" to "grid", "gap" to "8px")),
         CssRule(".ms .lbcard li", "", listOf("display" to "flex", "align-items" to "center", "gap" to "10px", "min-width" to "0")),
         CssRule(".ms .lbcard li a", "", listOf("flex" to "1", "min-width" to "0", "overflow" to "hidden", "text-overflow" to "ellipsis", "white-space" to "nowrap", "font-weight" to "700")),
-        CssRule(".ms .lbcard .n", "", listOf("width" to "28px", "height" to "28px", "border-radius" to "9px", "display" to "grid", "place-items" to "center", "background" to "var(--card2)", "font-weight" to "850", "font-size" to "13px", "flex" to "none")),
-        CssRule(".ms .lbcard .n.top", "", listOf("background" to "var(--gold)", "color" to "#2a1f00")),
-        CssRule(".ms .phero h1 .grad:empty", "", listOf("display" to "none")),
-        CssRule(".ms .btn", "", listOf("max-width" to "100%"))
+        CssRule(".ms .lbcard .n", "", listOf("width" to "28px", "height" to "28px", "border-radius" to "9px", "display" to "grid", "place-items" to "center", "background" to "var(--card2)", "font-weight" to "850", "font-size" to "13px", "flex" to "none"))
     )
     private fun part13(): List<CssRule> = listOf(
+        CssRule(".ms .lbcard .n.top", "", listOf("background" to "var(--gold)", "color" to "#2a1f00")),
+        CssRule(".ms .phero h1 .grad:empty", "", listOf("display" to "none")),
+        CssRule(".ms .btn", "", listOf("max-width" to "100%")),
         CssRule(".ms .btn", "(max-width:760px)", listOf("white-space" to "normal", "text-align" to "center", "line-height" to "1.25")),
         CssRule(".ms nav.top .btn", "(max-width:760px)", listOf("white-space" to "nowrap")),
         CssRule(".ms .final>*", "", listOf("min-width" to "0", "max-width" to "100%")),
@@ -2016,7 +2019,48 @@ internal object CssData {
         CssRule(".ms .ptable td:not(:first-child)", "(max-width:600px)", listOf("width" to "60px")),
         CssRule(".ms .ptable th:not(:first-child)", "(max-width:600px)", listOf("width" to "60px")),
         CssRule(".ms .ptable th", "(max-width:600px)", listOf("font-size" to "11.5px", "letter-spacing" to ".04em")),
-        CssRule(".ms .sticky", "", listOf("white-space" to "nowrap"))
+        CssRule(".ms .sticky", "", listOf("white-space" to "nowrap")),
+        CssRule(".gf", "", listOf("display" to "grid", "gap" to "10px", "margin" to "4px 0 14px", "width" to "100%")),
+        CssRule(".gf-on", "", listOf("display" to "flex", "gap" to "10px", "align-items" to "flex-start", "cursor" to "pointer")),
+        CssRule(".gf-on input", "", listOf("margin-top" to "3px")),
+        CssRule(".gf-on span", "", listOf("display" to "grid")),
+        CssRule(".gf-on small", "", listOf("color" to "var(--dim)", "font-size" to "13px")),
+        CssRule(".gf input[type=checkbox]", "", listOf("width" to "17px", "height" to "17px", "accent-color" to "var(--green)", "flex" to "none")),
+        CssRule(".gf-body", "", listOf("display" to "grid", "gap" to "10px", "padding" to "12px 14px", "border-radius" to "14px", "border" to "1px solid var(--line)")),
+        CssRule(".gf-row", "", listOf("display" to "flex", "align-items" to "center", "justify-content" to "space-between", "gap" to "10px", "flex-wrap" to "wrap", "font-size" to "14px", "font-weight" to "600")),
+        CssRule(".gf-row em", "", listOf("font-style" to "normal", "color" to "var(--dim)", "font-weight" to "500")),
+        CssRule(".gf-seg", "", listOf("display" to "flex", "padding" to "3px", "gap" to "2px", "border-radius" to "999px", "border" to "1px solid var(--line)")),
+        CssRule(".gf-seg button", "", listOf("appearance" to "none", "border" to "0", "background" to "none", "color" to "var(--dim)", "padding" to "6px 11px", "border-radius" to "999px", "font" to "inherit", "font-size" to "13px", "font-weight" to "600", "cursor" to "pointer")),
+        CssRule(".gf-seg button[aria-pressed=true]", "", listOf("background" to "rgba(143,227,106,.16)", "color" to "var(--paper)")),
+        CssRule(".gf-check", "", listOf("display" to "flex", "gap" to "10px", "align-items" to "center", "font-size" to "14px", "cursor" to "pointer")),
+        CssRule(".gf-field", "", listOf("display" to "grid", "gap" to "6px")),
+        CssRule(".gf-field span", "", listOf("font-size" to "13px", "font-weight" to "600", "color" to "var(--dim)")),
+        CssRule(".gf-field input", "", listOf("width" to "100%", "padding" to "10px 12px", "border-radius" to "10px", "border" to "1px solid var(--line)", "background" to "transparent", "color" to "inherit", "font" to "inherit", "font-size" to "15px", "color-scheme" to "dark")),
+        CssRule(".gf-field select", "", listOf("width" to "100%", "padding" to "10px 12px", "border-radius" to "10px", "border" to "1px solid var(--line)", "background" to "transparent", "color" to "inherit", "font" to "inherit", "font-size" to "15px", "color-scheme" to "dark")),
+        CssRule(".gf-note", "", listOf("margin" to "0", "font-size" to "13px", "color" to "var(--dim)", "line-height" to "1.5")),
+        CssRule(".ga-modal", "", listOf("position" to "fixed", "inset" to "0", "z-index" to "80", "display" to "grid", "place-items" to "center", "padding" to "16px", "background" to "rgba(0,0,0,.6)")),
+        CssRule(".ga-card", "", listOf("width" to "100%", "max-width" to "960px", "max-height" to "calc(100dvh - 32px)", "overflow" to "auto", "padding" to "22px", "border-radius" to "22px", "background" to "#151815", "color" to "#f2efe9", "border" to "1px solid rgba(242,239,233,.1)", "font-size" to "14.5px")),
+        CssRule(".ga-head", "", listOf("display" to "flex", "align-items" to "center", "justify-content" to "space-between", "gap" to "10px")),
+        CssRule(".ga-head h2", "", listOf("margin" to "0", "font-size" to "20px", "font-weight" to "800")),
+        CssRule(".ga-x", "", listOf("appearance" to "none", "border" to "0", "background" to "none", "color" to "rgba(242,239,233,.64)", "font-size" to "26px", "width" to "40px", "height" to "40px", "border-radius" to "50%", "cursor" to "pointer")),
+        CssRule(".ga-x:hover", "", listOf("background" to "rgba(242,239,233,.06)")),
+        CssRule(".ga-dim", "", listOf("color" to "rgba(242,239,233,.64)", "margin" to "8px 0 14px")),
+        CssRule(".ga-err", "", listOf("color" to "#ef7a6a")),
+        CssRule(".ga-wrap", "", listOf("overflow-x" to "auto", "border-radius" to "14px", "border" to "1px solid rgba(242,239,233,.1)")),
+        CssRule(".ga-table", "", listOf("width" to "100%", "border-collapse" to "collapse", "font-size" to "14px")),
+        CssRule(".ga-table th", "", listOf("padding" to "10px 12px", "text-align" to "left", "border-bottom" to "1px solid rgba(242,239,233,.08)", "white-space" to "nowrap")),
+        CssRule(".ga-table td", "", listOf("padding" to "10px 12px", "text-align" to "left", "border-bottom" to "1px solid rgba(242,239,233,.08)", "white-space" to "nowrap")),
+        CssRule(".ga-table th", "", listOf("font-size" to "12.5px", "color" to "rgba(242,239,233,.64)", "font-weight" to "700", "background" to "rgba(242,239,233,.03)")),
+        CssRule(".ga-table td:last-child", "", listOf("text-align" to "right", "font-variant-numeric" to "tabular-nums")),
+        CssRule(".ga-table th:last-child", "", listOf("text-align" to "right", "font-variant-numeric" to "tabular-nums")),
+        CssRule(".ga-acts", "", listOf("display" to "flex", "gap" to "8px", "flex-wrap" to "wrap", "margin-top" to "16px")),
+        CssRule(".ga-btn", "", listOf("display" to "inline-flex", "align-items" to "center", "padding" to "11px 18px", "border-radius" to "999px", "border" to "1px solid rgba(242,239,233,.2)", "background" to "none", "color" to "#f2efe9", "font" to "inherit", "font-weight" to "700", "text-decoration" to "none", "cursor" to "pointer")),
+        CssRule(".ga-go", "", listOf("background" to "#8fe36a", "border-color" to "#8fe36a", "color" to "#0e1a0b")),
+        CssRule(".ga-quiet", "", listOf("border-color" to "transparent", "color" to "rgba(242,239,233,.64)")),
+        CssRule(".ga-notes", "", listOf("max-width" to "640px")),
+        CssRule(".ga-sum", "", listOf("font-size" to "16px", "line-height" to "1.6", "margin" to "12px 0")),
+        CssRule(".ga-notes h3", "", listOf("margin" to "16px 0 6px", "font-size" to "14px", "color" to "#8fe36a")),
+        CssRule(".ga-notes ul", "", listOf("margin" to "0", "padding-left" to "18px", "display" to "grid", "gap" to "5px", "line-height" to "1.55"))
     )
     val keyframes: Map<String, List<Pair<String, List<Pair<String, String>>>>> by lazy { mapOf(
         "mt-pulse" to listOf("50%" to listOf("box-shadow" to "0 0 0 8px rgba(143,227,106,0)", "opacity" to ".5"), "0%,100%" to listOf("box-shadow" to "0 0 0 0 rgba(143,227,106,.35)")),
@@ -2053,6 +2097,8 @@ internal object CssData {
         "ms-up" to listOf("0%" to listOf("opacity" to "0", "transform" to "translateY(0)"), "15%" to listOf("opacity" to "1"), "100%" to listOf("opacity" to "0", "transform" to "translateY(-150px) rotate(20deg)")),
         "ms-mq" to listOf("to" to listOf("transform" to "translateX(-50%)")),
         "ms-nt" to listOf("to" to listOf("opacity" to "1", "transform" to "none")),
-        "ms-fade" to listOf("from" to listOf("opacity" to "0", "transform" to "translateY(10px)"))
+        "ms-fade" to listOf("from" to listOf("opacity" to "0", "transform" to "translateY(10px)")),
+        "pz-in" to listOf("from" to listOf("opacity" to "0"), "to" to listOf("opacity" to "1")),
+        "pz-grow" to listOf("from" to listOf("transform" to "scale(.6)"), "to" to listOf("transform" to "scale(1)"))
     ) }
 }

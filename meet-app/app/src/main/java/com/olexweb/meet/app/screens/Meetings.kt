@@ -92,6 +92,8 @@ fun E.meetings(ctx: Ctx, a: MeetingActions, notes: Boolean = false, busy: Boolea
         val more = ctx.morePast
         if (more > 0) h("p", "dim") { t("$more older meeting${if (more == 1) "" else "s"} and ${if (more == 1) "its transcript" else "their transcripts"} are kept for you. Pro shows them all.") }
     }
+    val sc = ctx.sched; val sa = ctx.schedA
+    if (sc != null && sa != null) scheduleSheet(sc, ctx, sa)
 }
 
 /** MeetingsPage.jsx Memory: search what was said and decided across the meetings' AI notes (Pro). */

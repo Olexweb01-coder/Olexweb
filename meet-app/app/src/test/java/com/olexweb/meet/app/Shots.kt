@@ -51,6 +51,11 @@ class Shots {
     @Test fun home() = shot("home", "home")
     @Test fun meetings() = shot("meetings", "meetings")
     @Test fun notes() = shot("notes", "notes")
+    @Test fun schedule() = shotOf("schedule") {
+        val c = ctx(); val sc = com.olexweb.meet.app.screens.Sched(null)
+        val a = com.olexweb.meet.app.screens.SchedActions({}, {}, {}, {}, { _, _, _, _ -> }, {}, {}, {}, {}, { "" }, "localhost:3100/meet/r")
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, sched = sc, schedA = a), "meetings")
+    }
     @Test fun signin() {
         val s = com.olexweb.meet.app.screens.SignIn()
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }

@@ -18,4 +18,4 @@ internal fun fmtLong(d: Date) = Intl.date(d, "EEEEdMMMMjmm")
 /** ui.jsx naira(): ₦ and the amount with Nigerian grouping. */
 internal fun naira(v: Double) = "\u20a6" + Intl.number(Math.round(v), Locale.forLanguageTag("en-NG"))
 /** The phone's time zone name, as the website shows it (Africa/Lagos → Africa/Lagos, underscores as spaces). */
-internal fun tzName() = java.util.TimeZone.getDefault().id.replace('_', ' ')
+internal fun tzName() = java.util.TimeZone.getDefault().id.let { if (it == "Etc/UTC" || it == "Etc/GMT" || it == "GMT") "UTC" else it }.replace('_', ' ')

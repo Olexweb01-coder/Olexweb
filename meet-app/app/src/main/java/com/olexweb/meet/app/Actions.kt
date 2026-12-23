@@ -1,0 +1,147 @@
+package com.olexweb.meet.app
+
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import com.olexweb.meet.app.net.Api
+import com.olexweb.meet.app.screens.MeetingActions
+import com.olexweb.meet.app.screens.Sched
+import com.olexweb.meet.app.screens.SchedActions
+import com.olexweb.meet.app.screens.fmtLong
+import com.olexweb.meet.app.screens.iso
+import com.olexweb.meet.app.screens.lockedFor
+import com.olexweb.meet.app.screens.tzName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+/** What the buttons on Meet's pages do, the same steps the website takes (MeetApp.jsx, MeetingsPage.jsx). */
+class Actions(private val act: ComponentActivity, private val api: Api, private val s: AppState) {
+    private val origin get() = api.base
+    private val host get() = Uri.parse(api.base).host + (Uri.parse(api.base).port.takeIf { it > 0 }?.let { ":$it" } ?: "")
+    fun linkFor(code: String) = "$origin/$code"
+    private fun link(m: JSONObject) = m.optString("link").takeIf { it.isNotEmpty() && it != "null" } ?: linkFor(m.optString("code"))
+
+    fun toast(t: String) { s.toast = t; s.toastAt = System.currentTimeMillis() }
+    private fun go(block: suspend () -> Unit) { act.lifecycleScope.launch { runCatching { block() }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") } } }
+    private suspend fun call(path: String, body: JSONObject) = withContext(Dispatchers.IO) { api.call(path, body) }
+    suspend fun refresh() { runCatching { withContext(Dispatchers.IO) { api.mine() } }.onSuccess { s.list = it.optJSONArray("meetings").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i) } }; s.morePast = it.optInt("morePast") } }
+    fun confirm(text: String, yes: () -> Unit) { AlertDialog.Builder(act).setMessage(text).setPositiveButton("OK") { _, _ -> yes() }.setNegativeButton("Cancel", null).show() }
+    fun open(url: String) = runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    private fun copyText(t: String) { (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Meet", t)) }
+
+    /** A meeting opens in the call screen (calls come last in the new app; until then the phone opens Meet's own call page). */
+    fun openMeeting(code: String) { open(linkFor(code)) }
+
+    fun startNow(mode: String = "audio") = go {
+        val first = (s.home?.optJSONObject("me")?.optString("name") ?: "").split(" ")[0].ifEmpty { "My" }
+        val r = call("/api/meet/mine", JSONObject().put("action", "create").put("mode", mode).put("kind", "instant").put("title", "$first\u2019s ${if (mode == "audio") "call" else "meeting"}"))
+        s.newMenu = false; openMeeting(r.optString("code"))
+    }
+    fun openRoom() = go {
+        val r = call("/api/meet/mine", JSONObject().put("action", "room"))
+        copyText("$origin/" + r.optString("handle")); openMeeting(r.optString("code"))
+    }
+    fun askPro(feature: String) {
+        val p = s.home?.optJSONObject("dash")?.optJSONObject("pricing")?.optJSONObject("prices") ?: JSONObject()
+        confirm("$feature is a Pro feature. Go Pro for ${com.olexweb.meet.app.screens.naira(p.optDouble("month", 0.0))} a month, or get Pro for one meeting for ${com.olexweb.meet.app.screens.naira(p.optDouble("meeting", 0.0))}. Open Billing now?") { s.page = "billing" }
+    }
+
+    fun copyInvite(m: JSONObject) {
+        val at = iso(m.optString("startsAt").takeIf { it.isNotEmpty() && it != "null" })
+        copyText(if (at != null) "You\u2019re invited: ${m.optString("title")}\n${fmtLong(at)} (${tzName()} time)\nJoin: ${link(m)}" else "Join my meeting: ${link(m)}")
+        toast(if (at != null) "Invite copied." else "Link copied.")
+    }
+    private fun waText(m: JSONObject): String {
+        val t = m.optString("title", "Meeting").take(120); val l = link(m); val at = iso(m.optString("startsAt").takeIf { it.isNotEmpty() && it != "null" })
+        val live = !m.isNull("startedAt") && m.has("startedAt"); val future = !live && at != null && at.after(java.util.Date())
+        val whenTxt = if (at != null) "${fmtLong(at)} (${tzName()} time)" else ""
+        return if (live) "\ud83d\udd34 *We\u2019ve started:* $t\n\n\ud83d\udc49 *ENTER NOW:* $l"
+        else if (future && m.optBoolean("regRequired")) "\ud83d\udcc5 *$t*\n$whenTxt\n\n\ud83d\udc49 *REGISTER NOW:* $l"
+        else if (future) "\ud83d\udcc5 *$t*\n$whenTxt\n\n\ud83d\udc49 *JOIN HERE* when it starts: $l"
+        else "\ud83d\udcde *$t*\n\n\ud83d\udc49 *JOIN NOW:* $l"
+    }
+
+    val meetings = MeetingActions(
+        start = { openMeeting(it.optString("code")) },
+        copy = ::copyInvite,
+        whatsapp = { open("https://api.whatsapp.com/send?text=" + Uri.encode(waText(it))) },
+        watermark = { toast("Watermark is coming in the next preview.") },
+        flyer = { open("$origin/api/meet/flyer/${it.optString("code")}?download") },
+        schedule = { schedule(it) },
+        end = { m -> confirm("End \u201c${m.optString("title")}\u201d for everyone? The link stops working.") { change(m, "end") } },
+        delete = { m -> confirm(if (!m.isNull("endedAt")) "Delete \u201c${m.optString("title")}\u201d? This can\u2019t be undone." else "Delete \u201c${m.optString("title")}\u201d? Use this for a meeting made by mistake: its link stops working. This can\u2019t be undone.") { change(m, "delete") } },
+        notes = { _, _ -> toast("Notes are coming in the next preview.") },
+        attendance = { toast("Attendance is coming in the next preview.") },
+    )
+    private fun change(m: JSONObject, action: String) {
+        s.busy = true
+        go { try { call("/api/meet/mine", JSONObject().put("action", action).put("code", m.optString("code"))); refresh(); toast(if (action == "end") "Meeting ended." else "Deleted.") } finally { s.busy = false } }
+    }
+
+    // ---- the Schedule window
+    fun schedule(m: JSONObject?) { s.page = "meetings"; s.sched = Sched(m) }
+    val sched get() = SchedActions(
+        save = ::save, close = { s.sched = null },
+        pickDate = { s.sched?.let { c -> val (y, mo, d) = c.date.split("-").map { it.toInt() }
+            DatePickerDialog(act, { _, yy, mm, dd -> c.date = "%04d-%02d-%02d".format(yy, mm + 1, dd) }, y, mo - 1, d).show() } },
+        pickTime = { s.sched?.let { c -> val (hh, mi) = c.time.split(":").map { it.toInt() }
+            TimePickerDialog(act, { _, h2, m2 -> c.time = "%02d:%02d".format(h2, m2 - m2 % 5) }, hh, mi, android.text.format.DateFormat.is24HourFormat(act)).show() } },
+        pick = { title, options, chosen, done -> AlertDialog.Builder(act).setTitle(title).setSingleChoiceItems(options.toTypedArray(), chosen) { d, i -> done(i); d.dismiss() }.show() },
+        askPro = ::askPro, billing = { s.sched = null; s.page = "billing" },
+        copyInvite = ::copyInvite,
+        open = { k -> val code = k.substringAfter(":"); val d = s.sched?.done
+            if (k.startsWith("ics:")) open("$origin/api/meet?calendar=1&code=$code") else if (d != null) open(google(d)) },
+        link = ::link, host = host,
+    )
+    private fun google(m: JSONObject): String {
+        val f = SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val t = iso(m.optString("startsAt"))?.time ?: return ""; val url = link(m)
+        return "https://calendar.google.com/calendar/render?" + listOf("action" to "TEMPLATE", "text" to m.optString("title"), "dates" to "${f.format(t)}/${f.format(t + m.optInt("minutes", 60) * 60_000L)}", "details" to "Join the meeting: $url", "location" to url)
+            .joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
+    }
+    private fun save() {
+        val sc = s.sched ?: return; val at = sc.startsAt() ?: return toast("Choose a date and time.")
+        val pricing = s.home?.optJSONObject("dash")?.optJSONObject("pricing")
+        sc.busy = true
+        go {
+            try {
+                val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(at)
+                val body = JSONObject().put("title", sc.title).put("startsAt", iso).put("minutes", sc.minutes).put("speakers", sc.speakers).put("form", sc.form.json())
+                if (sc.edit == null) body.put("mode", sc.mode).put("private", sc.private).put("certs", sc.certs).put("followup", false)
+                val slug = sc.slug.trim().lowercase()
+                val e0 = sc.edit
+                if (e0 != null) {
+                    val k0 = e0.optString("kind").let { if (it == "instant" || it.isEmpty()) "meeting" else it }
+                    if (sc.kind != k0 || sc.regRequired != e0.optBoolean("regRequired") || slug != (e0.optString("slug").takeIf { it != "null" } ?: ""))
+                        call("/api/meet/mine", JSONObject().put("action", "options").put("code", e0.optString("code")).put("kind", sc.kind).put("regRequired", sc.regRequired).put("slug", slug))
+                }
+                val r = if (e0 != null) call("/api/meet/mine", JSONObject(body.toString()).put("action", "update").put("code", e0.optString("code")))
+                    else call("/api/meet/mine", JSONObject(body.toString()).put("action", "create").put("kind", sc.kind).put("regRequired", sc.regRequired).apply { if (slug.isNotEmpty()) put("slug", slug) })
+                val code = e0?.optString("code") ?: r.optString("code")
+                val m = JSONObject().put("code", code).put("title", sc.title.ifEmpty { "Meeting" }).put("startsAt", iso).put("minutes", sc.minutes).put("link", if (slug.isNotEmpty()) "${Uri.parse(origin).scheme}://$host/$slug" else JSONObject.NULL)
+                val warn = mutableListOf<String>()
+                suspend fun soft(path: String, b: JSONObject) = runCatching { call(path, b) }.onFailure { warn += (it.message ?: "") }
+                if (pricing?.optBoolean("on") == true && sc.price != (e0?.optDouble("price", 0.0)?.takeIf { it > 0 }?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: ""))
+                    soft("/api/meet/earn", JSONObject().put("action", "price").put("code", code).put("price", sc.price.toDoubleOrNull() ?: 0.0))
+                if (sc.membersOnly != (e0?.optBoolean("membersOnly") == true)) soft("/api/meet/earn", JSONObject().put("action", "members-only").put("code", code).put("on", sc.membersOnly))
+                if (sc.listed != (e0?.optBoolean("listed") == true) || (sc.listed && sc.topic != (e0?.optString("topic")?.takeIf { it != "null" } ?: "")))
+                    soft("/api/meet/mine", JSONObject().put("action", "listing").put("code", code).put("listed", sc.listed).put("topic", sc.topic))
+                if (warn.isNotEmpty()) toast(warn.joinToString(" "))
+                sc.done = m; refresh()
+            } finally { sc.busy = false }
+        }
+    }
+}

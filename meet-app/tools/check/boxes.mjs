@@ -9,6 +9,7 @@ await p.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.3
 if (!process.env.NOCOOKIE) await p.setCookie({ name: '__Host-meet_sess', value: fs.readFileSync('/tmp/tok', 'utf8').trim(), url: 'http://localhost:3100', secure: true, path: '/' })
 await p.goto(url, { waitUntil: 'networkidle2' }); await new Promise((r) => setTimeout(r, 1500))
 for (let i = 0; i < 4; i++) { await p.evaluate(() => { const b = [...document.querySelectorAll('a,button')].find((x) => /^(Let’s go|Got it|Not now|Close|Skip|Later|Maybe later)$/i.test(x.innerText) && x.offsetParent); if (b) b.click() }); await new Promise((r) => setTimeout(r, 400)) }
+if (process.env.CLICK) { await p.evaluate((t) => { const b = [...document.querySelectorAll('a,button')].find((x) => x.innerText.trim() === t && x.offsetParent); if (b) b.click() }, process.env.CLICK); await new Promise((r) => setTimeout(r, 800)) }
 await p.evaluate(() => { document.querySelectorAll('*').forEach((e) => { e.style.animation = 'none'; e.style.transition = 'none' }) })
 await new Promise((r) => setTimeout(r, 300))
 const out = await p.evaluate(() => {

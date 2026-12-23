@@ -1,0 +1,25 @@
+package com.olexweb.meet.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.olexweb.meet.app.screens.MemoryState
+import com.olexweb.meet.app.screens.Sched
+import org.json.JSONObject
+
+/** Everything the screens show, in one place (MeetApp.jsx's state). */
+class AppState {
+    var signedIn by mutableStateOf(false)
+    var home by mutableStateOf<JSONObject?>(null)
+    var list by mutableStateOf<List<JSONObject>>(emptyList())
+    var morePast by mutableStateOf(0)
+    var page by mutableStateOf("home")
+    var drawer by mutableStateOf(false)
+    var toast by mutableStateOf("")
+    var toastAt by mutableLongStateOf(0L)
+    var newMenu by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var sched by mutableStateOf<Sched?>(null)
+    val mem = MemoryState()
+}

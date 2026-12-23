@@ -258,7 +258,7 @@ object Css {
         }
     }
 
-    private val inherited = setOf("color", "font-size", "font-weight", "font-family", "line-height", "letter-spacing", "font-stretch", "text-align", "white-space", "font-variant-numeric")
+    private val inherited = setOf("color", "font-size", "font-weight", "font-family", "line-height", "letter-spacing", "font-stretch", "text-align", "white-space", "font-variant-numeric", "color-scheme", "accent-color", "visibility", "cursor", "text-transform", "word-break", "overflow-wrap", "font-style")
 
     /** Shorthands written out as the longhands they stand for (the cascade works on longhands, like the browser). */
     fun expand(k: String, v: String): List<Pair<String, String>> {

@@ -36,32 +36,42 @@ import java.security.SecureRandom
 
 class Main : ComponentActivity() {
     private lateinit var api: Api
-    private var signedIn by mutableStateOf(false)
-    private var home by mutableStateOf<JSONObject?>(null)
-    private var list by mutableStateOf<List<JSONObject>>(emptyList())
-    private var page by mutableStateOf("home")
-    private var drawer by mutableStateOf(false)
+    private val st = AppState()
+    private lateinit var act: Actions
     private val sign = SignIn()
-    internal val loaded get() = home != null && list.isNotEmpty()
+    internal val loaded get() = st.home != null && st.list.isNotEmpty()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge()
         Fonts.init(assets)
         api = Api(this)
+        act = Actions(this, api, st)
         Photos.base = api.base; Photos.cookie = { api.token }
-        signedIn = api.token != null
+        st.signedIn = api.token != null
         handle(intent)
         val actions = SignActions(provider = ::signInOutside, email = ::email, link = { open(it) }, close = { moveTaskToBack(true) })
         setContent {
-            LaunchedEffect(signedIn) { if (signedIn) load() else providers() }
+            val inside = st.signedIn
+            LaunchedEffect(inside) { if (inside) load() else providers() }
             LaunchedEffect(sign.wait) { if (sign.wait > 0) { delay(1000); sign.wait-- } }
-            BackHandler(drawer || page != "home") { if (drawer) drawer = false else page = "home" }
-            val h = home; val l = list; val pg = page; val dr = drawer; val inside = signedIn
+            val toastAt = st.toastAt
+            LaunchedEffect(toastAt) { if (toastAt > 0) { delay(6000); st.toast = "" } }
+            BackHandler(st.drawer || st.page != "home" || st.sched != null || st.newMenu) {
+                when { st.sched != null -> st.sched = null; st.newMenu -> st.newMenu = false; st.drawer -> st.drawer = false; else -> st.page = "home" }
+            }
+            // read here, outside the measured part, so every change redraws the page
+            val h = st.home; val l = st.list; val pg = st.page; val dr = st.drawer; val tt = st.toast; val nm = st.newMenu; val sc = st.sched; val mp = st.morePast; val busy = st.busy
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val sc = Screen(maxWidth.value, maxHeight.value)
-                val tree = if (inside) meetApp(Ctx(h, l, "dark", nav = { page = it; drawer = false }), pg, dr) { drawer = it } else signInScreen(sign, actions)
-                Page(tree, sc, Modifier.fillMaxSize())
+                val screen = Screen(maxWidth.value, maxHeight.value)
+                val tree = if (inside) {
+                    val ctx = Ctx(h, l, "dark", nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else st.page = p },
+                        startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
+                        morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
+                        sched = sc, schedA = if (sc != null) act.sched else null)
+                    meetApp(ctx, pg, dr) { st.drawer = it }
+                } else signInScreen(sign, actions)
+                Page(tree, screen, Modifier.fillMaxSize())
             }
         }
     }
@@ -70,8 +80,8 @@ class Main : ComponentActivity() {
 
     private suspend fun load() {
         val h = withContext(Dispatchers.IO) { runCatching { api.home() } }
-        h.onSuccess { home = it }.onFailure { if (api.token == null) signedIn = false }
-        withContext(Dispatchers.IO) { runCatching { api.mine().optJSONArray("meetings").objs() } }.onSuccess { list = it }
+        h.onSuccess { st.home = it }.onFailure { if (api.token == null) st.signedIn = false }
+        act.refresh()
     }
     private suspend fun providers() {
         withContext(Dispatchers.IO) { runCatching { api.me().optJSONArray("providers").objs() } }.onSuccess { sign.providers = it }
@@ -83,7 +93,7 @@ class Main : ComponentActivity() {
                 runCatching { api.call("/api/meet/email", body) }.getOrElse { e -> JSONObject().put("error", (e as? Api.Fail)?.body?.optString("error")?.takeIf { it.isNotEmpty() } ?: "That didn\u2019t work. Try again.") }
             }
             val token = r.optString("token")
-            if (token.isNotEmpty()) { api.token = token; signedIn = true }
+            if (token.isNotEmpty()) { api.token = token; st.signedIn = true }
             done(r)
         }
     }
@@ -106,7 +116,7 @@ class Main : ComponentActivity() {
             prefs.edit().remove("verifier").apply()
             lifecycleScope.launch {
                 val token = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/auth/app?json=1&c=" + Uri.encode(c) + "&v=" + Uri.encode(v)).optString("token") }.getOrNull() }
-                if (token.isNullOrEmpty()) say("That sign-in didn\u2019t finish. Try again.") else { api.token = token; signedIn = true }
+                if (token.isNullOrEmpty()) say("That sign-in didn\u2019t finish. Try again.") else { api.token = token; st.signedIn = true }
             }
         }
     }
