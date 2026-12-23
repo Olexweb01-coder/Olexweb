@@ -112,6 +112,22 @@ class Shots {
             com.olexweb.meet.app.screens.roomPage(r, com.olexweb.meet.app.screens.RoomActions(), Ctx(c.h, c.list, c.theme, picture = c.picture))
         } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f }
     }
+    // The call screen (P2PRoom.jsx): the host and one guest, as the website showed it in a real call (rig/callshot.mjs)
+    private fun callShot(name: String, secs: Int = 24, kb: Int = 14, set: (com.olexweb.meet.app.screens.CallState) -> Unit = {}) = shotOf(name) {
+        val c = ctx(); val pic = c.h!!.getJSONObject("me").optString("picture")
+        val s = com.olexweb.meet.app.screens.CallState("djn-ddfj-npr", "Design review", "https://olexweb.com/meet/djn-ddfj-npr")
+        s.host = true; s.boss = true; s.secured = true; s.bytes = kb * 1024L; s.now = 1_000_000L; s.startedAt = s.now - secs * 1000L
+        s.people = listOf(com.olexweb.meet.app.screens.CallPerson("h_f50991f37f", me = true, name = "Olaitan A", host = true, speak = true, pic = pic),
+            com.olexweb.meet.app.screens.CallPerson("g_53357f1687", name = "Ada Obi", speak = true))
+        set(s)
+        com.olexweb.meet.app.screens.callPage(s, com.olexweb.meet.app.screens.CallActions(), Ctx(c.h, c.list, c.theme, picture = c.picture))
+    }
+    @Test fun callMain() = callShot("call-main")
+    @Test fun callPeople() = callShot("call-people", 25) { it.panel = "people" }
+    @Test fun callChat() = callShot("call-chat", 26) { it.panel = "chat"; it.messages = listOf(com.olexweb.meet.app.screens.Msg(1, "g_53357f1687", "Ada Obi", "Hello from Lagos"), com.olexweb.meet.app.screens.Msg(2, "h_f50991f37f", "You", "Hi Ada")) }
+    @Test fun callTools() = callShot("call-tools", 27) { it.pop = "more" }
+    @Test fun callHand() = callShot("call-hand", 30, 16) { it.people = it.people.mapIndexed { k, p -> if (k == 1) com.olexweb.meet.app.screens.CallPerson(p.id, name = p.name, speak = true, hand = 1) else p } }
+    @Test fun callLeave() = callShot("call-leave", 30, 16) { it.leaving = true; it.people = it.people.mapIndexed { k, p -> if (k == 1) com.olexweb.meet.app.screens.CallPerson(p.id, name = p.name, speak = true, hand = 1) else p } }
     @Test fun roomHost() = roomShot("room-host", "room-host")
     @Test fun roomGuest() = roomShot("room-guest", "room-guest")
     // Phone notifications (the website's card with Meet's notification keys set: STUB /api/meet/push)
