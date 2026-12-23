@@ -22,7 +22,7 @@ fun Icon(name: String, st: Style, modifier: Modifier = Modifier) {
     val stroke = st["stroke-width"]?.toFloatOrNull() ?: 1.9f
     val col = Color(st.color("stroke")?.takeIf { st["stroke"] != "currentColor" } ?: st.color() ?: 0xff000000.toInt())
     val fill = st["fill"]?.takeIf { it != "none" }?.let { if (it == "currentColor") col else CssValue.color(it)?.let { c -> Color(c) } }
-    val paths = remember(name) { SvgShapes.parse(IconData.svg[name] ?: "") }
+    val paths = remember(name) { SvgShapes.parse(IconData.svg[name] ?: name.takeIf { it.startsWith("<") } ?: "") }
     Canvas(modifier.size(w.dp, h.dp)) {
         val k = size.width / 24f
         scale(k, k, Offset.Zero) {
@@ -36,7 +36,7 @@ fun Icon(name: String, st: Style, modifier: Modifier = Modifier) {
 
 /** The few SVG shapes Meet's icons use: path, rect (rounded), circle, line, polyline. */
 object SvgShapes {
-    class Shape(val path: Path, val filled: Boolean)
+    class Shape(val path: Path, val filled: Boolean, val fill: String? = null)
     fun parse(svg: String): List<Shape> {
         val out = mutableListOf<Shape>()
         Regex("<(path|rect|circle|line|polyline|ellipse)([^>]*)/?>").findAll(svg).forEach { m ->
@@ -51,8 +51,25 @@ object SvgShapes {
                 "line" -> Path().apply { moveTo(f("x1"), f("y1")); lineTo(f("x2"), f("y2")) }
                 else -> Path().apply { val n = (a["points"] ?: "").trim().split(Regex("[\\s,]+")).mapNotNull { it.toFloatOrNull() }; if (n.size >= 2) { moveTo(n[0], n[1]); var i = 2; while (i + 1 < n.size) { lineTo(n[i], n[i + 1]); i += 2 } } }
             }
-            out += Shape(p, filled)
+            out += Shape(p, filled, a["fill"])
         }
         return out
+    }
+}
+
+/** A picture drawn in its own colours (the Google, Microsoft, LinkedIn, GitHub and Facebook marks on the sign-in buttons). */
+@Composable
+fun ColourIcon(svg: String, st: Style, modifier: Modifier = Modifier) {
+    val w = st.px("width") ?: 20f; val h = st.px("height") ?: w
+    val col = Color(st.color() ?: 0xff000000.toInt())
+    val paths = remember(svg) { SvgShapes.parse(svg) }
+    Canvas(modifier.size(w.dp, h.dp)) {
+        val k = size.width / 24f
+        scale(k, k, Offset.Zero) {
+            for (p in paths) {
+                val c = when (val f = p.fill) { null, "currentColor" -> col; "none" -> null; else -> CssValue.color(f)?.let { Color(it) } }
+                if (c != null) drawPath(p.path, c)
+            }
+        }
     }
 }

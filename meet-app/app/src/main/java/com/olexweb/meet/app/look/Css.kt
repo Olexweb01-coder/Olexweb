@@ -17,7 +17,7 @@ class Node(
     val attrs: Map<String, String> = emptyMap(),
     val parent: Node? = null,
     val pseudo: String = "",          // "after" / "before" / "placeholder"
-    val states: Set<String> = emptySet(),
+    var states: Set<String> = emptySet(),
 ) {
     val kids: MutableList<Node> = mutableListOf()
     var prev: Node? = null; private set
@@ -322,6 +322,7 @@ object Css {
         return Triple(w, st, c)
     }
 
+    private const val BAD = "\u0000invalid"
     /** All the values for an element, with var(--x) filled in and inherited values from its parents. */
     fun of(n: Node, sc: Screen): Style = of(n, sc, n.parent?.let { of(it, sc) })
 
@@ -344,10 +345,13 @@ object Css {
         fun resolve(v: String, depth: Int = 0): String {
             if (depth > 8 || !v.contains("var(")) return v
             val r = Regex("var\\(\\s*(--[-a-zA-Z0-9]+)\\s*(?:,\\s*([^()]*(?:\\([^()]*\\))?[^()]*))?\\)")
-            return resolve(r.replace(v) { m -> vals[m.groupValues[1]] ?: m.groupValues[2].trim() }, depth + 1)
+            var bad = false
+            val once = r.replace(v) { m -> vals[m.groupValues[1]] ?: m.groups[2]?.value?.trim() ?: run { bad = true; "" } }
+            return if (bad) BAD else resolve(once, depth + 1)
         }
         val out = HashMap<String, String>()
-        for ((k, v) in vals) out[k] = resolve(v)
+        // a var() with nothing behind it and no fallback makes the whole value invalid: the property acts as unset (like Chrome)
+        for ((k, v) in vals) { val r = resolve(v); if (r.contains(BAD)) { if (!k.startsWith("--")) out[k] = "unset" } else out[k] = r }
         // inherit / initial / unset
         for (k in out.keys.toList()) when (out[k]) {
             "inherit" -> { val pv = parentStyle?.values?.get(k); if (pv != null) out[k] = pv else out.remove(k) }

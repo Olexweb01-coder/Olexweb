@@ -1,5 +1,7 @@
 /* The browser's own defaults (Chrome), under Meet's style sheet, as in a browser. */
 html{font-size:16px;line-height:normal;color:#000}
+/* app/layout.js: next/font names Meet's two fonts on <html> */
+html{--font-hubot:hubot, "hubot Fallback";--font-mona:mona, "mona Fallback";--font-manrope:manrope, "manrope Fallback"}
 h1{display:block;font-size:2em;font-weight:700;margin:.67em 0}
 h2{display:block;font-size:1.5em;font-weight:700;margin:.83em 0}
 h3{display:block;font-size:1.17em;font-weight:700;margin:1em 0}

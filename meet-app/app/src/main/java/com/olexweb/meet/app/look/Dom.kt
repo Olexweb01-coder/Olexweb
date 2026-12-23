@@ -14,7 +14,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposePath
@@ -62,6 +66,9 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     var onClick: (() -> Unit)? = null
     var custom: (@Composable (Modifier) -> Unit)? = null
     var key: Any? = null
+    /** For <input>: what is typed, and where it goes. */
+    var field: Field? = null
+    var colours: String? = null
 
     fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
         val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); kids += e; return e
@@ -69,9 +76,17 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     fun t(s: String) { val e = E("#text"); e.text = s; kids += e }
     /** <I n="video" />: one of Meet's line icons. */
     fun i(name: String, cls: String = "i") { val e = E("svg", cls); e.icon = name; kids += e }
+    /** An <svg> with its own colours, copied from the website's markup. */
+    fun svg(markup: String, size: Int = 20) { val e = E("svg", "", emptyMap(), mapOf("width" to "${size}px", "height" to "${size}px")); e.colours = markup; kids += e }
     /** A drawn part that has no markup equivalent (a photo, a progress ring); it gets the element's box. */
     fun draw(tag: String, cls: String, style: Map<String, String> = emptyMap(), paint: @Composable (Modifier) -> Unit) { val e = E(tag, cls, emptyMap(), style); e.custom = paint; kids += e }
 }
+
+/** An input box's text and keyboard: kind is "text", "email", "password", "number" or "code". */
+class Field(val value: String, val kind: String = "text", val onChange: (String) -> Unit, val onDone: (() -> Unit)? = null, val name: String = "", val autofocus: Boolean = false)
+
+/** Which input box has the keyboard (by its name), so :focus and :focus-within styles apply like in the browser. */
+object Focus { var name by androidx.compose.runtime.mutableStateOf<String?>(null) }
 
 fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
     val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); return e
@@ -105,6 +120,11 @@ object Dom {
         fun build(x: E, p: Node) {
             if (x.tag == "#text") { if (!(x.text ?: "").isBlank()) p.text = true; return }
             val n = p.child(x.tag, x.cls, x.attrs); map[x] = n; x.kids.forEach { build(it, n) }
+            val f = x.field
+            if (f != null && f.name.isNotEmpty() && f.name == Focus.name) {
+                n.states = n.states + "focus" + "focus-visible"
+                var a: Node? = n; while (a != null) { a.states = a.states + "focus-within"; a = a.parent }
+            }
         }
         build(e, parent)
         return styleIn(e, map, parent, parentStyle, sc, path)
@@ -113,7 +133,7 @@ object Dom {
         val node = map[e] ?: parent
         val st = if (e.tag == "#text") parentStyle ?: Css.of(node, sc, null) else Css.of(node, sc, parentStyle, e.inline)
         var ix = 0
-        val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }
+        val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
         fun pseudo(p: Node): S? {
             val ps = Css.of(p, sc, st)
             if (!ps.has("content") || ps["content"] == "none") return null
@@ -188,6 +208,18 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     }
     st["opacity"]?.toFloatOrNull()?.let { o -> m = m.graphicsLayer { alpha = o } }
     st["transform"]?.let { tr -> Move.of(tr)?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
+    outline(st)?.let { (w, off, col) ->
+        // outline: drawn outside the box, over everything, without moving anything (the green ring round a focused box)
+        val rr = remember(s) { BoxPaint.radii(st) }
+        m = m.drawWithContent {
+            drawContent()
+            val k = density; val o = (off + w / 2f) * k
+            val path = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(-o, -o, size.width + o, size.height + o,
+                androidx.compose.ui.geometry.CornerRadius((rr[0] + off + w / 2f).coerceAtLeast(0f) * k), androidx.compose.ui.geometry.CornerRadius((rr[1] + off + w / 2f).coerceAtLeast(0f) * k),
+                androidx.compose.ui.geometry.CornerRadius((rr[2] + off + w / 2f).coerceAtLeast(0f) * k), androidx.compose.ui.geometry.CornerRadius((rr[3] + off + w / 2f).coerceAtLeast(0f) * k))) }
+            drawPath(path, Color(col), style = androidx.compose.ui.graphics.drawscope.Stroke(w * k))
+        }
+    }
     m = m.drawBehind {
         drawIntoCanvas { c ->
             val r = RectF(0f, 0f, size.width, size.height)
@@ -213,10 +245,34 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         }
         s.e.tag == "input" || s.e.tag == "textarea" -> {
             val ph = remember(s) { Css.of(s.node.variant(pseudo = "placeholder"), Style.screen, st) }
-            val value = s.e.attrs["value"] ?: ""
-            Flow(s, inset, m) { Txt(AnnotatedString(value.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = 1, softWrap = false) }
+            val f = s.e.field
+            val value = f?.value ?: s.e.attrs["value"] ?: ""
+            val shown = if (f?.kind == "password") "\u2022".repeat(value.length) else value
+            Flow(s, inset, m) {
+                Box {
+                    Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = 1, softWrap = false)
+                    if (f != null) {
+                        // the typing itself: Android's own text box, see-through, over the drawn text (so the letters stay where the website puts them)
+                        val ts = remember(s) { Dom.textStyle(st).copy(color = Color.Transparent) }
+                        val req = remember { androidx.compose.ui.focus.FocusRequester() }
+                        if (f.autofocus) androidx.compose.runtime.LaunchedEffect(f.name) { runCatching { req.requestFocus() } }
+                        androidx.compose.foundation.text.BasicTextField(
+                            value, { f.onChange(it) },
+                            Modifier.matchParentSize().focusRequester(req).onFocusChanged { if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
+                            textStyle = ts, singleLine = true,
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
+                            visualTransformation = if (f.kind == "password") androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = when (f.kind) { "email" -> androidx.compose.ui.text.input.KeyboardType.Email; "password" -> androidx.compose.ui.text.input.KeyboardType.Password; "number", "code" -> androidx.compose.ui.text.input.KeyboardType.Number; else -> androidx.compose.ui.text.input.KeyboardType.Text },
+                                imeAction = if (f.onDone != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Next),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { f.onDone?.invoke() }),
+                        )
+                    }
+                }
+            }
         }
         s.e.icon != null -> Icon(s.e.icon!!, st, m)
+        s.e.colours != null -> ColourIcon(s.e.colours!!, st, m)
         s.kids.isNotEmpty() && s.kids.all { it.e.tag == "#text" || it.inlineLevel } && s.display != "flex" && s.display != "inline-flex" && s.display != "grid" -> {
             val text = Dom.inlineText(s)
             val clamp = st["-webkit-line-clamp"]?.toIntOrNull()
@@ -245,7 +301,12 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
         var a = 0f; var b = 0f
         // Chrome rounds the font's ascent and descent to whole pixels and the top half-leading down (measured: rig/fm.mjs)
         for (x in listOf(st) + spans) { val fs = x.fontSize(); val lh = x.lineHeight(); val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
-            val top = asc + kotlin.math.floor((lh - asc - desc) / 2); a = max(a, top); b = max(b, lh - top) }
+            val top = asc + kotlin.math.floor((lh - asc - desc) / 2)
+            // an inline-block (a link-button inside a sentence) makes the line as tall as its padding and border too
+            val ib = x !== st && x["display"] == "inline-block"
+            val padT = if (ib) (x.px("padding-top") ?: 0f) + (x.px("border-top-width") ?: 0f) else 0f
+            val padB = if (ib) (x.px("padding-bottom") ?: 0f) + (x.px("border-bottom-width") ?: 0f) else 0f
+            a = max(a, top + padT); b = max(b, lh - top + padB) }
         a to b
     }
     val box = above + below
@@ -578,4 +639,15 @@ object Grid {
         t.forEachIndexed { i, tr -> if (tr is T.Fr) out[i] = if (fr > 0) left * tr.f / fr else 0f }
         return out.toList()
     }
+}
+
+/** outline / outline-width / -style / -color / -offset: width, offset and colour, or null when there is none. */
+internal fun outline(st: Style): Triple<Float, Float, Int>? {
+    var w: Float? = null; var style: String? = null; var col: Int? = null
+    st["outline"]?.let { v -> if (v == "none" || v == "0") return null
+        for (x in CssValue.words(v)) { when { x in setOf("solid", "dashed", "dotted", "double", "auto", "none") -> style = x; CssValue.color(x) != null -> col = CssValue.color(x); else -> Style.len(x, st.fontSize(), 0f)?.let { w = it } } } }
+    st["outline-style"]?.let { style = it }; st["outline-width"]?.let { Style.len(it, st.fontSize(), 0f)?.let { x -> w = x } }; st["outline-color"]?.let { CssValue.color(it)?.let { c -> col = c } }
+    if (style == null || style == "none") return null
+    val width = w ?: 3f; if (width <= 0f) return null
+    return Triple(width, st["outline-offset"]?.let { Style.len(it, st.fontSize(), 0f) } ?: 0f, col ?: st.color() ?: 0xff000000.toInt())
 }
