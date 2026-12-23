@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -294,10 +296,20 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             val arrow = s.e.tag == "select" && st["appearance"] != "none"
             // Chrome's date, time and drop-down boxes are a little taller inside than a text box (measured at 15 px: +1.5 and +0.5)
             val extra = when { s.e.tag == "select" -> 0.5f; s.e.attrs["type"] == "date" || s.e.attrs["type"] == "time" || s.e.attrs["type"] == "button" -> 1.5f; else -> 0f } * st.fontSize() / 15f
-            Flow(s, inset, if (arrow) m.drawBehind { Checkbox.arrow(this, st, inset) } else m) {
+            // Chrome's grabber in a <textarea>'s corner (two short slanted lines) when it can be resized
+            val grab = s.e.tag == "textarea" && st["resize"] != "none"
+            val m2 = if (grab) m.drawWithContent { drawContent(); val k = density; val x = size.width - (bw[1] + 2.5f) * k; val y = size.height - (bw[2] + 2.5f) * k
+                val c = Color(if (st["color-scheme"]?.contains("dark") == true) 0xff9a9a9a.toInt() else 0xff767676.toInt())
+                drawLine(c, androidx.compose.ui.geometry.Offset(x - 7f * k, y), androidx.compose.ui.geometry.Offset(x, y - 7f * k), 1f * k)
+                drawLine(c, androidx.compose.ui.geometry.Offset(x - 3f * k, y), androidx.compose.ui.geometry.Offset(x, y - 3f * k), 1f * k) } else m
+            Flow(s, inset, if (arrow) m2.drawBehind { Checkbox.arrow(this, st, inset) } else m2) {
                 // Chrome starts a drop-down list's words a little further in (3 px)
-                Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp) else Modifier)) {
-                    Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = 1, softWrap = false)
+                // a <textarea> is "rows" lines tall (2 by default) and its words wrap
+                val area = s.e.tag == "textarea"
+                val rowsH = if (area) (s.e.attrs["rows"]?.toIntOrNull() ?: 2) * st.lineHeight() else 0f
+                Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp) else Modifier)
+                    .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else Modifier)) {
+                    Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
                     if (f != null) {
                         // the typing itself: Android's own text box, see-through, over the drawn text (so the letters stay where the website puts them)
                         val ts = remember(s) { Dom.textStyle(st).copy(color = Color.Transparent) }
@@ -306,12 +318,12 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         androidx.compose.foundation.text.BasicTextField(
                             value, { f.onChange(it) },
                             Modifier.matchParentSize().focusRequester(req).onFocusChanged { if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
-                            textStyle = ts, singleLine = true,
+                            textStyle = ts, singleLine = !area,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
                             visualTransformation = if (f.kind == "password") androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 keyboardType = when (f.kind) { "email" -> androidx.compose.ui.text.input.KeyboardType.Email; "password" -> androidx.compose.ui.text.input.KeyboardType.Password; "number", "code" -> androidx.compose.ui.text.input.KeyboardType.Number; else -> androidx.compose.ui.text.input.KeyboardType.Text },
-                                imeAction = if (f.onDone != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Next),
+                                imeAction = if (area) androidx.compose.ui.text.input.ImeAction.Default else if (f.onDone != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Next),
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { f.onDone?.invoke() }),
                         )
                     }
