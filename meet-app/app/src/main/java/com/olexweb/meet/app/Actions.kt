@@ -342,6 +342,27 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
                 }
             } })
 
+    // ---- Billing (HelpPage.jsx BillingPage)
+    /** A payment page was opened in the browser: when the app comes back, its plan and payments are read again. */
+    var paying = false
+    suspend fun afterPay() { if (paying) { paying = false; reloadHome(); refresh() } }
+    val billA get() = com.olexweb.meet.app.screens.BillActions(
+        pay = { body, via -> val b = s.bill; b.choose = null
+            val d = s.home?.optJSONObject("dash"); val how = via ?: d?.optJSONArray("payOptions")?.optJSONObject(0)?.optString("id") ?: ""
+            b.busy = body.optString("kind") + (body.opt("invoiceId")?.toString() ?: "")
+            act.lifecycleScope.launch {
+                runCatching { call("/api/meet/dash", JSONObject(body.toString()).put("action", "pay").put("via", how)) }
+                    .onSuccess { r -> val u = r.optString("url"); if (u.isNotEmpty()) { paying = true; open(u); b.busy = "" } else { reloadHome(); refresh(); b.busy = "" } }
+                    .onFailure { toast(fail2(it)); b.busy = "" }
+            } },
+        useFree = { code -> val b = s.bill; b.busy = "free"
+            act.lifecycleScope.launch { runCatching { call("/api/meet/dash", JSONObject().put("action", "use-free").put("code", code)) }
+                .onSuccess { reloadHome(); refresh(); toast("Pro is on for that meeting.") }.onFailure { toast(fail2(it)) }; b.busy = "" } },
+        claim = { ref -> val b = s.bill; b.busy = "claim$ref"
+            act.lifecycleScope.launch { runCatching { call("/api/meet/dash", JSONObject().put("action", "claim").put("ref", ref)) }
+                .onSuccess { reloadHome(); refresh() }.onFailure { toast(fail2(it)) }; b.busy = "" } },
+        schedule = { s.page = "meetings"; schedule(null) })
+
     // ---- Settings (HelpPage.jsx SettingsPage)
     /** Signs out on the server, forgets the sign-in, and shows the sign-in screen. */
     fun signOut() {

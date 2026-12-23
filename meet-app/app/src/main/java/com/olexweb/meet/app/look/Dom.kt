@@ -216,7 +216,7 @@ object Dom {
             textAlign = when (st["text-align"]) { "center" -> TextAlign.Center; "right", "end" -> TextAlign.End; else -> TextAlign.Start },
             platformStyle = PlatformTextStyle(includeFontPadding = false),
             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-            textDecoration = deco(st),
+            // the element's own underline / line-through is drawn by Txt, Chrome's way (see Deco)
         )
     }
     /** text-decoration: underline / line-through (it reaches the words inside; null leaves the outer one) */
@@ -613,7 +613,8 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
                     if (r.getLineForOffset(w.range.first) == r.getLineForOffset(w.range.last)) kotlin.math.ceil(kotlin.math.abs(b - a)).toInt() else 0 } ?: 0 }
         }
     }
-    Layout({ atoms.forEach { Render(it) } }, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])) } }, policy)
+    val deco = remember(st) { Deco.of(st) }
+    Layout({ atoms.forEach { Render(it) } }, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])); deco?.let { dc -> with(dc) { lines(r, dy[0]) } } } }, policy)
 }
 
 private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Shape {
@@ -1036,7 +1037,10 @@ object Grid {
     sealed class T { data class Fr(val f: Float) : T(); data class Px(val v: Float) : T(); object Auto : T() }
     fun tracks(v: String, innerMax: Float, gap: Float, fs: Float, dp: Float, items: Int = 1): List<T> {
         if (v == "none") return listOf(T.Fr(1f))
-        var s = v
+        // min(100%, 230px) / max(...): worked out first, percentages of the grid's width
+        var s = Regex("(?<![a-z-])(min|max)\\(([^(),]+),([^(),]+)\\)").replace(v) { m ->
+            fun px(x: String) = x.trim().let { if (it.endsWith("%")) (if (innerMax.isFinite()) innerMax / dp else 1e6f) * (it.removeSuffix("%").toFloatOrNull() ?: 0f) / 100f else Style.len(it, fs, 0f) ?: 0f }
+            val a = px(m.groupValues[2]); val b = px(m.groupValues[3]); "${if (m.groupValues[1] == "min") minOf(a, b) else maxOf(a, b)}px" }
         Regex("repeat\\((\\d+),\\s*([^()]*(?:\\([^()]*\\))?)\\)").findAll(v).forEach { m -> s = s.replace(m.value, List(m.groupValues[1].toInt()) { m.groupValues[2] }.joinToString(" ")) }
         Regex("repeat\\(auto-(fill|fit),\\s*minmax\\(([^,]+),([^)]+)\\)\\)").find(s)?.let { m ->
             val minW = (Style.len(m.groupValues[2].trim(), fs, 0f) ?: 100f) * dp
@@ -1131,5 +1135,29 @@ internal object Checkbox {
         val k = density; val cx = size.width - 9.25f * k; val cy = size.height / 2f
         val p = androidx.compose.ui.graphics.Path().apply { moveTo(cx - 3.25f * k, cy - 1.6f * k); lineTo(cx, cy + 1.6f * k); lineTo(cx + 3.25f * k, cy - 1.6f * k) }
         drawPath(p, Color(st.color() ?: 0xff000000.toInt()), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    }
+}
+
+/** text-decoration drawn like Chrome: as thick as the CSS says (auto: a tenth of the font size, at least 1 px), in its own colour;
+ *  the underline sits below the baseline by the font's underline position, the line-through at its strikeout position (Meet's fonts: 0.14 em and 0.28 em). */
+internal class Deco(val under: Boolean, val through: Boolean, val color: Int, val thick: Float, val fs: Float) {
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.lines(r: androidx.compose.ui.text.TextLayoutResult, dy: Float) {
+        val d = density; val t = max(1f, Math.round(thick * d).toFloat())
+        for (i in 0 until r.lineCount) {
+            val l = r.getLineLeft(i); val rt = r.getLineRight(i); if (rt <= l) continue
+            val base = r.getLineBaseline(i) + dy
+            if (under) drawRect(Color(color), androidx.compose.ui.geometry.Offset(l, Math.round(base + 0.14f * fs * d - t / 2).toFloat()), androidx.compose.ui.geometry.Size(rt - l, t))
+            if (through) drawRect(Color(color), androidx.compose.ui.geometry.Offset(l, Math.round(base - 0.28f * fs * d - t / 2).toFloat()), androidx.compose.ui.geometry.Size(rt - l, t))
+        }
+    }
+    companion object {
+        fun of(st: Style): Deco? {
+            val v = st["text-decoration-line"] ?: st["text-decoration"] ?: return null
+            val u = v.contains("underline"); val lt = v.contains("line-through"); if (!u && !lt) return null
+            val fs = st.fontSize()
+            val col = st["text-decoration-color"]?.let { CssValue.color(it) } ?: st.color() ?: 0xff000000.toInt()
+            val th = st["text-decoration-thickness"]?.takeIf { it != "auto" }?.let { Style.len(it, fs, 0f) } ?: (fs / 10f)
+            return Deco(u, lt, col, th, fs)
+        }
     }
 }

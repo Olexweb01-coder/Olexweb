@@ -107,6 +107,23 @@ class Shots {
     @Test fun settingsDel() = sets("settings-del", "user", com.olexweb.meet.app.screens.DeleteState().apply { blockers = emptyList() })
     @Test fun settingsDel2() = sets("settings-del2", "user", com.olexweb.meet.app.screens.DeleteState().apply { blockers = emptyList(); step = 2 })
     @Test fun lightSettings() = light { sets("light-settings") }
+    // Billing: the owner, Free with everything due, Pro; the one-meeting windows and the "How would you like to pay?" row
+    private fun bill(name: String, fx: String? = null, scroll: Float = 0f, set: (com.olexweb.meet.app.screens.BillState) -> Unit = {}) {
+        com.olexweb.meet.app.look.Dom.startScroll = scroll
+        try { shotOf(name) {
+            val c = ctx(); if (fx != null) { val j = json("../tools/check/pops-fx/$fx.json"); j.keys().forEach { k -> c.h!!.put(k, j.get(k)) } }
+            val b = com.olexweb.meet.app.screens.BillState(); set(b)
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, bill = b, billA = com.olexweb.meet.app.screens.BillActions()), "billing")
+        } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f }
+    }
+    @Test fun billing() = bill("billing")
+    @Test fun billFree() = bill("bill-free", "bill-free")
+    @Test fun billFreeLow() = bill("bill-free-low", "bill-free", 700f)
+    @Test fun billOne() = bill("bill-one", "bill-free") { it.one = "pay" }
+    @Test fun billOneFree() = bill("bill-onefree", "bill-free") { it.one = "free" }
+    @Test fun billChoose() = bill("bill-choose", "bill-free", 500f) { it.choose = JSONObject().put("kind", "month") }
+    @Test fun billPro() = bill("bill-pro", "bill-pro")
+    @Test fun lightBillFree() = light { bill("light-bill-free", "bill-free") }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

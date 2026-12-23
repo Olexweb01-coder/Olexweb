@@ -27,3 +27,8 @@ DB=postgresql://ox@127.0.0.1:5433/ox; psql $DB -Atqc "update meet_users set role
 URL=$S r settings-user; URL=$S r settings-del CLICK='Delete my account'
 URL=$S r settings-del2 CLICK='Delete my account' STUB=/api/meet/me=$FX/del-none.json EVAL="[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Continue').click()"
 psql $DB -Atqc "update meet_users set role='owner' where id=1"
+# Billing (the owner; then Free with a transfer, an invoice and past payments; then Pro)
+B=${U}billing; URL=$B r billing; URL=$B r bill-pro FIX=$FX/bill-pro.json
+URL=$B r bill-free FIX=$FX/bill-free.json; URL=$B r light-bill-free FIX=$FX/bill-free.json THEME=light; URL=$B r bill-free-low FIX=$FX/bill-free.json EVAL='window.scrollTo(0,700)'
+URL=$B r bill-one FIX=$FX/bill-free.json CLICK='Pro for one meeting ₦1,000'; URL=$B r bill-onefree FIX=$FX/bill-free.json CLICK='Use my free Pro meeting'
+URL=$B r bill-choose FIX=$FX/bill-free.json CLICK='Pro ₦4,500/month' EVAL='window.scrollTo(0,500)'
