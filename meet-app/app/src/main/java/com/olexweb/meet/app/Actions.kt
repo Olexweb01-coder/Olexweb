@@ -112,7 +112,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         return "https://calendar.google.com/calendar/render?" + listOf("action" to "TEMPLATE", "text" to m.optString("title"), "dates" to "${f.format(t)}/${f.format(t + m.optInt("minutes", 60) * 60_000L)}", "details" to "Join the meeting: $url", "location" to url)
             .joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
     }
-    private fun save() {
+    internal fun save() {
         val sc = s.sched ?: return; val at = sc.startsAt() ?: return toast("Choose a date and time.")
         val pricing = s.home?.optJSONObject("dash")?.optJSONObject("pricing")
         sc.busy = true

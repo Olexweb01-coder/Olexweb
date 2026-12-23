@@ -40,6 +40,8 @@ class Main : ComponentActivity() {
     private lateinit var act: Actions
     private val sign = SignIn()
     internal val loaded get() = st.home != null && st.list.isNotEmpty()
+    internal val state get() = st          // for the tests
+    internal val actions get() = act
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
