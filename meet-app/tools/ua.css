@@ -13,6 +13,8 @@ b,strong{font-weight:700}
 small{font-size:.8333em}
 ul,ol{display:block;margin:1em 0;padding-left:40px}
 li{display:list-item}
+ul{list-style-type:disc}ol{list-style-type:decimal}
+table{display:table;border-collapse:separate;border-spacing:2px}thead{display:table-header-group}tbody{display:table-row-group}tfoot{display:table-footer-group}tr{display:table-row}td,th{display:table-cell;padding:1px;vertical-align:middle}th{font-weight:700;text-align:center}
 button{display:inline-block;padding:1px 6px;border:2px outset #767676;background:#efefef;font-size:13.333px;text-align:center;color:#000;font-weight:400}
 input,textarea,select{display:inline-block;padding:1px 2px;border:2px inset #767676;background:#fff;font-size:13.333px;color:#000}
 input::placeholder,textarea::placeholder{color:#757575}

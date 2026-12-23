@@ -96,6 +96,10 @@ fun E.meetings(ctx: Ctx, a: MeetingActions, notes: Boolean = false, busy: Boolea
     if (mk != null && ma != null) markSheet(mk, locked, ma)
     val sc = ctx.sched; val sa = ctx.schedA
     if (sc != null && sa != null) scheduleSheet(sc, ctx, sa)
+    val ns = ctx.notes; val na = ctx.notesA
+    if (ns != null && na != null) notesPanel(ns, na)
+    val at = ctx.att; val aa = ctx.attA
+    if (at != null && aa != null) attendance(at, aa)
 }
 
 /** MeetingsPage.jsx Memory: search what was said and decided across the meetings' AI notes (Pro). */

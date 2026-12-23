@@ -22,6 +22,8 @@ class AppState {
     var busy by mutableStateOf(false)
     var sched by mutableStateOf<Sched?>(null)
     var mark by mutableStateOf<com.olexweb.meet.app.screens.MarkState?>(null)
+    var notes by mutableStateOf<com.olexweb.meet.app.screens.NotesState?>(null)
+    var att by mutableStateOf<com.olexweb.meet.app.screens.AttendanceState?>(null)
     val mem = MemoryState()
     var bell by mutableStateOf(false)
     var join by mutableStateOf("")

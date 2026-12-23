@@ -69,6 +69,18 @@ class Shots {
     @Test fun markImage() = mark("mark-image", "image")
     @Test fun markPicBg() = mark("mark-pic-bg", "image", pic = true)
     @Test fun markPicCorner() = mark("mark-pic-corner", "image", corner = true, pic = true)
+    private fun ga(name: String, notes: Boolean) = shotOf(name) {
+        val c = ctx(); val m = c.list.first { it.optString("title") == "Host test" }
+        val j = json("../tools/check/pops-fx/$name.json")
+        if (notes) { val ns = com.olexweb.meet.app.screens.NotesState(m); ns.n = j
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, notes = ns, notesA = com.olexweb.meet.app.screens.NotesActions()), "meetings") }
+        else { val st = com.olexweb.meet.app.screens.AttendanceState(m.optString("code")); st.a = j
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, att = st, attA = com.olexweb.meet.app.screens.AttendanceActions()), "meetings") }
+    }
+    @Test fun gaNotes() = ga("ga-notes", true)
+    @Test fun gaNotesRich() = ga("ga-notes-rich", true)
+    @Test fun gaAtt() = ga("ga-att", false)
+    @Test fun gaAttRich() = ga("ga-att-rich", false)
     @Test fun signin() {
         val s = com.olexweb.meet.app.screens.SignIn()
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }

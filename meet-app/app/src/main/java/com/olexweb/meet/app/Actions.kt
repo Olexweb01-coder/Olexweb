@@ -14,6 +14,11 @@ import com.olexweb.meet.app.net.Api
 import com.olexweb.meet.app.screens.MeetingActions
 import com.olexweb.meet.app.screens.MarkActions
 import com.olexweb.meet.app.screens.MarkState
+import com.olexweb.meet.app.screens.NotesState
+import com.olexweb.meet.app.screens.NotesActions
+import com.olexweb.meet.app.screens.AttendanceState
+import com.olexweb.meet.app.screens.AttendanceActions
+import com.olexweb.meet.app.screens.notesText
 import com.olexweb.meet.app.screens.PopActions
 import com.olexweb.meet.app.screens.Releases
 import com.olexweb.meet.app.screens.TOUR_ALL
@@ -209,8 +214,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         schedule = { schedule(it) },
         end = { m -> confirm("End \u201c${m.optString("title")}\u201d for everyone? The link stops working.") { change(m, "end") } },
         delete = { m -> confirm(if (!m.isNull("endedAt")) "Delete \u201c${m.optString("title")}\u201d? This can\u2019t be undone." else "Delete \u201c${m.optString("title")}\u201d? Use this for a meeting made by mistake: its link stops working. This can\u2019t be undone.") { change(m, "delete") } },
-        notes = { _, _ -> toast("Notes are coming in the next preview.") },
-        attendance = { toast("Attendance is coming in the next preview.") },
+        notes = { m, _ -> notes(m) },
+        attendance = { attendance(it) },
     )
     private fun change(m: JSONObject, action: String) {
         s.busy = true
@@ -281,6 +286,55 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
             }
         }
     })
+
+    // ---- AI notes and attendance (Guests.jsx NotesPanel, Attendance)
+    fun notes(m: JSONObject) {
+        val ns = NotesState(m); s.notes = ns
+        act.lifecycleScope.launch { runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/notes?code=" + Uri.encode(m.optString("code"))) } }
+            .onSuccess { ns.n = it }.onFailure { ns.err = (it as? Api.Fail)?.message ?: "The notes couldn\u2019t be made." } }
+    }
+    /** A file the website would download: saved in the phone's Downloads. */
+    private fun saveText(name: String, text: String, mime: String) {
+        val ok = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val v = android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name); put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime); put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS) }
+                val u = act.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: error("no place")
+                act.contentResolver.openOutputStream(u)!!.use { it.write(text.toByteArray()) }
+            } else act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, name), null))
+        }.isSuccess
+        if (ok && android.os.Build.VERSION.SDK_INT >= 29) toast("Saved in Downloads: $name")
+    }
+    val notesA get() = NotesActions(close = { s.notes = null; act.lifecycleScope.launch { refresh() } },
+        copy = { val ns = s.notes; val n = ns?.n
+            if (ns != null && n != null) { val title = n.optString("title").ifEmpty { ns.meeting.optString("title") }
+                val cb = act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                ns.step = if (runCatching { cb.setPrimaryClip(ClipData.newPlainText(title, notesText(title, n.optJSONObject("notes") ?: JSONObject(), n.optString("at")))) }.isSuccess) "Copied." else "Copy didn\u2019t work here. Use Download." } },
+        download = { kind -> val ns = s.notes; val n = ns?.n
+            if (ns != null && n != null) { val title = n.optString("title").ifEmpty { ns.meeting.optString("title") }
+                if (kind == "md") saveText("$title notes.md", notesText(title, n.optJSONObject("notes") ?: JSONObject(), n.optString("at")), "text/markdown")
+                else saveText("$title transcript.txt", n.optString("transcript"), "text/plain") } })
+    fun attendance(m: JSONObject) {
+        val code = m.optString("code"); val st = AttendanceState(code); s.att = st
+        act.lifecycleScope.launch { runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/attendance?code=" + Uri.encode(code)) } }
+            .onSuccess { st.a = it }.onFailure { st.err = if (it is Api.Fail) it.message ?: "Couldn\u2019t open the list." else "No connection. Try again." } }
+    }
+    val attA get() = AttendanceActions(close = { s.att = null },
+        csv = { val st = s.att
+            if (st != null) { val dm = act.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+                val r = android.app.DownloadManager.Request(Uri.parse("$origin/api/meet/attendance?code=" + Uri.encode(st.code) + "&format=csv"))
+                    .addRequestHeader("Cookie", "__Host-meet_sess=" + (api.token ?: "")).addRequestHeader("x-olexweb-app", "1")
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, (st.a?.optString("title")?.ifEmpty { null } ?: st.code) + " attendance.csv")
+                runCatching { dm.enqueue(r) } } },
+        remove = { val st = s.att
+            if (st != null) confirm("Delete this attendance list and everyone\u2019s details now? This can\u2019t be undone.") {
+                st.busy = true
+                act.lifecycleScope.launch {
+                    val ok = runCatching { call("/api/meet/attendance", JSONObject().put("action", "delete").put("code", st.code)) }.isSuccess
+                    st.busy = false
+                    if (ok) { toast("The attendance list was deleted."); s.att = null } else st.err = "Couldn\u2019t delete it. Try again."
+                }
+            } })
 
     internal fun save() {
         val sc = s.sched ?: return; val at = sc.startsAt() ?: return toast("Choose a date and time.")
