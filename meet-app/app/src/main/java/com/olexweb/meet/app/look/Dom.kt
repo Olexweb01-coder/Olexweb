@@ -190,7 +190,14 @@ object Dom {
             val out = mutableListOf<S>(); val run = mutableListOf<S>()
             val anonNode = Node("#anon", emptySet(), emptyMap(), node)
             val anonSt = Css.of(anonNode, sc, st)
-            fun flush() { if (run.isNotEmpty()) { if (run.any { it.e.tag != "#text" || !(it.e.text ?: "").isBlank() }) out += S(E("#anon"), anonNode, anonSt, run.toList(), null, null, ""); run.clear() } }
+            fun flush() { if (run.isNotEmpty()) { if (run.any { it.e.tag != "#text" || !(it.e.text ?: "").isBlank() }) {
+                // an inline-block's top and bottom margins make its line taller (the "Delete my account" link under the buttons)
+                val blocks = run.filter { it.e.tag != "#text" && it.display == "inline-block" }
+                fun mg(side: String) = blocks.maxOfOrNull { k -> k.st["margin-$side"]?.let { v -> Style.len(v, k.st.fontSize(), 0f) } ?: 0f } ?: 0f
+                val mt = mg("top"); val mb = mg("bottom")
+                val ast = if (mt > 0f || mb > 0f) Style(anonSt.values + mapOf("padding-top" to "${mt}px", "padding-bottom" to "${mb}px"), anonSt.parent) else anonSt
+                out += S(E("#anon"), anonNode, ast, run.toList(), null, null, "") }
+                run.clear() } }
             for (k in kids) if (k.inlineLevel && !k.fixed && !k.absolute) run += k else { flush(); out += k }
             flush(); kidsOut = out
         }
@@ -516,6 +523,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
                             visualTransformation = if (f.kind == "password") androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                capitalization = if (f.kind == "caps") androidx.compose.ui.text.input.KeyboardCapitalization.Characters else androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = f.kind != "caps",
                                 keyboardType = when (f.kind) { "email" -> androidx.compose.ui.text.input.KeyboardType.Email; "password" -> androidx.compose.ui.text.input.KeyboardType.Password; "number", "code" -> androidx.compose.ui.text.input.KeyboardType.Number; else -> androidx.compose.ui.text.input.KeyboardType.Text },
                                 imeAction = if (area) androidx.compose.ui.text.input.ImeAction.Default else if (f.onDone != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Next),
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { f.onDone?.invoke() }),

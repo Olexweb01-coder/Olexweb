@@ -96,6 +96,17 @@ class Shots {
     @Test fun profP5() = prof("prof-p5", "prof-p5")
     @Test fun profP6() = prof("prof-p6", "prof-p6")
     @Test fun lightProfile() = light { prof("light-profile") }
+    // Settings: as the owner, as everyone else, and the two steps of deleting an account
+    private fun sets(name: String, role: String = "owner", del: com.olexweb.meet.app.screens.DeleteState? = null) = shotOf(name) {
+        val c = ctx(); val user = JSONObject().put("email", "apptester@sandbox.olexweb.test").put("role", role)
+        if (role != "owner") c.h!!.getJSONObject("dash").put("plan", JSONObject().put("pro", false).put("owner", false))   // what the server says for everyone else
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, user = user, del = del, setA = com.olexweb.meet.app.screens.SettingsActions()), "settings")
+    }
+    @Test fun settings() = sets("settings")
+    @Test fun settingsUser() = sets("settings-user", "user")
+    @Test fun settingsDel() = sets("settings-del", "user", com.olexweb.meet.app.screens.DeleteState().apply { blockers = emptyList() })
+    @Test fun settingsDel2() = sets("settings-del2", "user", com.olexweb.meet.app.screens.DeleteState().apply { blockers = emptyList(); step = 2 })
+    @Test fun lightSettings() = light { sets("light-settings") }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

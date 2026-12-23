@@ -62,8 +62,8 @@ class Main : ComponentActivity() {
             LaunchedEffect(sign.wait) { if (sign.wait > 0) { delay(1000); sign.wait-- } }
             val toastAt = st.toastAt
             LaunchedEffect(toastAt) { if (toastAt > 0) { delay(6000); st.toast = "" } }
-            BackHandler(st.tour.i >= 0 || st.drawer || st.page != "home" || st.sched != null || st.mark != null || st.prof.edit != null || st.prof.banner != null || st.notes != null || st.att != null || st.newMenu || st.bell) {
-                when { st.tour.i >= 0 -> act.tourEnd(); st.bell -> st.bell = false; st.notes != null -> act.notesA.close(); st.att != null -> st.att = null; st.mark != null -> st.mark = null; st.prof.edit != null -> st.prof.edit = null; st.prof.banner != null -> st.prof.banner = null; st.sched != null -> st.sched = null; st.newMenu -> st.newMenu = false; st.drawer -> st.drawer = false; else -> st.page = "home" }
+            BackHandler(st.tour.i >= 0 || st.drawer || st.page != "home" || st.sched != null || st.mark != null || st.del != null || st.prof.edit != null || st.prof.banner != null || st.notes != null || st.att != null || st.newMenu || st.bell) {
+                when { st.tour.i >= 0 -> act.tourEnd(); st.bell -> st.bell = false; st.notes != null -> act.notesA.close(); st.att != null -> st.att = null; st.mark != null -> st.mark = null; st.del != null -> { if (st.del?.busy != true) st.del = null }; st.prof.edit != null -> st.prof.edit = null; st.prof.banner != null -> st.prof.banner = null; st.sched != null -> st.sched = null; st.newMenu -> st.newMenu = false; st.drawer -> st.drawer = false; else -> st.page = "home" }
             }
             // read here, outside the measured part, so every change redraws the page
             val h = st.home; val l = st.list; val pg = st.page; val dr = st.drawer; val tt = st.toast; val nm = st.newMenu; val sc = st.sched; val mp = st.morePast; val busy = st.busy; val bell = st.bell; val jt = st.join
@@ -73,6 +73,7 @@ class Main : ComponentActivity() {
             val mk = st.mark; mk?.apply { loaded; kind; style; fade; text; src; data; fileName; busy; err }
             val th = st.theme
             val pf = st.prof; pf.edit; pf.banner; pf.busy
+            val dl = st.del; dl?.step; dl?.blockers; dl?.typed; dl?.busy; dl?.err; st.user
             // the clock and battery at the top: dark letters on the light look, light ones on the dark look
             LaunchedEffect(th) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).let { it.isAppearanceLightStatusBars = th == "light"; it.isAppearanceLightNavigationBars = th == "light" } }
             val ns = st.notes; ns?.apply { n; step; err }
@@ -84,7 +85,7 @@ class Main : ComponentActivity() {
                     val ctx = Ctx(h, l, th, toggleTheme = act::toggleTheme, nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else st.page = p },
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
-                        sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
+                        sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
                         bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal)
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
@@ -98,6 +99,7 @@ class Main : ComponentActivity() {
     private suspend fun load() {
         val h = withContext(Dispatchers.IO) { runCatching { api.home() } }
         h.onSuccess { st.home = it; act.onHome(it) }.onFailure { if (api.token == null) st.signedIn = false }
+        if (st.signedIn) withContext(Dispatchers.IO) { runCatching { api.me().optJSONObject("user") } }.onSuccess { st.user = it }
         act.refresh()
     }
     private suspend fun providers() {

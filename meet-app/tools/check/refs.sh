@@ -21,3 +21,9 @@ URL=${U}meetings r light-att CLICK=Attendance THEME=light STUB=/api/meet/attenda
 P=${U}profile; URL=$P r profile; URL=$P r light-profile THEME=light; URL=$P r profile-low EVAL='window.scrollTo(0,1100)'
 URL=$P r profile-banner CLICK=Banner; URL=$P r profile-pat CLICK=Banner EVAL="[...document.querySelectorAll('button.opt')].find((b) => b.innerText.startsWith('A pattern')).click()"; URL=$P r profile-edit CLICK='Edit profile'
 for f in prof-bio prof-p5 prof-p6; do URL=$P r $f FIX=$FX/$f.json; done
+# Settings (owner; then as everyone else: the role is switched on the local rig only, and back)
+S=${U}settings; URL=$S r settings; URL=$S r light-settings THEME=light
+DB=postgresql://ox@127.0.0.1:5433/ox; psql $DB -Atqc "update meet_users set role='user' where id=1"
+URL=$S r settings-user; URL=$S r settings-del CLICK='Delete my account'
+URL=$S r settings-del2 CLICK='Delete my account' STUB=/api/meet/me=$FX/del-none.json EVAL="[...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'Continue').click()"
+psql $DB -Atqc "update meet_users set role='owner' where id=1"

@@ -342,6 +342,26 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
                 }
             } })
 
+    // ---- Settings (HelpPage.jsx SettingsPage)
+    /** Signs out on the server, forgets the sign-in, and shows the sign-in screen. */
+    fun signOut() {
+        act.lifecycleScope.launch {
+            runCatching { call("/api/meet/me", JSONObject().put("action", "sign-out")) }
+            gone()
+        }
+    }
+    private fun gone() { api.token = null; s.home = null; s.list = emptyList(); s.user = null; s.del = null; s.page = "home"; s.drawer = false; s.signedIn = false }
+    val setA get() = com.olexweb.meet.app.screens.SettingsActions(
+        signOut = { signOut() }, admin = { open("https://olexweb.com/admin") },
+        openDelete = { val d = com.olexweb.meet.app.screens.DeleteState(); s.del = d
+            act.lifecycleScope.launch { runCatching { call("/api/meet/me", JSONObject().put("action", "delete-check")) }
+                .onSuccess { r -> d.blockers = r.optJSONArray("blockers")?.let { b -> (0 until b.length()).map { b.optString(it) } } ?: emptyList() }.onFailure { d.err = fail2(it) } } },
+        closeDelete = { s.del = null },
+        deleteNow = { val d = s.del
+            if (d != null) { d.busy = true; d.err = ""
+                act.lifecycleScope.launch { runCatching { call("/api/meet/me", JSONObject().put("action", "delete").put("confirm", d.typed.trim())) }
+                    .onSuccess { gone() }.onFailure { d.err = fail2(it); d.busy = false } } } })
+
     // ---- My profile (ProfilePage.jsx)
     /** ProfilePage.jsx shrink(): cropped to fill w by h over white, JPEG at 0.86, 0.76, 0.64 or 0.5 until it is small enough. */
     private fun shrinkTo(uri: Uri, w: Int, h: Int, maxBytes: Int): String {
