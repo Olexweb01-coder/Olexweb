@@ -443,7 +443,14 @@ class Style(val values: Map<String, String>, val parent: Style?) {
 /** CSS values: colours, gradients, shadows. */
 object CssValue {
     fun color(v0: String): Int? {
-        val v = v0.trim().lowercase()
+        var v = v0.trim().lowercase()
+        // a number worked out inside a colour, e.g. rgba(143,227,106,calc(.12 + 0 * .3))
+        while (v.startsWith("rgb") && v.contains("calc(")) {
+            val a = v.indexOf("calc("); var d = 0; var e = a + 4
+            while (e < v.length) { if (v[e] == '(') d++ else if (v[e] == ')') { d--; if (d == 0) break }; e++ }
+            val n = runCatching { LenParser(v.substring(a, e + 1), 16f, 0f, Screen(0f, 0f)).parse() }.getOrNull() ?: return null
+            v = v.substring(0, a) + n.toString() + v.substring(e + 1)
+        }
         when (v) { "transparent", "none" -> return 0; "white", "#fff" -> return 0xffffffff.toInt(); "black", "#000" -> return 0xff000000.toInt() }
         if (v.startsWith("#")) {
             val h = v.substring(1)

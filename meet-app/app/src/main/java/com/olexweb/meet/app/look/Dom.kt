@@ -97,6 +97,8 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     fun i(name: String, cls: String = "i") { val e = E("svg", cls); e.icon = name; kids += e }
     /** An <svg> with its own colours, copied from the website's markup. */
     fun svg(markup: String, size: Int = 20) { val e = E("svg", "", emptyMap(), mapOf("width" to "${size}px", "height" to "${size}px")); e.colours = markup; kids += e }
+    /** An <svg> sized by the style sheet alone (its class picks the rules). */
+    fun svgCss(markup: String, cls: String) { val e = E("svg", cls, emptyMap(), emptyMap()); e.colours = markup; kids += e }
     /** A drawn part that has no markup equivalent (a photo, a progress ring); it gets the element's box. */
     fun draw(tag: String, cls: String, style: Map<String, String> = emptyMap(), paint: @Composable (Modifier) -> Unit) { val e = E(tag, cls, emptyMap(), style); e.custom = paint; kids += e }
 }
@@ -129,6 +131,8 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
     var cb: FloatArray? = null
     /** Laid out by a parent in ordinary block flow (not a flex or grid item): its children's margins can pass out through it. */
     var inBlock = false
+    /** The parent lays us out as a flex item. */
+    var parentFlex = false
     /** The parent stretches us across its width (block flow, a stretched grid or column-flex item): we never shrink to our content. */
     var fill = false
     /** a sticky box already given its sticky part */
@@ -386,7 +390,6 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     val watched = Dom.watch.let { w -> remember(s, w) { w.filter { Css.select(it, s.node) } } }
     if (watched.isNotEmpty()) androidx.compose.runtime.DisposableEffect(watched) { onDispose { watched.forEach { Dom.spots.remove(it) } } }
     if (watched.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); val r = androidx.compose.ui.geometry.Rect(o.x / d, o.y / d, (o.x + c.size.width) / d, (o.y + c.size.height) / d); watched.forEach { k -> if (Dom.spots[k] != r) Dom.spots[k] = r } }
-    Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[s.path] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
     // :active press (the website's buttons shrink a little)
     val src = remember { MutableInteractionSource() }
     if (s.e.onClick != null) {
@@ -401,6 +404,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             .drawWithContent { drawContent(); drawIntoCanvas { c -> BoxPaint.mask(c.nativeCanvas, RectF(0f, 0f, size.width, size.height), mk, box) } } }
     m = with(Anim) { m.animated(st, d) }
     st["transform"]?.let { tr -> Move.of(tr)?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
+    // measured where it ends up, after any translate (like the browser's getBoundingClientRect)
+    Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[s.path] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
     outline(st)?.let { (w, off, col) ->
         // outline: drawn outside the box, over everything, without moving anything (the green ring round a focused box)
         val rr = remember(s) { BoxPaint.radii(st) }
@@ -690,7 +695,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         val defH: Float? = (s.box()?.st?.get("height")?.takeIf { it != "auto" && !it.endsWith("%") }?.let { Style.len(it, fs, 0f)?.times(dp) } ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)?.let { it - padT - padB }
         val items = ms.map { it to ((it.parentData as? Item)?.s) }
         val sideways = st["overflow-x"] == "auto" || st["overflow-x"] == "scroll"
-        items.forEach { (_, k) -> k?.cb = floatArrayOf(innerMax, defH ?: Float.NaN); k?.inBlock = s.display.let { it == "block" || it == "list-item" }
+        items.forEach { (_, k) -> k?.cb = floatArrayOf(innerMax, defH ?: Float.NaN); k?.inBlock = s.display.let { it == "block" || it == "list-item" }; k?.parentFlex = s.display.let { it == "flex" || it == "inline-flex" }
             k?.fill = when (s.display) { "block", "list-item" -> true
                 "grid", "inline-grid" -> (k?.box()?.st?.get("justify-self") ?: st["justify-items"] ?: st["place-items"]?.split(" ")?.last() ?: "stretch").let { it == "stretch" || it == "normal" }
                 "flex", "inline-flex" -> !(st["flex-direction"] ?: "row").startsWith("row") && (k?.box()?.st?.get("align-self") ?: st["align-items"] ?: "stretch").let { it == "stretch" || it == "normal" }
@@ -716,8 +721,8 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         fun childH(k: S?, availH: Float?): Float? = k.box()?.st?.let { cs -> cs["height"]?.let { if (it == "auto") null else if (it.endsWith("%") && availH == null) null else Style.len(it, cs.fontSize(), (availH ?: 0f) / dp)?.times(dp) } }
         fun minH(k: S?): Float = k.box()?.st?.get("min-height")?.let { Style.len(it, k!!.st.fontSize(), 0f)?.times(dp) } ?: 0f
         fun blockLevel(k: S?): Boolean = k != null && k.e.nat == null && (k.display == "block" || k.display == "flex" || k.display == "grid" || k.display == "list-item")
-        fun measure(m: Measurable, k: S?, minW: Float, maxW0: Float, minH0: Float = 0f, maxH0: Float = Float.POSITIVE_INFINITY): Placeable {
-            val w = childW(k, maxW0)?.takeIf { it.isFinite() }
+        fun measure(m: Measurable, k: S?, minW: Float, maxW0: Float, minH0: Float = 0f, maxH0: Float = Float.POSITIVE_INFINITY, exactW: Boolean = false): Placeable {
+            val w = if (exactW) minW else childW(k, maxW0)?.takeIf { it.isFinite() }
             val h = childH(k, defH)?.takeIf { it.isFinite() }
             val mh = max(minH(k), minH0)
             val maxW = max(0f, maxW0)
@@ -800,7 +805,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                         val lineH0 = if (stretchAny) max(crossMin, line.maxOf { f -> (childH(f.k, defH) ?: max(minH(f.k), f.m.minIntrinsicHeight(f.w.roundToInt().coerceAtLeast(0)).toFloat())) + f.mg[0] + f.mg[2] }) else 0f
                         line.forEach { f ->
                             val st2 = (f.k.box()?.st?.get("align-self") ?: align) == "stretch" && childH(f.k, defH) == null
-                            f.p = if (st2) f.m.measure(Constraints.fixed(f.w.roundToInt().coerceAtLeast(0), (lineH0 - f.mg[0] - f.mg[2]).roundToInt().coerceAtLeast(0))) else measure(f.m, f.k, f.w, f.w)
+                            f.p = if (st2) f.m.measure(Constraints.fixed(f.w.roundToInt().coerceAtLeast(0), (lineH0 - f.mg[0] - f.mg[2]).roundToInt().coerceAtLeast(0))) else measure(f.m, f.k, f.w, f.w, exactW = true)
                         }
                         val lineH = max(crossMin, line.maxOf { it.p!!.height + it.mg[0] + it.mg[2] }.toFloat())
                         val sum = line.sumOf { (it.p!!.width + it.mg[1] + it.mg[3]).toDouble() }.toFloat() + gapCol * (line.size - 1)
@@ -823,14 +828,31 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     contentW = maxLine; contentH = y
                 } else {
                     var y = 0f; var maxW2 = 0f
-                    val ps = flow.map { (m, k) ->
+                    val fixedH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)
+                    // flex-grow down a column of known height (the call screen: top bar, the people, the controls):
+                    // the others take their own height, the growing ones share what is left (each measured once)
+                    fun cgrow(k: S?) = k.box()?.st?.let { cs -> cs["flex-grow"]?.toFloatOrNull() ?: cs["flex"]?.let { f -> if (f == "none") 0f else if (f == "auto") 1f else f.split(" ")[0].toFloatOrNull() } } ?: 0f
+                    val growing = fixedH != null && flow.any { cgrow(it.second) > 0f }
+                    fun one(i: Int, t: Float?): Triple<Placeable, S?, FloatArray> { val (m, k) = flow[i]
                         val mg = margins(k)
                         val a = k.box()?.st?.get("align-self") ?: align
                         val stretch = a == "stretch" && childW(k, innerMax) == null && !innerMax.isInfinite()
-                        val p = measure(m, k, if (stretch) innerMax - mg[1] - mg[3] else 0f, innerMax - mg[1] - mg[3])
-                        Triple(p, k, mg)
+                        val p = if (t != null) measure(m, k, if (stretch) innerMax - mg[1] - mg[3] else 0f, innerMax - mg[1] - mg[3], t, t) else measure(m, k, if (stretch) innerMax - mg[1] - mg[3] else 0f, innerMax - mg[1] - mg[3])
+                        return Triple(p, k, mg) }
+                    val got = arrayOfNulls<Triple<Placeable, S?, FloatArray>>(flow.size)
+                    if (growing) {
+                        val availC = fixedH!! - padT - padB
+                        flow.indices.filter { cgrow(flow[it].second) <= 0f }.forEach { got[it] = one(it, null) }
+                        val grows = flow.indices.filter { cgrow(flow[it].second) > 0f }
+                        val bases = grows.map { i -> val (m, k) = flow[i]; val mg = margins(k)
+                            k.box()?.st?.get("flex-basis")?.trim()?.let { b -> when { b == "auto" || b == "content" -> null; b.toFloatOrNull() == 0f || b == "0%" || b == "0px" -> 0f; b.endsWith("%") -> (b.removeSuffix("%").toFloatOrNull() ?: 0f) / 100f * availC; else -> Style.len(b, k.box()!!.st.fontSize(), 0f)?.times(dp) } }
+                                ?: childH(k, availC) ?: m.maxIntrinsicHeight((innerMax - mg[1] - mg[3]).let { if (it.isFinite()) it.roundToInt().coerceAtLeast(0) else Constraints.Infinity }).toFloat() }
+                        val fixedUsed = got.filterNotNull().sumOf { (it.first.height + it.third[0] + it.third[2]).toDouble() }.toFloat() + grows.sumOf { margins(flow[it].second).let { m -> (m[0] + m[2]).toDouble() } }.toFloat() + gapRow * max(0, flow.size - 1)
+                        val free0 = max(0f, availC - fixedUsed - bases.sum())
+                        val g = grows.sumOf { cgrow(flow[it].second).toDouble() }.toFloat()
+                        grows.forEachIndexed { j, i -> got[i] = one(i, max(minH(flow[i].second), bases[j] + free0 * cgrow(flow[i].second) / g)) }
                     }
-                    val fixedH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)
+                    val ps = flow.indices.map { got[it] ?: one(it, null) }
                     var natural = ps.sumOf { (it.first.height + it.third[0] + it.third[2]).toDouble() }.toFloat() + gapRow * max(0, ps.size - 1)
                     val minHere = minH(s)
                     val avail = (fixedH ?: max(minHere, natural)) - padT - padB
@@ -857,7 +879,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                 if (ownW == null && !fixedW && cons.minWidth < cons.maxWidth && flow.isNotEmpty() && (st["aspect-ratio"] == null || innerMax.isInfinite()) && !(s.fill && display == "grid" && !s.absolute && !s.fixed)) {
                     val cols = FloatArray(n)
                     flow.forEachIndexed { idx, (m, k) -> val mg = margins(k); cols[idx % n] = max(cols[idx % n], (childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) + mg[1] + mg[3]) }
-                    val natural = cols.sum() + gapCol * (n - 1)
+                    val natural = max(cols.sum() + gapCol * (n - 1), (len("min-width", maxW)?.takeIf { it.isFinite() } ?: 0f) - padL - padR)
                     if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size) }
                 }
                 // a fixed height: the rows share it (one row takes it all, like align-content: normal)
@@ -890,7 +912,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     if (boxH != null && rowsN == 1) rowH = max(rowH, boxH) else rowH += grow
                     val fin = row.mapIndexed { j, (m, k) -> val mg = margins(k)
                         val a = k.box()?.st?.get("align-self") ?: align
-                        val p = if (a == "stretch" && childH(k, defH) == null) m.measure(Constraints.fixed(cellW[j].roundToInt().coerceAtLeast(0), (rowH - mg[0] - mg[2]).roundToInt().coerceAtLeast(0))) else measure(m, k, cellW[j], cellW[j])
+                        val p = if (a == "stretch" && childH(k, defH) == null) m.measure(Constraints.fixed(cellW[j].roundToInt().coerceAtLeast(0), (rowH - mg[0] - mg[2]).roundToInt().coerceAtLeast(0))) else measure(m, k, cellW[j], cellW[j], exactW = true)
                         Triple(p, k, mg) }
                     var x = 0f
                     for ((j, t) in fin.withIndex()) {
@@ -911,11 +933,14 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
             else -> {   // block: one under the other; margins between siblings collapse
                 var y = 0f; var prevBottom = 0f; var maxW2 = 0f
                 val passTop = Collapse.top(s); val passBottom = Collapse.bottom(s)
+                // shrink-to-fit (a flex item that doesn't stretch, with no width): the blocks inside are as wide as the widest content, not the room
+                val fit = if (!s.fill && ownW == null && !fixedW && cons.minWidth == 0 && !innerMax.isInfinite() && flow.isNotEmpty() && s.parentFlex)
+                    min(innerMax, flow.maxOf { (m, k) -> m.maxIntrinsicWidth(Constraints.Infinity).toFloat() + margins(k).let { g -> g[1] + g[3] } }) else innerMax
                 for ((idx, it) in flow.withIndex()) {
                     val (m, k) = it
                     val mg = margins(k).also { m0 -> if (k != null && blockLevel(k) && !k.absolute) { m0[0] = Collapse.outTop(k) * dp; m0[2] = Collapse.outBottom(k) * dp } }
                     val block = blockLevel(k) && childW(k, innerMax) == null
-                    val p = measure(m, k, if (block && !innerMax.isInfinite()) innerMax - mg[1] - mg[3] else 0f, if (sideways) Float.POSITIVE_INFINITY else innerMax - mg[1] - mg[3])
+                    val p = measure(m, k, if (block && !fit.isInfinite()) fit - mg[1] - mg[3] else 0f, if (sideways) Float.POSITIVE_INFINITY else fit - mg[1] - mg[3])
                     y += if (idx == 0) (if (passTop) 0f else mg[0]) else max(prevBottom, mg[0]) - prevBottom
                     val center = k.box()?.st?.let { cs -> cs["margin"]?.contains("auto") == true || (cs["margin-left"] == "auto" && cs["margin-right"] == "auto") } == true
                     val x = if (center && !innerMax.isInfinite()) (innerMax - p.width) / 2 else if (st["text-align"] == "center" && !block && !innerMax.isInfinite()) (innerMax - p.width) / 2 else mg[3]
@@ -935,12 +960,19 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         if (childH(s, null) == null) st["aspect-ratio"]?.takeIf { it != "auto" }?.let { ar -> val p = ar.split("/").mapNotNull { it.trim().toFloatOrNull() }
             if (p.isNotEmpty() && p[0] > 0f) hh = max(contentH + padT + padB, w * (p.getOrElse(1) { 1f }) / p[0]) }
         hh = max(hh, minH(s))
-        st["max-height"]?.let { Style.len(it, fs, 0f)?.times(dp) }?.let { hh = min(hh, it) }
+        // max-height: a percentage is of the parent's height, and means nothing when that height isn't set
+        st["max-height"]?.let { mh -> if (mh.trim().endsWith("%")) s.cb?.getOrNull(1)?.takeIf { !it.isNaN() }?.let { ph -> Style.len(mh, fs, ph / dp)?.times(dp) } else Style.len(mh, fs, 0f)?.times(dp) }?.let { hh = min(hh, it) }
         val h = hh.coerceIn(cons.minHeight.toFloat(), if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else Float.MAX_VALUE)
         // absolute boxes (and ::after decorations) are placed against our padding box
         // against our padding box: inside the border
         val bwv = BoxPaint.spec(st, dp).borderWidth.let { b -> FloatArray(4) { b[it] * dp } }
-        val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w - bwv[1] - bwv[3], h - bwv[0] - bwv[2], padL - bwv[3], padT - bwv[0], dp).let { (p, x, y) -> Triple(p, x + bwv[3].roundToInt(), y + bwv[0].roundToInt()) } }
+        val flexStatic: ((Int, Int) -> Pair<Float, Float>)? = if (display != "flex" && display != "inline-flex") null else { pw, ph ->
+            val row = (st["flex-direction"] ?: "row").startsWith("row")
+            val iw = w - padL - padR; val ih = h - padT - padB
+            fun off(v: String, free: Float) = when (v) { "center" -> free / 2; "flex-end", "end" -> free; else -> 0f }
+            val main = off(st["justify-content"] ?: "flex-start", (if (row) iw - pw else ih - ph)); val cross = off(st["align-items"] ?: "stretch", (if (row) ih - ph else iw - pw))
+            (padL - bwv[3] + if (row) main else cross) to (padT - bwv[0] + if (row) cross else main) }
+        val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w - bwv[1] - bwv[3], h - bwv[0] - bwv[2], padL - bwv[3], padT - bwv[0], dp, flexStatic).let { (p, x, y) -> Triple(p, x + bwv[3].roundToInt(), y + bwv[0].roundToInt()) } }
         // a <button> taller than its words keeps them in the middle (the browser centres a button's content)
         // a button's and a drop-down list's words sit in the middle when the box is taller (min-height)
         val mid = if ((s.e.tag == "button" || s.e.tag == "select") && s.display.let { it != "flex" && it != "inline-flex" && it != "grid" && it != "inline-grid" }) ((h - padT - padB - contentH) / 2f).coerceAtLeast(0f).roundToInt() else 0
@@ -1023,7 +1055,7 @@ class Move(val x: String?, val y: String?) {
 
 /** position:absolute against the parent's box (and position:fixed against the screen). */
 object Abs {
-    fun place(m: Measurable, k: S, w: Float, h: Float, padL: Float, padT: Float, dp: Float): Triple<Placeable, Int, Int> {
+    fun place(m: Measurable, k: S, w: Float, h: Float, padL: Float, padT: Float, dp: Float, static: ((Int, Int) -> Pair<Float, Float>)? = null): Triple<Placeable, Int, Int> {
         val cs = k.st
         fun v(key: String, base: Float) = cs[key]?.let { if (it == "auto") null else Style.len(it, cs.fontSize(), base / dp)?.times(dp) }
         val ins = cs["inset"]?.let { CssValue.words(it).map { p -> Style.len(p, cs.fontSize(), 0f)?.times(dp) } }
@@ -1032,10 +1064,14 @@ object Abs {
         val mg = cs.box("margin").map { it * dp }
         val ww = v("width", w) ?: if (l != null && r != null) w - l - r - mg[1] - mg[3] else null
         val hh2 = v("height", h) ?: if (t != null && b != null) h - t - b - mg[0] - mg[2] else null
-        val p = m.measure(Constraints(minWidth = (ww ?: 0f).roundToInt().coerceAtLeast(0), maxWidth = (ww ?: w).roundToInt().coerceAtLeast(0), minHeight = (hh2 ?: 0f).roundToInt().coerceAtLeast(0), maxHeight = (hh2 ?: h).roundToInt().coerceAtLeast(0).let { if (hh2 == null) Constraints.Infinity else it }))
+        // min-width wins over the room the parent has (a menu wider than the button it hangs from)
+        val mnw = v("min-width", w)?.takeIf { it.isFinite() } ?: 0f
+        val p = m.measure(Constraints(minWidth = (ww ?: 0f).roundToInt().coerceAtLeast(0), maxWidth = max(ww ?: w, mnw).roundToInt().coerceAtLeast(0), minHeight = (hh2 ?: 0f).roundToInt().coerceAtLeast(0), maxHeight = (hh2 ?: h).roundToInt().coerceAtLeast(0).let { if (hh2 == null) Constraints.Infinity else it }))
         // margins push an absolute box from where left/top put it (Meet centres the rays with left:50% and a negative margin)
-        val x = l?.let { it + mg[3] } ?: r?.let { w - it - p.width - mg[1] } ?: (padL + mg[3])
-        val y = t?.let { it + mg[0] } ?: b?.let { h - it - p.height - mg[2] } ?: (padT + mg[0])
+        // no left/top: where it would sit (inside a flex box, as if it were the only item there)
+        val sp = if ((l == null && r == null) || (t == null && b == null)) static?.invoke(p.width, p.height) else null
+        val x = l?.let { it + mg[3] } ?: r?.let { w - it - p.width - mg[1] } ?: sp?.first ?: (padL + mg[3])
+        val y = t?.let { it + mg[0] } ?: b?.let { h - it - p.height - mg[2] } ?: sp?.second ?: (padT + mg[0])
         return Triple(p, x.roundToInt(), y.roundToInt())
     }
 }
