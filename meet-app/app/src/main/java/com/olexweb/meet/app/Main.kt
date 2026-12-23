@@ -64,6 +64,7 @@ class Main : ComponentActivity() {
             }
             // read here, outside the measured part, so every change redraws the page
             val h = st.home; val l = st.list; val pg = st.page; val dr = st.drawer; val tt = st.toast; val nm = st.newMenu; val sc = st.sched; val mp = st.morePast; val busy = st.busy; val bell = st.bell; val jt = st.join
+            val ps = st.pops; ps.queue; ps.news; ps.ann; ps.never; ps.read; ps.msg
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val screen = Screen(maxWidth.value, maxHeight.value)
                 val tree = if (inside) {
@@ -71,7 +72,7 @@ class Main : ComponentActivity() {
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
                         sched = sc, schedA = if (sc != null) act.sched else null,
-                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink)
+                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops)
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
                 Page(tree, screen, Modifier.fillMaxSize())
@@ -83,7 +84,7 @@ class Main : ComponentActivity() {
 
     private suspend fun load() {
         val h = withContext(Dispatchers.IO) { runCatching { api.home() } }
-        h.onSuccess { st.home = it }.onFailure { if (api.token == null) st.signedIn = false }
+        h.onSuccess { st.home = it; act.onHome(it) }.onFailure { if (api.token == null) st.signedIn = false }
         act.refresh()
     }
     private suspend fun providers() {

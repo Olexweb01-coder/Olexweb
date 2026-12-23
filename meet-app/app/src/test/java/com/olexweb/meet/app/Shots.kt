@@ -39,7 +39,7 @@ class Shots {
     }
     private fun shot(name: String, page: String, tall: Int = 844) = shotOf(name) { meetApp(ctx(), page) }
     private fun shotOf(name: String, tree: () -> com.olexweb.meet.app.look.E) {
-        ctx()
+        ctx(); com.olexweb.meet.app.look.Anim.off = moving == null; com.olexweb.meet.app.look.Anim.frozenAt = moving
         com.olexweb.meet.app.look.Dom.probe = java.util.concurrent.ConcurrentHashMap()
         com.olexweb.meet.app.look.Dom.styles = java.util.concurrent.ConcurrentHashMap()
         rule.setContent { Box(Modifier.fillMaxSize()) { Page(tree(), Screen(390f, 844f), Modifier) } }
@@ -62,4 +62,25 @@ class Shots {
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }
         shotOf("signin") { com.olexweb.meet.app.screens.signInScreen(s, com.olexweb.meet.app.screens.SignActions({}, { _, _ -> }, {})) }
     }
+
+    /** The pop-ups, with the same made-up home data the website's pictures were taken with (/tmp/fx/pops). */
+    private fun pop(fxName: String, ann: String = "", name: String = fxName) = shotOf(name) {
+        val c = ctx(); val h = JSONObject(c.h.toString())
+        val fx = json(System.getProperty("popsfx", "../tools/check/pops-fx") + "/${if (ann.isEmpty()) fxName else "ann"}.json"); fx.keys().forEach { k -> h.put(k, fx.get(k)) }
+        val s = pops.getOrPut(name) { com.olexweb.meet.app.screens.PopState().also { p -> p.queue = com.olexweb.meet.app.screens.celebrations(h); p.news = h.optJSONObject("news")?.takeIf { h.optJSONObject("celebrate")?.optBoolean("welcome") != true }; p.ann = ann } }
+        meetApp(Ctx(h, c.list, c.theme, morePast = c.morePast, pops = s, popA = com.olexweb.meet.app.screens.PopActions(newsRead = { s.read = true })), "home")
+    }
+    /** Movements stopped at the same moment as the website's picture (ms after they started), or null for none. */
+    private var moving: Long? = null
+    @Test fun celeMove250() { moving = 250; pop("cele-badge", name = "cele-move-250") }
+    @Test fun celeMove1500() { moving = 1500; pop("cele-badge", name = "cele-move-1500") }
+    private val pops = HashMap<String, com.olexweb.meet.app.screens.PopState>()
+    @Test fun celeWelcome() = pop("cele-welcome")
+    @Test fun celeWelcome0() = pop("cele-welcome0")
+    @Test fun celeBadge() = pop("cele-badge")
+    @Test fun celeCombo() = pop("cele-combo")
+    @Test fun celeLevel() = pop("cele-level")
+    @Test fun news() = pop("news")
+    @Test fun newsLong() = pop("newslong")
+    @Test fun ann() = pop("ann", "one")
 }

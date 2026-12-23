@@ -50,4 +50,11 @@ const P = JSON.parse(src.match(/const P = (\{.*?\})\n/s)[1])
 let ic = '// Written by tools/look.mjs from components/meet/app/icons.jsx. Do not edit by hand.\npackage com.olexweb.meet.app.look\n\ninternal object IconData {\n    val svg: Map<String, String> by lazy { mapOf(\n'
 ic += Object.entries(P).map(([k, v]) => `        ${kt(k)} to ${kt(v)}`).join(',\n') + '\n    ) }\n}\n'
 fs.writeFileSync(OUT + 'IconData.kt', ic)
+
+// ---- What's new releases (Announce.jsx), so the update pop-up says exactly what the website says
+const an = fs.readFileSync('components/meet/app/Announce.jsx', 'utf8')
+const ANNOUNCE = new Function('return ' + an.match(/export const ANNOUNCE = (\{.*?\})\n/s)[1])()
+const RELEASES = new Function('ANNOUNCE', 'return ' + an.match(/export const RELEASES = (\[.*?\n\])\n/s)[1])(ANNOUNCE)
+fs.writeFileSync(OUT + 'ReleaseData.kt', '// Written by tools/look.mjs from components/meet/app/Announce.jsx. Do not edit by hand.\npackage com.olexweb.meet.app.look\n\ninternal object ReleaseData {\n    const val announce = ' + kt(JSON.stringify(ANNOUNCE)) + '\n    const val releases = ' + kt(JSON.stringify(RELEASES)) + '\n}\n')
+console.log('releases', RELEASES.length)
 console.log('rules', rules.length, 'keyframes', keyframes.length, 'icons', Object.keys(P).length)

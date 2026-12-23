@@ -23,16 +23,39 @@ class MainTest {
         System.setProperty("http.nonProxyHosts", "localhost|127.0.0.1")
         System.setProperty("sun.net.http.allowRestrictedHeaders", "true")   // the desktop Java used for tests drops Origin otherwise (Android sends it)
         Api.site = System.getProperty("site", "http://localhost:3100")
-        val tok = System.getProperty("tok")?.let { File(it).readText().trim() }
-        RuntimeEnvironment.getApplication().getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE).edit().putString("token", tok ?: "").commit()
+        com.olexweb.meet.app.look.Anim.off = true   // like the website's pictures (and so the test can wait for the app to settle)
+    }
+    /** Before the app starts: signed in, and the big-update pop-up stays away unless the test wants it (the website's pictures are taken the same way). */
+    @get:Rule(order = 0) val setup = object : org.junit.rules.TestWatcher() {
+        override fun starting(d: org.junit.runner.Description) {
+            val tok = System.getProperty("tok")?.let { File(it).readText().trim() }
+            val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE).edit().putString("token", tok ?: "")
+            val key = "meet-announce-" + com.olexweb.meet.app.screens.Releases.latest.optString("id")
+            if (d.methodName == "showsTheUpdate") prefs.remove(key) else prefs.putString(key, "{\"off\":true}")
+            prefs.commit()
+        }
     }
     private fun idle() { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50) }
-    @get:Rule val rule = createAndroidComposeRule<Main>()
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<Main>()
 
     @Test fun startsOnHome() {
         rule.waitUntil(20000) { rule.activity.loaded }
         repeat(10) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); rule.waitForIdle(); Thread.sleep(200) }
         rule.onRoot().captureRoboImage("/tmp/nshots/main.png")
+    }
+
+    /** The first opening of the day shows the big update over Home, the way the website does; Let's go closes it. */
+    @Test fun showsTheUpdate() {
+        rule.waitUntil(20000) { rule.activity.loaded }
+        val st = rule.activity.state
+        check(st.pops.ann == "one") { "update not shown: " + st.pops.ann }
+        repeat(5) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); rule.waitForIdle(); Thread.sleep(200) }
+        rule.onRoot().captureRoboImage("/tmp/nshots/main-update.png")
+        rule.runOnUiThread { rule.activity.actions.pops.closeAnn(false) }
+        rule.waitForIdle()
+        check(st.pops.ann == "") { "update still open" }
+        // shown once in these 24 hours: the next opening won't show it again
+        check(!rule.activity.actions.announceDue()) { "would show again" }
     }
 
     /** Schedule a meeting the way a person would: open the window, type a name, press Schedule; then delete it again. */

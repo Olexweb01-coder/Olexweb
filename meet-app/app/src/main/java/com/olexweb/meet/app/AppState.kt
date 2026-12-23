@@ -24,4 +24,5 @@ class AppState {
     val mem = MemoryState()
     var bell by mutableStateOf(false)
     var join by mutableStateOf("")
+    val pops = com.olexweb.meet.app.screens.PopState()
 }

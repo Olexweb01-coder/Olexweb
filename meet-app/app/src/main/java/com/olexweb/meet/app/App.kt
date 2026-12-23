@@ -17,6 +17,7 @@ import com.olexweb.meet.app.screens.lockedFor
 import com.olexweb.meet.app.screens.menu
 import com.olexweb.meet.app.screens.notifications
 import com.olexweb.meet.app.screens.topBar
+import com.olexweb.meet.app.screens.pops
 
 /** MeetApp.jsx: the signed-in app (menu, top bar, the page). */
 fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -> Unit = {}): E = h("div", "ma", attrs = mapOf("data-theme" to ctx.theme, "id" to "meet-app")) {
@@ -40,6 +41,7 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
         h("button", "opt", click = { ctx.setNewMenu(false); ctx.openRoom() }) { h("span", "ni bg-v") { i("door") }; h("span") { h("b") { t("Open my room") }; h("br"); h("small") { t("Your own link that never changes") } } }
         h("button", "opt", click = { ctx.setNewMenu(false); ctx.nav("schedule") }) { h("span", "ni bg-o") { i("cal") }; h("span") { h("b") { t("Schedule a meeting") }; h("br"); h("small") { t("Pick a time, share the invite") } } }
     }
+    ctx.pops?.let { pops(ctx.h, it, ctx.popA) }
     if (ctx.toastText.isNotEmpty()) h("p", "toast", attrs = mapOf("role" to "status")) { t(ctx.toastText) }
 }
 

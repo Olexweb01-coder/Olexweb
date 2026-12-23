@@ -12,6 +12,9 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.olexweb.meet.app.net.Api
 import com.olexweb.meet.app.screens.MeetingActions
+import com.olexweb.meet.app.screens.PopActions
+import com.olexweb.meet.app.screens.Releases
+import com.olexweb.meet.app.screens.celebrations
 import com.olexweb.meet.app.screens.Sched
 import com.olexweb.meet.app.screens.SchedActions
 import com.olexweb.meet.app.screens.fmtLong
@@ -33,6 +36,57 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     private val host get() = Uri.parse(api.base).host + (Uri.parse(api.base).port.takeIf { it > 0 }?.let { ":$it" } ?: "")
     fun linkFor(code: String) = "$origin/$code"
     private fun link(m: JSONObject) = m.optString("link").takeIf { it.isNotEmpty() && it != "null" } ?: linkFor(m.optString("code"))
+
+    // ---- pop-ups (MeetApp.jsx, Celebrate.jsx, Announce.jsx)
+    private val prefs get() = act.getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE)
+    private val annKey get() = "meet-announce-" + Releases.latest.optString("id")
+    private fun annLoad() = runCatching { JSONObject(prefs.getString(annKey, null) ?: "{}") }.getOrElse { JSONObject().put("off", true) }
+    private fun annSave(o: JSONObject) { prefs.edit().putString(annKey, o.toString()).apply() }
+    /** Announce.jsx announceDue(): the newest update shows the first time the app opens in each 24 hours, 7 times, unless turned off. */
+    fun announceDue(): Boolean { val o = annLoad(); if (o.optBoolean("off") || o.optInt("times") >= 7) return false; val last = o.optLong("last"); return last == 0L || System.currentTimeMillis() - last >= 86_400_000L }
+    /** New home data: what to celebrate, the unread news, and (once per opening) the big update. */
+    fun onHome(h: JSONObject) {
+        val p = s.pops; val c = h.optJSONObject("celebrate"); val welcome = c?.optBoolean("welcome") == true
+        p.queue = celebrations(h)
+        p.news = h.optJSONObject("news")?.takeIf { !welcome }
+        p.read = false
+        if (p.ann == null) { p.ann = if (announceDue()) "one" else ""; if (p.ann == "one") { val o = annLoad(); annSave(o.put("times", o.optInt("times") + 1).put("last", System.currentTimeMillis())) } }
+        if (welcome) h.optJSONObject("news")?.let { n -> quiet("/api/meet/home", JSONObject().put("action", "seen").put("news", n.optLong("id"))) }
+    }
+    private fun quiet(path: String, body: JSONObject) { act.lifecycleScope.launch { runCatching { call(path, body) } } }
+    val pops = PopActions(
+        closeCelebration = {
+            val q = s.pops.queue; val c = q.firstOrNull()
+            if (c != null) { s.pops.queue = q.drop(1); s.pops.msg = ""
+                quiet("/api/meet/home", JSONObject().put("action", "seen").put("badges", c.optString("kind") != "level").put("level", s.home?.optJSONObject("level")?.optInt("level")).put("welcome", c.optString("kind") == "welcome")) }
+        },
+        share = { c -> shareCelebration(c) },
+        saveCard = { id -> saveCard(id) },
+        closeNews = { val n = s.pops.news; s.pops.news = null; if (n != null) quiet("/api/meet/home", JSONObject().put("action", "seen").put("news", n.optLong("id"))) },
+        newsRead = { s.pops.read = true },
+        closeAnn = { tour -> if (s.pops.never) annSave(annLoad().put("off", true)); s.pops.ann = ""; s.pops.never = false; if (tour) startTour() },
+        setNever = { s.pops.never = it },
+    )
+    /** Help's and the update's "Take the tour" (the tour comes with the next screens). */
+    fun startTour() {}
+    private fun shareCelebration(c: JSONObject) {
+        val kind = c.optString("kind"); val lvl = c.optJSONObject("level"); val one = c.optJSONArray("badges")?.optJSONObject(0)
+        val me = s.home?.optJSONObject("me")
+        val what = if (kind == "level") "I reached level ${lvl?.optInt("level")} (${lvl?.optString("title")}) on Olexweb Meet" else if (one != null) "I earned \u201c${one.optString("name")}\u201d on Olexweb Meet" else "I\u2019m on the new Olexweb Meet"
+        val handle = me?.optString("handle")?.takeIf { it.isNotEmpty() && it != "null" }
+        val url = if (handle != null && me.optBoolean("public") && one != null && kind != "level") "$origin/meet/h/$handle/a/${one.optString("id")}" else origin
+        // the website opens the phone's share sheet (navigator.share), and the app does the same
+        act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$what $url"), null))
+    }
+    private fun saveCard(id: String) {
+        // the website downloads the card picture; the phone's download manager does the same, signed in
+        val dm = act.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val r = android.app.DownloadManager.Request(Uri.parse("$origin/api/meet/card?b=" + Uri.encode(id)))
+            .addRequestHeader("Cookie", "__Host-meet_sess=" + (api.token ?: "")).addRequestHeader("x-olexweb-app", "1")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "olexweb-meet-$id.png")
+        runCatching { dm.enqueue(r) }
+    }
 
     fun toast(t: String) { s.toast = t; s.toastAt = System.currentTimeMillis() }
     private fun go(block: suspend () -> Unit) { act.lifecycleScope.launch { runCatching { block() }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") } } }
