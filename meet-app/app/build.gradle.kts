@@ -1,0 +1,46 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.olexweb.meet.app"
+    compileSdk = 35
+    defaultConfig {
+        // a test name while the person tries it: installs beside the current app; takes over com.olexweb.meet at the switch
+        applicationId = "com.olexweb.meet.next"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "2.0.0-preview1"
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
+}
+
+dependencies {
+    val bom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(bom)
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.ui:ui-text-google-fonts")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation(bom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.39.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.39.0")
+}
+
+// Screen pictures for the side-by-side check: always written; settings passed on with -P (e.g. -Ptok=/path)
+tasks.withType<Test>().configureEach {
+    systemProperty("roborazzi.test.record", "true")
+    listOf("tok", "site", "homefx", "minefx", "theme").forEach { k -> project.findProperty(k)?.let { systemProperty(k, it.toString()) } }
+    outputs.upToDateWhen { false }
+}

@@ -1,0 +1,222 @@
+package com.olexweb.meet.app.look
+
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.SweepGradient
+
+/** Draws an element's CSS box the way the browser does: shadows, background layers, then the border. Sizes in px. */
+object BoxPaint {
+    class Spec(
+        val radii: FloatArray,            // top-left, top-right, bottom-right, bottom-left (px)
+        val oval: Boolean,
+        val layers: List<String>,         // background layers, top first (CSS order)
+        val bgColor: Int,
+        val borderWidth: FloatArray,      // top, right, bottom, left
+        val borderColor: IntArray,
+        val shadows: List<CssValue.Shadow>,
+        val density: Float,
+        val fontSize: Float,
+    )
+
+    fun spec(st: Style, density: Float): Spec {
+        val fs = st.fontSize()
+        val r = radii(st)
+        val oval = st["border-radius"]?.trim() == "50%"
+        // background: layers (gradients) and a final colour
+        val layers = mutableListOf<String>(); var bg = 0
+        st["background-image"]?.let { v -> if (v != "none") CssValue.splitTop(v).filter { it.contains("gradient(") || it.trim().startsWith("url(\"data:image/svg") || it.trim().startsWith("url(data:image/svg") }.forEach { layers += it } }
+        st["background-color"]?.let { v -> (if (v == "currentcolor") st.color() else CssValue.color(v) ?: mixColor(v))?.let { bg = it } }
+        val bw = FloatArray(4); val bc = IntArray(4)
+        listOf("top", "right", "bottom", "left").forEachIndexed { i, sd ->
+            val style = st["border-$sd-style"] ?: "none"
+            bw[i] = if (style == "none" || style == "hidden") 0f else when (val w = st["border-$sd-width"] ?: "medium") { "thin" -> 1f; "medium" -> 3f; "thick" -> 5f; else -> Style.len(w, fs, 0f) ?: 0f }
+            val c = st["border-$sd-color"] ?: "currentcolor"
+            bc[i] = (if (c == "currentcolor") st.color() else CssValue.color(c) ?: mixColor(c)) ?: 0
+        }
+        return Spec(r, oval, layers, bg, bw, bc, CssValue.shadows(st["box-shadow"]), density, fs)
+    }
+
+    fun radii(st: Style): FloatArray {
+        val v = st["border-radius"] ?: return FloatArray(4)
+        if (v.trim() == "50%") return floatArrayOf(9999f, 9999f, 9999f, 9999f)
+        val p = v.split("/")[0].trim().split(Regex("\\s+")).map { Style.len(it, st.fontSize(), 0f) ?: 0f }
+        return when (p.size) { 1 -> floatArrayOf(p[0], p[0], p[0], p[0]); 2 -> floatArrayOf(p[0], p[1], p[0], p[1]); 3 -> floatArrayOf(p[0], p[1], p[2], p[1]); else -> floatArrayOf(p[0], p[1], p[2], p[3]) }
+    }
+
+    /** color-mix(in srgb, A x%, B) */
+    fun mixColor(v: String): Int? {
+        val m = Regex("color-mix\\(in srgb,\\s*([^,]+?)\\s+([\\d.]+)%\\s*,\\s*([^)]+?)\\)").find(v) ?: return null
+        val a = CssValue.color(m.groupValues[1]) ?: return null; val b = CssValue.color(m.groupValues[3]) ?: return null
+        val t = m.groupValues[2].toFloat() / 100f
+        fun ch(c: Int, s: Int) = (c ushr s) and 255
+        // premultiplied mix, like the browser
+        val aa = ch(a, 24) / 255f * t; val ba = ch(b, 24) / 255f * (1 - t); val al = aa + ba
+        if (al <= 0f) return 0
+        fun mix(s: Int) = Math.round((ch(a, s) * aa + ch(b, s) * ba) / al)
+        return (Math.round(al * 255) shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+
+    fun path(rect: RectF, s: Spec, inset: Float = 0f): Path {
+        val r = RectF(rect); r.inset(inset, inset)
+        val p = Path()
+        if (s.oval) { p.addOval(r, Path.Direction.CW); return p }
+        val max = minOf(r.width(), r.height()) / 2
+        val rr = FloatArray(8) { i -> maxOf(0f, minOf(s.radii[i / 2] * s.density - inset, max)) }
+        p.addRoundRect(r, rr, Path.Direction.CW); return p
+    }
+
+    fun drawShadows(c: Canvas, rect: RectF, s: Spec) {
+        for (sh in s.shadows.reversed()) {
+            if (sh.inset || sh.color ushr 24 == 0) continue
+            val r = RectF(rect); r.inset(-sh.spread * s.density, -sh.spread * s.density); r.offset(sh.x * s.density, sh.y * s.density)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            p.color = sh.color
+            if (sh.blur > 0) p.maskFilter = BlurMaskFilter(sh.blur * s.density / 2, BlurMaskFilter.Blur.NORMAL)
+            c.drawPath(path(r, s), p)
+        }
+    }
+
+    fun drawBox(c: Canvas, rect: RectF, s: Spec) {
+        val clip = path(rect, s)
+        c.save(); c.clipPath(clip)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        if (s.bgColor != 0) { p.color = s.bgColor; c.drawRect(rect, p) }
+        for (l in s.layers.reversed()) drawLayer(c, rect, l, s)
+        // inset shadows (the website's "inner rings")
+        for (sh in s.shadows) if (sh.inset && sh.color ushr 24 != 0) {
+            val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); q.style = android.graphics.Paint.Style.STROKE
+            q.strokeWidth = maxOf(1f, (sh.spread + sh.blur / 2) * s.density) * 2; q.color = sh.color
+            if (sh.blur > 0) q.maskFilter = BlurMaskFilter(sh.blur * s.density / 2, BlurMaskFilter.Blur.NORMAL)
+            c.drawPath(clip, q)
+        }
+        c.restore()
+        val w = s.borderWidth
+        if (w.any { it > 0 }) {
+            if (w.all { it == w[0] } && s.borderColor.all { it == s.borderColor[0] }) {
+                if (s.borderColor[0] ushr 24 != 0) {
+                    val bw = w[0] * s.density
+                    val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); q.style = android.graphics.Paint.Style.STROKE; q.strokeWidth = bw; q.color = s.borderColor[0]
+                    c.drawPath(path(rect, s, bw / 2), q)
+                }
+            } else {
+                val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                c.save(); c.clipPath(clip)
+                if (w[0] > 0) { q.color = s.borderColor[0]; c.drawRect(rect.left, rect.top, rect.right, rect.top + w[0] * s.density, q) }
+                if (w[1] > 0) { q.color = s.borderColor[1]; c.drawRect(rect.right - w[1] * s.density, rect.top, rect.right, rect.bottom, q) }
+                if (w[2] > 0) { q.color = s.borderColor[2]; c.drawRect(rect.left, rect.bottom - w[2] * s.density, rect.right, rect.bottom, q) }
+                if (w[3] > 0) { q.color = s.borderColor[3]; c.drawRect(rect.left, rect.top, rect.left + w[3] * s.density, rect.bottom, q) }
+                c.restore()
+            }
+        }
+    }
+
+    /** A small SVG drawn as a repeating background (the website's dotted patterns, written as data: URLs). */
+    class Tile(val w: Float, val h: Float, val draw: (Canvas, Float) -> Unit) {
+        private val cache = HashMap<Float, android.graphics.Bitmap>()
+        fun scaled(d: Float) = cache.getOrPut(d) { android.graphics.Bitmap.createBitmap(maxOf(1, Math.round(w * d)), maxOf(1, Math.round(h * d)), android.graphics.Bitmap.Config.ARGB_8888).also { draw(Canvas(it), d) } }
+    }
+    private val tiles = HashMap<String, Tile?>()
+    fun svgTile(l: String): Tile? = tiles.getOrPut(l) {
+        val inner = l.trim().removePrefix("url(").trim()
+        val raw = (if (inner.startsWith("\"") || inner.startsWith("'")) inner.drop(1).substringBefore(inner[0]) else inner.substringBefore(")")).takeIf { it.startsWith("data:image/svg+xml") } ?: return@getOrPut null
+        val svg = java.net.URLDecoder.decode(raw.substringAfter(",").replace("+", "%2B"), "UTF-8")
+        fun attrs(t: String) = Regex("([a-z-]+)=[\"']([^\"']*)[\"']").findAll(t).associate { it.groupValues[1] to it.groupValues[2] }
+        val root = attrs(Regex("<svg([^>]*)>").find(svg)?.groupValues?.get(1) ?: return@getOrPut null)
+        val w = root["width"]?.toFloatOrNull() ?: return@getOrPut null; val h = root["height"]?.toFloatOrNull() ?: w
+        val shapes = Regex("<(circle|rect|ellipse)([^>]*)/?>").findAll(svg).map { it.groupValues[1] to attrs(it.groupValues[2]) }.toList()
+        Tile(w, h) { c, d ->
+            val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            for ((tag, a) in shapes) {
+                fun f(k: String) = (a[k]?.toFloatOrNull() ?: 0f) * d
+                val col = CssValue.color(a["fill"] ?: "black") ?: continue
+                val op = (a["fill-opacity"]?.toFloatOrNull() ?: 1f) * (a["opacity"]?.toFloatOrNull() ?: 1f)
+                q.color = (Math.round((col ushr 24) * op) shl 24) or (col and 0xffffff)
+                when (tag) { "circle" -> c.drawCircle(f("cx"), f("cy"), f("r"), q); "ellipse" -> c.drawOval(f("cx") - f("rx"), f("cy") - f("ry"), f("cx") + f("rx"), f("cy") + f("ry"), q); else -> c.drawRect(f("x"), f("y"), f("x") + f("width"), f("y") + f("height"), q) }
+            }
+        }
+    }
+
+    private class Stop(val color: Int, val pos: Float?)
+    private fun stops(args: List<String>, s: Spec, len: Float): Pair<IntArray, FloatArray> {
+        val st = args.mapNotNull { a ->
+            val col = Regex("^(rgba?\\([^)]*\\)|#[0-9a-fA-F]{3,8}|transparent|white|black)").find(a.trim()) ?: return@mapNotNull null
+            val rest = a.trim().substring(col.value.length).trim()
+            val pos = if (rest.isEmpty()) null else if (rest.contains("%")) Style.len(rest, s.fontSize, 100f)?.let { it / 100f } else Style.len(rest, s.fontSize, 0f)?.let { it * s.density / len }
+            Stop(CssValue.color(col.value) ?: 0, pos)
+        }
+        if (st.isEmpty()) return IntArray(0) to FloatArray(0)
+        val pos = FloatArray(st.size) { st[it].pos ?: Float.NaN }
+        if (pos[0].isNaN()) pos[0] = 0f
+        if (pos[pos.size - 1].isNaN()) pos[pos.size - 1] = 1f
+        var i = 0
+        while (i < pos.size) { if (pos[i].isNaN()) { var j = i; while (pos[j].isNaN()) j++; val a = pos[i - 1]; val b = pos[j]; for (k in i until j) pos[k] = a + (b - a) * (k - i + 1) / (j - i + 1); i = j } ; i++ }
+        for (k in 1 until pos.size) if (pos[k] < pos[k - 1]) pos[k] = pos[k - 1]
+        // transparent stops take the neighbour's colour at zero alpha (CSS interpolates premultiplied)
+        val cols = IntArray(st.size) { st[it].color }
+        for (k in cols.indices) if (cols[k] == 0) { val n = cols.getOrNull(k - 1)?.takeIf { it != 0 } ?: cols.getOrNull(k + 1) ?: 0; cols[k] = n and 0xffffff }
+        return cols to pos
+    }
+
+    private fun drawLayer(c: Canvas, r: RectF, l: String, s: Spec) {
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val name = l.substringBefore("(").trim()
+        val args = CssValue.splitTop(l.substringAfter("(").removeSuffix(")"))
+        when (name) {
+            "url" -> svgTile(l)?.let { tile -> p.shader = android.graphics.BitmapShader(tile.scaled(s.density), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply { setLocalMatrix(Matrix().apply { setTranslate(r.left, r.top) }) }; c.drawRect(r, p) }
+            "linear-gradient", "repeating-linear-gradient" -> {
+                var angle = 180.0; var a = args
+                val first = args[0].trim()
+                if (first.endsWith("deg")) { angle = first.removeSuffix("deg").toDouble(); a = args.drop(1) }
+                else if (first.startsWith("to ")) { angle = when (first) { "to right" -> 90.0; "to left" -> 270.0; "to top" -> 0.0; "to bottom" -> 180.0
+                    "to bottom right", "to right bottom" -> 135.0; "to top right", "to right top" -> 45.0; "to bottom left", "to left bottom" -> 225.0; else -> 315.0 }; a = args.drop(1) }
+                val rad = Math.toRadians(angle); val dx = Math.sin(rad).toFloat(); val dy = (-Math.cos(rad)).toFloat()
+                val half = (Math.abs(r.width() * dx) + Math.abs(r.height() * dy)) / 2
+                val (cols, pos) = stops(a, s, half * 2)
+                if (cols.size < 2) return
+                p.shader = LinearGradient(r.centerX() - dx * half, r.centerY() - dy * half, r.centerX() + dx * half, r.centerY() + dy * half, cols, pos, Shader.TileMode.CLAMP)
+                c.drawRect(r, p)
+            }
+            "radial-gradient" -> {
+                var a = args; var rx = r.width() / 2; var ry = r.height() / 2; var cx = r.centerX(); var cy = r.centerY(); var farthest = true
+                val first = args[0].trim()
+                if (!Regex("^(rgba?|#|transparent)").containsMatchIn(first)) {
+                    a = args.drop(1)
+                    val shape = first.substringBefore(" at ").trim(); val at = if (first.contains(" at ")) first.substringAfter(" at ").trim() else "center"
+                    val ap = at.split(Regex("\\s+"))
+                    fun posOf(v: String, size: Float, start: Float): Float = when (v) { "center" -> start + size / 2; "left", "top" -> start; "right", "bottom" -> start + size
+                        else -> if (v.endsWith("%")) start + v.removeSuffix("%").toFloat() / 100f * size else start + (Style.len(v, s.fontSize, 0f) ?: 0f) * s.density }
+                    cx = posOf(ap.getOrElse(0) { "center" }, r.width(), r.left); cy = posOf(ap.getOrElse(1) { "center" }, r.height(), r.top)
+                    val sz = shape.split(Regex("\\s+")).mapNotNull { v -> if (v.endsWith("%")) null else Style.len(v, s.fontSize, 0f) }
+                    if (sz.size >= 2) { rx = sz[0] * s.density; ry = sz[1] * s.density; farthest = false }
+                    else if (sz.size == 1) { rx = sz[0] * s.density; ry = rx; farthest = false }
+                    else if (shape.contains("circle")) { val d = maxOf(maxOf(cx - r.left, r.right - cx), maxOf(cy - r.top, r.bottom - cy)); rx = d; ry = d; farthest = shape.contains("farthest-corner") || !shape.contains("closest") }
+                }
+                if (farthest && rx == r.width() / 2) {   // default: ellipse to the farthest corner
+                    val fx = maxOf(cx - r.left, r.right - cx); val fy = maxOf(cy - r.top, r.bottom - cy)
+                    rx = (fx * Math.sqrt(2.0)).toFloat(); ry = (fy * Math.sqrt(2.0)).toFloat()
+                }
+                val (cols, pos) = stops(a, s, rx)
+                if (cols.size < 2 || rx <= 0 || ry <= 0) return
+                val g = RadialGradient(0f, 0f, rx, cols, pos, Shader.TileMode.CLAMP)
+                val m = Matrix(); m.setScale(1f, ry / rx); m.postTranslate(cx, cy); g.setLocalMatrix(m)
+                p.shader = g; c.drawRect(r, p)
+            }
+            "conic-gradient" -> {
+                var a = args; var from = 0f
+                val first = args[0].trim()
+                if (first.startsWith("from")) { from = first.removePrefix("from").trim().substringBefore("deg").substringBefore(" ").toFloatOrNull() ?: 0f; a = args.drop(1) }
+                val (cols, pos) = stops(a.map { it.replace(Regex("(-?[\\d.]+)deg")) { m -> (m.groupValues[1].toFloat() / 360f * 100f).toString() + "%" } }, s, 1f)
+                if (cols.size < 2) return
+                val g = SweepGradient(r.centerX(), r.centerY(), cols, pos)
+                val m = Matrix(); m.setRotate(-90f + from, r.centerX(), r.centerY()); g.setLocalMatrix(m)
+                p.shader = g; c.drawRect(r, p)
+            }
+        }
+    }
+}

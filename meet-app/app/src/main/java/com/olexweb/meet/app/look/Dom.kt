@@ -1,0 +1,562 @@
+package com.olexweb.meet.app.look
+
+import android.graphics.RectF
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * The website's markup, written in Kotlin with the same tags and classes as Meet's JSX, and laid out the way a browser
+ * lays it out (block, flex, grid, absolute boxes, ::after decorations) with every value read from Meet's style sheet.
+ *
+ *   h("section", "hello") { h("h1") { t("Good evening, $first") } }
+ */
+class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = emptyMap(), val inline: Map<String, String> = emptyMap()) {
+    val kids = mutableListOf<E>()
+    var text: String? = null
+    var icon: String? = null
+    var image: (@Composable (Modifier) -> Unit)? = null
+    var onClick: (() -> Unit)? = null
+    var custom: (@Composable (Modifier) -> Unit)? = null
+    var key: Any? = null
+
+    fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
+        val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); kids += e; return e
+    }
+    fun t(s: String) { val e = E("#text"); e.text = s; kids += e }
+    /** <I n="video" />: one of Meet's line icons. */
+    fun i(name: String, cls: String = "i") { val e = E("svg", cls); e.icon = name; kids += e }
+    /** A drawn part that has no markup equivalent (a photo, a progress ring); it gets the element's box. */
+    fun draw(tag: String, cls: String, style: Map<String, String> = emptyMap(), paint: @Composable (Modifier) -> Unit) { val e = E(tag, cls, emptyMap(), style); e.custom = paint; kids += e }
+}
+
+fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
+    val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); return e
+}
+
+/** A styled element, ready to lay out. */
+class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
+    val display: String get() = st["display"] ?: defaultDisplay(e.tag)
+    val absolute: Boolean get() = e.tag != "#text" && st["position"] == "absolute"
+    val fixed: Boolean get() = e.tag != "#text" && st["position"] == "fixed"
+    val z: Int get() = st["z-index"]?.toIntOrNull() ?: 0
+    val inlineLevel: Boolean get() = e.tag == "#text" || display == "inline" || (display == "inline-block" && kidsAllInline)
+    val kidsAllInline: Boolean get() = kids.isNotEmpty() && kids.all { it.e.tag == "#text" || (it.display == "inline" && it.kidsAllInlineOrText) }
+    private val kidsAllInlineOrText: Boolean get() = kids.all { it.e.tag == "#text" || it.display == "inline" }
+
+    companion object {
+        private val INLINE = setOf("span", "b", "strong", "small", "i", "em", "a", "code", "label", "#text")
+        fun defaultDisplay(tag: String) = when (tag) { in INLINE -> "inline"; "button", "input", "select", "svg", "img" -> "inline-block"; else -> "block" }
+    }
+}
+
+object Dom {
+    /** Works out every element's values once (parents first), like the browser's style pass. */
+    /** Set in checks: every element's box on screen, by its place in the markup (compared with the website's). */
+    var probe: MutableMap<String, FloatArray>? = null
+    var styles: MutableMap<String, String>? = null
+    fun style(e: E, parent: Node, parentStyle: Style?, sc: Screen, path: String = ""): S {
+        Style.screen = sc
+        val node = parent.child(e.tag, e.cls, e.attrs)
+        val st = if (e.tag == "#text") parentStyle ?: Css.of(node, sc, null) else Css.of(node, sc, parentStyle, e.inline)
+        var ix = 0
+        val kids = e.kids.map { k -> style(k, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }
+        fun pseudo(p: Node): S? {
+            val ps = Css.of(p, sc, st)
+            if (!ps.has("content") || ps["content"] == "none") return null
+            return S(E("::" + p.pseudo), p, ps, emptyList(), null, null)
+        }
+        // a block holding both blocks and loose text: each run of text goes in its own line box (an anonymous block)
+        val disp = st["display"] ?: S.defaultDisplay(e.tag)
+        var kidsOut = kids
+        if (e.tag != "#text" && disp != "flex" && disp != "inline-flex" && disp != "grid" && disp != "inline-grid" && kids.any { it.inlineLevel && !it.fixed && !it.absolute } && kids.any { !it.inlineLevel && !it.fixed && !it.absolute }) {
+            val out = mutableListOf<S>(); val run = mutableListOf<S>()
+            val anonNode = node.child("#anon")
+            val anonSt = Css.of(anonNode, sc, st)
+            fun flush() { if (run.isNotEmpty()) { if (run.any { it.e.tag != "#text" || !(it.e.text ?: "").isBlank() }) out += S(E("#anon"), anonNode, anonSt, run.toList(), null, null, ""); run.clear() } }
+            for (k in kids) if (k.inlineLevel && !k.fixed && !k.absolute) run += k else { flush(); out += k }
+            flush(); kidsOut = out
+        }
+        styles?.let { if (e.tag != "#text") it[path] = listOf("display", "font-size", "line-height", "font-family", "font-weight", "width", "height", "padding", "margin", "flex", "position").mapNotNull { k -> st[k]?.let { v -> "$k:$v" } }.joinToString("; ") }
+        return S(e, node, st, kidsOut, if (e.tag == "#text") null else pseudo(node.after()), if (e.tag == "#text") null else pseudo(node.before()), path)
+    }
+
+    // ---------- text ----------
+    fun weight(st: Style) = FontWeight(st.weight().coerceIn(100, 900))
+    fun textStyle(st: Style): TextStyle {
+        val fs = st.fontSize(); val lh = st.lineHeight()
+        return TextStyle(
+            color = Color(st.color() ?: 0xff000000.toInt()),
+            fontSize = fs.sp, fontWeight = weight(st), fontFamily = Fonts.family(st),
+            lineHeight = lh.sp, letterSpacing = (st.letterSpacing() / fs).em,
+            textAlign = when (st["text-align"]) { "center" -> TextAlign.Center; "right", "end" -> TextAlign.End; else -> TextAlign.Start },
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+        )
+    }
+    private fun span(st: Style) = SpanStyle(color = Color(st.color() ?: 0xff000000.toInt()), fontSize = st.fontSize().sp, fontWeight = weight(st), fontFamily = Fonts.family(st), letterSpacing = (st.letterSpacing() / st.fontSize()).em)
+    fun inlineText(s: S): AnnotatedString = buildAnnotatedString {
+        fun add(k: S, top: Boolean) {
+            if (k.e.tag == "#text") { append(transform(k.e.text ?: "", k.st)); return }
+            if (k.st["display"] == "block" && length > 0) append("\n")
+            withStyle(span(k.st)) { k.kids.forEach { add(it, false) } }
+        }
+        s.kids.forEach { add(it, true) }
+    }
+    private fun transform(t: String, st: Style) = when (st["text-transform"]) { "uppercase" -> t.uppercase(); "lowercase" -> t.lowercase(); else -> t }
+}
+
+// ---------- layout data passed from a child to its parent ----------
+private class Item(val s: S) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?) = this@Item
+}
+
+/** The element's own box (a text run has none: its style is its parent's, for the letters). */
+internal fun S?.box(): S? = this?.takeIf { it.e.tag != "#text" }
+
+/** Draws a whole tree. */
+@Composable
+fun Render(s: S, modifier: Modifier = Modifier) {
+    val d = LocalDensity.current.density
+    val st = s.st
+    if (s.e.tag == "#text") { Txt(AnnotatedString(s.e.text ?: ""), st, modifier); return }
+    val box = remember(s) { BoxPaint.spec(st, d) }
+    val pad = st.padding()
+    val bw = box.borderWidth
+    var m = modifier
+    Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[s.path] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
+    // :active press (the website's buttons shrink a little)
+    val src = remember { MutableInteractionSource() }
+    if (s.e.onClick != null) {
+        val pressed by src.collectIsPressedAsState()
+        val act = remember(s) { Css.of(Node(s.node.tag, s.node.classes, s.node.attrs, s.node.parent, "", setOf("active")), Screen(0f, 0f), null) }
+        val scale = act["transform"]?.let { Regex("scale\\(([\\d.]+)\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() } ?: 1f
+        m = m.graphicsLayer { if (pressed) { scaleX = scale; scaleY = scale } }
+    }
+    st["opacity"]?.toFloatOrNull()?.let { o -> m = m.graphicsLayer { alpha = o } }
+    st["transform"]?.let { tr -> Move.of(tr)?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
+    m = m.drawBehind {
+        drawIntoCanvas { c ->
+            val r = RectF(0f, 0f, size.width, size.height)
+            BoxPaint.drawShadows(c.nativeCanvas, r, box)
+            BoxPaint.drawBox(c.nativeCanvas, r, box)
+        }
+    }
+    if (st["overflow"] == "hidden" || st["overflow"] == "auto" || st["overflow-y"] == "auto") m = m.clip(RadiiShape(box))
+    if (s.e.onClick != null) m = m.clickable(interactionSource = src, indication = null) { s.e.onClick?.invoke() }
+    // the content box
+    val inset = floatArrayOf(pad[0] + bw[0], pad[1] + bw[1], pad[2] + bw[2], pad[3] + bw[3])
+
+    when {
+        s.e.custom != null -> Flow(s, inset, m) { s.e.custom!!.invoke(Modifier) }
+        s.e.tag == "input" || s.e.tag == "textarea" -> {
+            val ph = remember(s) { Css.of(Node(s.node.tag, s.node.classes, s.node.attrs, s.node.parent, "placeholder"), Screen(9999f, 9999f), st) }
+            val value = s.e.attrs["value"] ?: ""
+            Flow(s, inset, m) { Txt(AnnotatedString(value.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = 1, softWrap = false) }
+        }
+        s.e.icon != null -> Icon(s.e.icon!!, st, m)
+        s.kids.isNotEmpty() && s.kids.all { it.e.tag == "#text" || it.inlineLevel } && s.display != "flex" && s.display != "inline-flex" && s.display != "grid" -> {
+            val text = Dom.inlineText(s)
+            val clamp = st["-webkit-line-clamp"]?.toIntOrNull()
+            val nowrap = st["white-space"] == "nowrap"
+            val ellipsis = st["text-overflow"] == "ellipsis"
+            val spans = remember(s) { val out = mutableListOf<Style>(); fun walk(k: S) { k.kids.forEach { if (it.e.tag == "#text") { if (k !== s) out += k.st } else walk(it) } }; walk(s); out }
+            Flow(s, inset, m) { Txt(text, st, Modifier, spans = spans, softWrap = !nowrap, maxLines = clamp ?: if (nowrap && ellipsis) 1 else Int.MAX_VALUE, overflow = if (ellipsis || clamp != null) TextOverflow.Ellipsis else TextOverflow.Clip) }
+        }
+        else -> Flow(s, inset, m) {
+            s.before?.let { Render(it, Modifier.then(Item(it))) }
+            for (k in s.kids) if (!k.fixed) Render(k, Modifier.then(Item(k)))
+            s.after?.let { Render(it, Modifier.then(Item(it))) }
+        }
+    }
+}
+
+/**
+ * Text in line boxes the browser's way: every line is exactly line-height tall, the letters centred in it, even when
+ * line-height is smaller than the font's own height (Android would make such lines taller).
+ */
+@Composable
+fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean = true, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip, spans: List<Style> = emptyList()) {
+    val tm = androidx.compose.ui.text.rememberTextMeasurer(8)
+    // the line box: the block's own "strut" and every inline piece, lined up on one baseline (CSS 2 §10.8)
+    val (above, below) = remember(st, spans) {
+        var a = 0f; var b = 0f
+        // Chrome rounds the font's ascent and descent to whole pixels and the top half-leading down (measured: rig/fm.mjs)
+        for (x in listOf(st) + spans) { val fs = x.fontSize(); val lh = x.lineHeight(); val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
+            val top = asc + kotlin.math.floor((lh - asc - desc) / 2); a = max(a, top); b = max(b, lh - top) }
+        a to b
+    }
+    val box = above + below
+    val ts = remember(st, box) { Dom.textStyle(st).copy(lineHeight = box.sp, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Proportional, LineHeightStyle.Trim.None)) }
+    val last = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
+    val dy = remember { floatArrayOf(0f) }
+    fun lay(maxW: Int) = tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW))
+    val policy = remember(text, ts, box, softWrap, maxLines, overflow) {
+        object : androidx.compose.ui.layout.MeasurePolicy {
+            override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
+                val r = lay(c.maxWidth); last[0] = r
+                val want = (box * density * r.lineCount).roundToInt().coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE)
+                dy[0] = above * density - r.firstBaseline
+                return layout(r.size.width.coerceIn(c.minWidth, c.maxWidth), want) {}
+            }
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = (box * density * lay(width).lineCount).roundToInt()
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = lay(Constraints.Infinity).size.width
+            override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = if (!softWrap) lay(Constraints.Infinity).size.width else lay(0).let { r -> (0 until r.lineCount).maxOfOrNull { kotlin.math.ceil(r.getLineRight(it) - r.getLineLeft(it)).toInt() } ?: 0 }
+        }
+    }
+    Layout({}, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])) } }, policy)
+}
+
+private class RadiiShape(val b: BoxPaint.Spec) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: Density): androidx.compose.ui.graphics.Outline {
+        val p = BoxPaint.path(RectF(0f, 0f, size.width, size.height), b)
+        return androidx.compose.ui.graphics.Outline.Generic(p.asComposePath())
+    }
+}
+
+/** Lays out an element's children like the browser: block, flex (row/column, wrap, gap, grow, align) or grid. */
+@Composable
+private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composable () -> Unit) {
+    val st = s.st
+    Layout(content, modifier) { ms, cons ->
+        val dp = density
+        val fs = st.fontSize()
+        fun px(v: Float) = (v * dp)
+        fun len(k: String, base: Float): Float? = st.px(k, base / dp)?.let { it * dp }
+        val padL = px(inset[3]); val padR = px(inset[1]); val padT = px(inset[0]); val padB = px(inset[2])
+        // our own width: what the parent allows, or the CSS width
+        val maxW = if (cons.hasBoundedWidth) cons.maxWidth.toFloat() else Float.POSITIVE_INFINITY
+        var ownW: Float? = len("width", maxW)?.takeIf { st["width"] != "auto" }
+        len("max-width", maxW)?.let { mw -> ownW = min(ownW ?: maxW, mw) }
+        if (ownW?.isFinite() != true) ownW = null
+        val fixedW = cons.hasFixedWidth
+        val innerMax = ((ownW ?: maxW) - padL - padR).coerceAtLeast(0f)
+        // our definite content height, for children with height:100% and the like
+        val defH: Float? = (s.box()?.st?.get("height")?.takeIf { it != "auto" && !it.endsWith("%") }?.let { Style.len(it, fs, 0f)?.times(dp) } ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)?.let { it - padT - padB }
+        val items = ms.map { it to ((it.parentData as? Item)?.s) }
+        val flow = items.filter { it.second?.absolute != true }
+        val abs = items.filter { it.second?.absolute == true }
+        val display = s.display
+        val gapCol = (st.px("column-gap") ?: st["gap"]?.split(" ")?.let { g -> Style.len(g.last(), fs, 0f) } ?: 0f) * dp
+        val gapRow = (st.px("row-gap") ?: st["gap"]?.split(" ")?.let { g -> Style.len(g.first(), fs, 0f) } ?: 0f) * dp
+        fun margins(k0: S?): FloatArray {
+            val k = k0.box() ?: return FloatArray(4)
+            val b = k.st.box("margin")
+            k.st["margin-top"]?.let { b[0] = Style.len(it, k.st.fontSize(), 0f) ?: b[0] }; k.st["margin-right"]?.let { b[1] = Style.len(it, k.st.fontSize(), 0f) ?: b[1] }
+            k.st["margin-bottom"]?.let { b[2] = Style.len(it, k.st.fontSize(), 0f) ?: b[2] }; k.st["margin-left"]?.let { b[3] = Style.len(it, k.st.fontSize(), 0f) ?: b[3] }
+            return floatArrayOf(b[0] * dp, b[1] * dp, b[2] * dp, b[3] * dp)
+        }
+        fun autoLeft(k: S?) = k.box()?.st?.let { (it["margin-left"] ?: it["margin"]?.split(" ")?.let { p -> if (p.size >= 4) p[3] else if (p.size >= 2) p[1] else p[0] }) == "auto" } == true
+        fun childW(k: S?, avail: Float): Float? = k.box()?.st?.let { cs ->
+            val w = cs["width"]?.let { if (it == "auto") null else Style.len(it, cs.fontSize(), avail / dp)?.times(dp) }
+            val mw = cs["max-width"]?.let { Style.len(it, cs.fontSize(), avail / dp)?.times(dp) }
+            (if (w != null && mw != null) min(w, mw) else w)?.takeIf { it.isFinite() && it < 1e7f }
+        }
+        fun childH(k: S?, availH: Float?): Float? = k.box()?.st?.let { cs -> cs["height"]?.let { if (it == "auto") null else if (it.endsWith("%") && availH == null) null else Style.len(it, cs.fontSize(), (availH ?: 0f) / dp)?.times(dp) } }
+        fun minH(k: S?): Float = k.box()?.st?.get("min-height")?.let { Style.len(it, k!!.st.fontSize(), 0f)?.times(dp) } ?: 0f
+        fun blockLevel(k: S?): Boolean = k != null && (k.display == "block" || k.display == "flex" || k.display == "grid" || k.display == "list-item")
+        fun measure(m: Measurable, k: S?, minW: Float, maxW0: Float, minH0: Float = 0f, maxH0: Float = Float.POSITIVE_INFINITY): Placeable {
+            val w = childW(k, maxW0)?.takeIf { it.isFinite() }
+            val h = childH(k, defH)?.takeIf { it.isFinite() }
+            val mh = max(minH(k), minH0)
+            val maxW = max(0f, maxW0)
+            val c = Constraints(
+                minWidth = (w ?: minW).let { if (it.isNaN() || it > 1e7f) 0f else it }.coerceIn(0f, maxW).roundToInt(), maxWidth = (w ?: maxW).coerceAtMost(maxW).let { if (it.isInfinite() || it.isNaN()) Constraints.Infinity else max(it.roundToInt(), (w ?: minW).let { m -> if (m.isFinite() && m < 1e7f) m.roundToInt() else 0 }) },
+                minHeight = (h ?: mh).roundToInt().coerceAtLeast(0), maxHeight = h?.roundToInt() ?: if (maxH0.isInfinite()) Constraints.Infinity else max(maxH0, mh).roundToInt())
+            return m.measure(c)
+        }
+        val placed = mutableListOf<Triple<Placeable, Int, Int>>()
+        var contentW = 0f; var contentH = 0f
+
+        when (display) {
+            "flex", "inline-flex" -> {
+                val row = (st["flex-direction"] ?: "row").startsWith("row")
+                val wrap = st["flex-wrap"] == "wrap"
+                val align = st["align-items"] ?: "stretch"
+                val justify = st["justify-content"] ?: "flex-start"
+                if (row) {
+                    // natural sizes first, then grow / shrink
+                    data class F(val m: Measurable, val k: S?, val mg: FloatArray, var p: Placeable? = null, var w: Float = 0f)
+                    val fl = flow.map { F(it.first, it.second, margins(it.second)) }
+                    fun grow(k: S?) = k.box()?.st?.let { cs -> cs["flex-grow"]?.toFloatOrNull() ?: cs["flex"]?.let { f -> if (f == "none") 0f else if (f == "auto") 1f else f.split(" ")[0].toFloatOrNull() } } ?: 0f
+                    fun shrink(k: S?) = k.box()?.st?.let { cs -> cs["flex-shrink"]?.toFloatOrNull() ?: cs["flex"]?.let { f -> if (f == "none") 0f else f.split(" ").getOrNull(1)?.toFloatOrNull() ?: 1f } } ?: 1f
+                    fun basis0(k: S?) = k.box()?.st?.get("flex")?.let { f -> f.split(" ").let { p -> p.size == 1 && p[0].toFloatOrNull() != null || p.getOrNull(2)?.startsWith("0") == true } } == true
+                    val lines = mutableListOf<MutableList<F>>(mutableListOf())
+                    var used = 0f
+                    for (f in fl) {
+                        val mw = innerMax - f.mg[1] - f.mg[3]
+                        val nat = if (basis0(f.k)) 0f else (childW(f.k, innerMax) ?: f.m.maxIntrinsicWidth(Constraints.Infinity).toFloat()).let { w -> min(w, if (wrap) mw else Float.MAX_VALUE) }
+                        f.w = nat
+                        val need = nat + f.mg[1] + f.mg[3] + if (lines.last().isEmpty()) 0f else gapCol
+                        if (wrap && lines.last().isNotEmpty() && used + need > innerMax + 0.5f) { lines += mutableListOf<F>(); used = 0f }
+                        used += nat + f.mg[1] + f.mg[3] + if (lines.last().isEmpty()) 0f else gapCol
+                        lines.last() += f
+                    }
+                    var y = 0f; var maxLine = 0f
+                    for ((li, line) in lines.withIndex()) {
+                        if (line.isEmpty()) continue
+                        val total = line.sumOf { (it.w + it.mg[1] + it.mg[3]).toDouble() }.toFloat() + gapCol * (line.size - 1)
+                        var free = innerMax - total
+                        if (!innerMax.isInfinite()) {
+                            if (free > 0) { val g = line.sumOf { grow(it.k).toDouble() }.toFloat(); if (g > 0) { line.forEach { it.w += free * grow(it.k) / g }; free = 0f } }
+                            else if (free < 0) { val sh = line.sumOf { (shrink(it.k) * it.w).toDouble() }.toFloat(); if (sh > 0) line.forEach { val minW = it.k.box()?.st?.get("min-width")?.let { v -> Style.len(v, 16f, 0f)?.times(dp) } ?: if (it.k?.e?.tag == "#text" || it.k?.kidsAllInline == true) 0f else 0f; it.w = max(minW, it.w + free * shrink(it.k) * it.w / sh) }; free = 0f }
+                        }
+                        // stretch needs the line height first: worked out from each item's height at its width
+                        val stretchAny = line.any { (it.k.box()?.st?.get("align-self") ?: align) == "stretch" }
+                        val single = !wrap || lines.size == 1
+                        val crossMin = if (single) (defH ?: (minH(s) - padT - padB)).coerceAtLeast(0f) else 0f
+                        val lineH0 = if (stretchAny) max(crossMin, line.maxOf { f -> (childH(f.k, defH) ?: max(minH(f.k), f.m.minIntrinsicHeight(f.w.roundToInt().coerceAtLeast(0)).toFloat())) + f.mg[0] + f.mg[2] }) else 0f
+                        line.forEach { f ->
+                            val st2 = (f.k.box()?.st?.get("align-self") ?: align) == "stretch" && childH(f.k, defH) == null
+                            f.p = if (st2) f.m.measure(Constraints.fixed(f.w.roundToInt().coerceAtLeast(0), (lineH0 - f.mg[0] - f.mg[2]).roundToInt().coerceAtLeast(0))) else measure(f.m, f.k, f.w, f.w)
+                        }
+                        val lineH = max(crossMin, line.maxOf { it.p!!.height + it.mg[0] + it.mg[2] }.toFloat())
+                        val sum = line.sumOf { (it.p!!.width + it.mg[1] + it.mg[3]).toDouble() }.toFloat() + gapCol * (line.size - 1)
+                        val left = if (innerMax.isInfinite()) 0f else max(0f, innerMax - sum)
+                        var x = if (line.any { autoLeft(it.k) }) 0f else when (justify) { "center" -> left / 2; "flex-end", "end", "right" -> left; else -> 0f }
+                        val between = if (justify == "space-between" && line.size > 1) left / (line.size - 1) else if (justify == "space-around") left / line.size else 0f
+                        if (justify == "space-around") x += between / 2
+                        val autoIdx = line.indexOfFirst { autoLeft(it.k) }
+                        for ((i, f) in line.withIndex()) {
+                            if (i == autoIdx) x += left
+                            x += f.mg[3]
+                            val a = f.k.box()?.st?.get("align-self") ?: align
+                            val yy = y + f.mg[0] + when (a) { "center" -> (lineH - f.mg[0] - f.mg[2] - f.p!!.height) / 2; "flex-end", "end" -> lineH - f.mg[0] - f.mg[2] - f.p!!.height; else -> 0f }
+                            placed += Triple(f.p!!, (padL + x).roundToInt(), (padT + yy).roundToInt())
+                            x += f.p!!.width + f.mg[1] + gapCol + between
+                        }
+                        maxLine = max(maxLine, x - gapCol - between)
+                        y += lineH + if (li < lines.size - 1) gapRow else 0f
+                    }
+                    contentW = maxLine; contentH = y
+                } else {
+                    var y = 0f; var maxW2 = 0f
+                    val ps = flow.map { (m, k) ->
+                        val mg = margins(k)
+                        val a = k.box()?.st?.get("align-self") ?: align
+                        val stretch = a == "stretch" && childW(k, innerMax) == null && !innerMax.isInfinite()
+                        val p = measure(m, k, if (stretch) innerMax - mg[1] - mg[3] else 0f, innerMax - mg[1] - mg[3])
+                        Triple(p, k, mg)
+                    }
+                    val fixedH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)
+                    var natural = ps.sumOf { (it.first.height + it.third[0] + it.third[2]).toDouble() }.toFloat() + gapRow * max(0, ps.size - 1)
+                    val minHere = minH(s)
+                    val avail = (fixedH ?: max(minHere, natural)) - padT - padB
+                    val free = max(0f, avail - natural)
+                    var yStart = when (justify) { "center" -> free / 2; "flex-end", "end" -> free; else -> 0f }
+                    val between = if (justify == "space-between" && ps.size > 1) free / (ps.size - 1) else 0f
+                    y = yStart
+                    for ((p, k, mg) in ps) {
+                        y += mg[0]
+                        val a = k.box()?.st?.get("align-self") ?: align
+                        val x = mg[3] + when (a) { "center" -> (innerMax - p.width - mg[1] - mg[3]) / 2; "flex-end", "end" -> innerMax - p.width - mg[1]; else -> 0f }.let { if (it.isNaN() || it.isInfinite()) 0f else it }
+                        placed += Triple(p, (padL + x).roundToInt(), (padT + y).roundToInt())
+                        y += p.height + mg[2] + gapRow + between
+                        maxW2 = max(maxW2, p.width + mg[1] + mg[3])
+                    }
+                    contentW = maxW2; contentH = max(natural, y - gapRow - between)
+                }
+            }
+            "grid", "inline-grid" -> {
+                var tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp)
+                val n = max(1, tracks.size)
+                // shrink-to-fit (a badge, a floating box): as wide as its content, like the browser
+                var innerMax = innerMax
+                if (ownW == null && !fixedW && cons.minWidth < cons.maxWidth && flow.isNotEmpty()) {
+                    val cols = FloatArray(n)
+                    flow.forEachIndexed { idx, (m, k) -> val mg = margins(k); cols[idx % n] = max(cols[idx % n], (childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) + mg[1] + mg[3]) }
+                    val natural = cols.sum() + gapCol * (n - 1)
+                    if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp) }
+                }
+                // a fixed height: the rows share it (one row takes it all, like align-content: normal)
+                val boxH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else minH(s).takeIf { it > 0f })?.let { it - padT - padB }
+                val rowsN = (flow.size + n - 1) / n
+                var y = 0f; var i = 0; var gridW = 0f
+                val align = st["align-items"] ?: st["place-items"]?.split(" ")?.first() ?: "stretch"
+                val justifyI = st["justify-items"] ?: st["place-items"]?.split(" ")?.last() ?: "stretch"
+                while (i < flow.size) {
+                    val row = flow.subList(i, min(flow.size, i + n))
+                    // auto tracks take their content's width
+                    val widths = Grid.resolve(tracks, row.map { (m, k) -> m to k }, innerMax, gapCol, dp) { m, k -> childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat() }
+                    val cellW = row.mapIndexed { j, (m, k) -> val mg = margins(k); val w = widths.getOrElse(j) { innerMax } - mg[1] - mg[3]
+                        val stretch = justifyI == "stretch" && childW(k, w) == null
+                        if (stretch) w else min(w, childW(k, w) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) }
+                    var rowH = row.mapIndexed { j, (m, k) -> val mg = margins(k); (childH(k, defH) ?: max(minH(k), m.minIntrinsicHeight(cellW[j].roundToInt().coerceAtLeast(0)).toFloat())) + mg[0] + mg[2] }.maxOrNull() ?: 0f
+                    if (boxH != null && rowsN == 1) rowH = max(rowH, boxH)
+                    val fin = row.mapIndexed { j, (m, k) -> val mg = margins(k)
+                        val a = k.box()?.st?.get("align-self") ?: align
+                        val p = if (a == "stretch" && childH(k, defH) == null) m.measure(Constraints.fixed(cellW[j].roundToInt().coerceAtLeast(0), (rowH - mg[0] - mg[2]).roundToInt().coerceAtLeast(0))) else measure(m, k, cellW[j], cellW[j])
+                        Triple(p, k, mg) }
+                    var x = 0f
+                    for ((j, t) in fin.withIndex()) {
+                        val (p, k, mg) = t
+                        val w = widths.getOrElse(j) { innerMax }
+                        val a = k.box()?.st?.get("align-self") ?: align
+                        val ji = k.box()?.st?.get("justify-self") ?: justifyI
+                        val dx = when (ji) { "center" -> (w - p.width - mg[1] - mg[3]) / 2; "end" -> w - p.width - mg[1] - mg[3]; else -> 0f }
+                        val dy = when (a) { "center" -> (rowH - p.height - mg[0] - mg[2]) / 2; "end", "flex-end" -> rowH - p.height - mg[0] - mg[2]; else -> 0f }
+                        placed += Triple(p, (padL + x + mg[3] + dx).roundToInt(), (padT + y + mg[0] + dy).roundToInt())
+                        x += w + gapCol
+                    }
+                    gridW = max(gridW, fin.withIndex().sumOf { (j, t) -> (if (widths.getOrElse(j) { 0f }.isInfinite()) (t.first.width + t.third[1] + t.third[3]).toFloat() else widths[j]).toDouble() }.toFloat() + gapCol * (fin.size - 1))
+                    y += rowH + gapRow; i += n
+                }
+                contentW = if (innerMax.isInfinite()) gridW else innerMax; contentH = max(0f, y - gapRow)
+            }
+            else -> {   // block: one under the other; margins between siblings collapse
+                var y = 0f; var prevBottom = 0f; var maxW2 = 0f
+                for ((idx, it) in flow.withIndex()) {
+                    val (m, k) = it
+                    val mg = margins(k)
+                    val block = blockLevel(k) && childW(k, innerMax) == null
+                    val p = measure(m, k, if (block && !innerMax.isInfinite()) innerMax - mg[1] - mg[3] else 0f, innerMax - mg[1] - mg[3])
+                    y += if (idx == 0) mg[0] else max(prevBottom, mg[0]) - prevBottom
+                    val center = k.box()?.st?.let { cs -> cs["margin"]?.contains("auto") == true || (cs["margin-left"] == "auto" && cs["margin-right"] == "auto") } == true
+                    val x = if (center && !innerMax.isInfinite()) (innerMax - p.width) / 2 else if (st["text-align"] == "center" && !block && !innerMax.isInfinite()) (innerMax - p.width) / 2 else mg[3]
+                    placed += Triple(p, (padL + x).roundToInt(), (padT + y).roundToInt())
+                    y += p.height + mg[2]; prevBottom = mg[2]
+                    maxW2 = max(maxW2, p.width + mg[1] + mg[3])
+                }
+                contentW = maxW2; contentH = y
+            }
+        }
+        // our size
+        val wantW = ownW ?: if (fixedW || (cons.minWidth == cons.maxWidth)) cons.maxWidth.toFloat() else (contentW + padL + padR)
+        val ownMinW = len("min-width", maxW)?.takeIf { it.isFinite() } ?: 0f
+        val w = max(ownMinW, if (wantW.isFinite()) wantW else contentW + padL + padR).coerceIn(cons.minWidth.toFloat(), if (cons.hasBoundedWidth) cons.maxWidth.toFloat() else Float.MAX_VALUE)
+        var hh = (childH(s, if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else null) ?: (contentH + padT + padB))
+        hh = max(hh, minH(s))
+        st["max-height"]?.let { Style.len(it, fs, 0f)?.times(dp) }?.let { hh = min(hh, it) }
+        val h = hh.coerceIn(cons.minHeight.toFloat(), if (cons.hasBoundedHeight) cons.maxHeight.toFloat() else Float.MAX_VALUE)
+        // absolute boxes (and ::after decorations) are placed against our padding box
+        val absPlaced = abs.map { (m, k) -> Abs.place(m, k!!, w, h, padL, padT, dp) }
+        layout(w.roundToInt(), h.roundToInt()) {
+            val behind = absPlaced.filterIndexed { i, _ -> (abs[i].second?.st?.get("z-index")?.toIntOrNull() ?: 0) < 0 }
+            behind.forEach { (p, x, y) -> p.place(x, y) }
+            placed.forEach { (p, x, y) -> p.place(x, y) }
+            absPlaced.filter { it !in behind }.forEach { (p, x, y) -> p.place(x, y) }
+        }
+    }
+}
+
+/** transform: translate…() (other transforms are drawn as they move: scale on press, animations). */
+class Move(val x: String?, val y: String?) {
+    private fun v(t: String?, size: Float, d: Float) = t?.let { if (it.endsWith("%")) it.removeSuffix("%").toFloat() / 100f * size else (Style.len(it, 16f, 0f) ?: 0f) * d } ?: 0f
+    fun dx(w: Float, d: Float) = v(x, w, d)
+    fun dy(h: Float, d: Float) = v(y, h, d)
+    companion object {
+        fun of(t: String): Move? {
+            Regex("translate\\(([^,)]+),?\\s*([^)]*)\\)").find(t)?.let { return Move(it.groupValues[1].trim(), it.groupValues[2].trim().ifEmpty { null }) }
+            val x = Regex("translateX\\(([^)]+)\\)").find(t)?.groupValues?.get(1); val y = Regex("translateY\\(([^)]+)\\)").find(t)?.groupValues?.get(1)
+            return if (x != null || y != null) Move(x, y) else null
+        }
+    }
+}
+
+/** position:absolute against the parent's box (and position:fixed against the screen). */
+object Abs {
+    fun place(m: Measurable, k: S, w: Float, h: Float, padL: Float, padT: Float, dp: Float): Triple<Placeable, Int, Int> {
+        val cs = k.st
+        fun v(key: String, base: Float) = cs[key]?.let { if (it == "auto") null else Style.len(it, cs.fontSize(), base / dp)?.times(dp) }
+        val ins = cs["inset"]?.let { CssValue.words(it).map { p -> Style.len(p, cs.fontSize(), 0f)?.times(dp) } }
+        fun side(i: Int) = ins?.let { when (it.size) { 1 -> it[0]; 2 -> it[i % 2]; 3 -> if (i == 3) it[1] else it[i]; else -> it.getOrNull(i) } }
+        val l = v("left", w) ?: side(3); val r = v("right", w) ?: side(1); val t = v("top", h) ?: side(0); val b = v("bottom", h) ?: side(2)
+        val ww = v("width", w) ?: if (l != null && r != null) w - l - r else null
+        val hh2 = v("height", h) ?: if (t != null && b != null) h - t - b else null
+        val p = m.measure(Constraints(minWidth = (ww ?: 0f).roundToInt().coerceAtLeast(0), maxWidth = (ww ?: w).roundToInt().coerceAtLeast(0), minHeight = (hh2 ?: 0f).roundToInt().coerceAtLeast(0), maxHeight = (hh2 ?: h).roundToInt().coerceAtLeast(0).let { if (hh2 == null) Constraints.Infinity else it }))
+        val x = l ?: r?.let { w - it - p.width } ?: padL
+        val y = t ?: b?.let { h - it - p.height } ?: padT
+        return Triple(p, x.roundToInt(), y.roundToInt())
+    }
+}
+
+/** A whole page: the body scrolls, position:fixed boxes stay on the screen (below or above by z-index). */
+@Composable
+fun PageRender(body: S, modifier: Modifier = Modifier) {
+    val fixed = remember(body) { val out = mutableListOf<S>(); fun walk(s: S) { s.kids.forEach { if (it.fixed) out += it; walk(it) } }; walk(body); out.sortedBy { it.z } }
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Layout({
+        fixed.filter { it.z < 0 }.forEach { Render(it, Modifier.then(Item(it))) }
+        val mg = body.st.box("margin")
+        Box(androidx.compose.ui.Modifier.verticalScroll(scroll)) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) }
+        fixed.filter { it.z >= 0 }.forEach { Render(it, Modifier.then(Item(it))) }
+    }, modifier) { ms, c ->
+        val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat()
+        val ps = ms.map { m -> val k = m.parentData as? Item; if (k == null) Triple(m.measure(c), 0, 0) else Abs.place(m, k.s, w, h, 0f, 0f, density) }
+        layout(c.maxWidth, c.maxHeight) { ps.forEach { (p, x, y) -> p.place(x, y) } }
+    }
+}
+
+/** grid-template-columns: fr, px, auto, minmax(), repeat(). */
+object Grid {
+    sealed class T { data class Fr(val f: Float) : T(); data class Px(val v: Float) : T(); object Auto : T() }
+    fun tracks(v: String, innerMax: Float, gap: Float, fs: Float, dp: Float): List<T> {
+        if (v == "none") return listOf(T.Fr(1f))
+        var s = v
+        Regex("repeat\\((\\d+),\\s*([^()]*(?:\\([^()]*\\))?)\\)").findAll(v).forEach { m -> s = s.replace(m.value, List(m.groupValues[1].toInt()) { m.groupValues[2] }.joinToString(" ")) }
+        Regex("repeat\\(auto-(fill|fit),\\s*minmax\\(([^,]+),([^)]+)\\)\\)").find(s)?.let { m ->
+            val minW = (Style.len(m.groupValues[2].trim(), fs, 0f) ?: 100f) * dp
+            val n = max(1, ((innerMax + gap) / (minW + gap)).toInt()); return List(n) { T.Fr(1f) }
+        }
+        val parts = mutableListOf<String>(); var depth = 0; var cur = StringBuilder()
+        for (ch in s) { if (ch == '(') depth++; if (ch == ')') depth--; if (ch == ' ' && depth == 0) { if (cur.isNotBlank()) parts += cur.toString(); cur = StringBuilder() } else cur.append(ch) }
+        if (cur.isNotBlank()) parts += cur.toString()
+        return parts.map { p ->
+            val q = if (p.startsWith("minmax(")) p.removePrefix("minmax(").removeSuffix(")").split(",")[1].trim() else p
+            when { q.endsWith("fr") -> T.Fr(q.removeSuffix("fr").toFloat()); q == "auto" || q == "max-content" || q == "min-content" -> T.Auto; else -> T.Px((Style.len(q, fs, innerMax / dp) ?: 0f) * dp) }
+        }
+    }
+    fun resolve(t: List<T>, row: List<Pair<Measurable, S?>>, innerMax: Float, gap: Float, dp: Float, natural: (Measurable, S?) -> Float): List<Float> {
+        val out = FloatArray(t.size)
+        var used = gap * (t.size - 1)
+        t.forEachIndexed { i, tr -> when (tr) { is T.Px -> { out[i] = tr.v; used += tr.v }; is T.Auto -> { val w = row.getOrNull(i)?.let { natural(it.first, it.second) } ?: 0f; out[i] = w; used += w }; else -> {} } }
+        val fr = t.filterIsInstance<T.Fr>().sumOf { it.f.toDouble() }.toFloat()
+        val left = max(0f, innerMax - used)
+        t.forEachIndexed { i, tr -> if (tr is T.Fr) out[i] = if (fr > 0) left * tr.f / fr else 0f }
+        return out.toList()
+    }
+}

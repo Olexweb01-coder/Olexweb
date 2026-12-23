@@ -1,0 +1,42 @@
+// Takes Meet's look from its own source and writes it into the app, so the app never drifts from Meet:
+//   app/meet/app.css           -> Css.kt   (every .ma rule: selector, the screen sizes it applies to, its values)
+//   components/meet/app/icons.jsx -> Icons.kt (every icon's drawing)
+// Run from the repo root after any change to those files:  node meet-app/tools/look.mjs
+import fs from 'node:fs'
+import postcss from 'postcss'
+const OUT = 'meet-app/app/src/main/java/com/olexweb/meet/app/look/'
+fs.mkdirSync(OUT, { recursive: true })
+const kt = (s) => JSON.stringify(s).replace(/\$/g, '\\$')
+
+// ---- css
+const rules = []
+const ua = postcss.parse(fs.readFileSync('meet-app/tools/ua.css', 'utf8'))
+ua.walkRules((r) => { const props = []; r.walkDecls((d) => props.push([d.prop, d.value])); for (const sel of r.selectors) rules.push([sel.trim(), 'ua', props]) })
+const root = postcss.parse(fs.readFileSync('app/meet/app.css', 'utf8'))
+root.walkRules((r) => {
+  let media = '', p = r.parent
+  while (p && p.type !== 'root') { if (p.type === 'atrule' && p.name === 'media') media = p.params; if (p.type === 'atrule' && p.name === 'keyframes') return; p = p.parent }
+  const props = []
+  r.walkDecls((d) => props.push([d.prop, d.value + (d.important ? ' !important' : '')]))
+  for (const sel of r.selectors) rules.push([sel.trim(), media, props])
+})
+const keyframes = []
+root.walkAtRules('keyframes', (a) => { const steps = []; a.walkRules((r) => { const pr = []; r.walkDecls((d) => pr.push([d.prop, d.value])); steps.push([r.selector, pr]) }); keyframes.push([a.params, steps]) })
+let out = '// Written by tools/look.mjs from app/meet/app.css. Do not edit by hand: change Meet, then run the tool again.\npackage com.olexweb.meet.app.look\n\n'
+out += 'internal object CssData {\n    val rules: List<CssRule> = listOf(\n'
+// split into chunks of functions to stay under the JVM method size limit
+const chunks = []; for (let i = 0; i < rules.length; i += 150) chunks.push(rules.slice(i, i + 150))
+out = out.replace('    val rules: List<CssRule> = listOf(\n', '    val rules: List<CssRule> by lazy { ' + chunks.map((_, i) => `part${i}()`).join(' + ') + ' }\n')
+chunks.forEach((c, i) => {
+  out += `    private fun part${i}(): List<CssRule> = listOf(\n` + c.map(([s, m, p]) => `        CssRule(${kt(s)}, ${kt(m)}, listOf(${p.map(([k, v]) => `${kt(k)} to ${kt(v)}`).join(', ')}))`).join(',\n') + '\n    )\n'
+})
+out += '    val keyframes: Map<String, List<Pair<String, List<Pair<String, String>>>>> by lazy { mapOf(\n' + keyframes.map(([n, st]) => `        ${kt(n)} to listOf(${st.map(([s, pr]) => `${kt(s)} to listOf(${pr.map(([k, v]) => `${kt(k)} to ${kt(v)}`).join(', ')})`).join(', ')})`).join(',\n') + '\n    ) }\n}\n'
+fs.writeFileSync(OUT + 'CssData.kt', out)
+
+// ---- icons
+const src = fs.readFileSync('components/meet/app/icons.jsx', 'utf8')
+const P = JSON.parse(src.match(/const P = (\{.*?\})\n/s)[1])
+let ic = '// Written by tools/look.mjs from components/meet/app/icons.jsx. Do not edit by hand.\npackage com.olexweb.meet.app.look\n\ninternal object IconData {\n    val svg: Map<String, String> by lazy { mapOf(\n'
+ic += Object.entries(P).map(([k, v]) => `        ${kt(k)} to ${kt(v)}`).join(',\n') + '\n    ) }\n}\n'
+fs.writeFileSync(OUT + 'IconData.kt', ic)
+console.log('rules', rules.length, 'keyframes', keyframes.length, 'icons', Object.keys(P).length)

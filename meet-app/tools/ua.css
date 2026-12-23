@@ -1,0 +1,19 @@
+/* The browser's own defaults (Chrome), under Meet's style sheet, as in a browser. */
+html{font-size:16px;line-height:normal;color:#000}
+h1{display:block;font-size:2em;font-weight:700;margin:.67em 0}
+h2{display:block;font-size:1.5em;font-weight:700;margin:.83em 0}
+h3{display:block;font-size:1.17em;font-weight:700;margin:1em 0}
+h4{display:block;font-weight:700;margin:1.33em 0}
+p{display:block;margin:1em 0}
+b,strong{font-weight:700}
+small{font-size:.8333em}
+ul,ol{display:block;margin:1em 0;padding-left:40px}
+li{display:list-item}
+button{display:inline-block;padding:1px 6px;border:2px outset #767676;background:#efefef;font-size:13.333px;text-align:center;color:#000;font-weight:400}
+input,textarea,select{display:inline-block;padding:1px 2px;border:2px inset #767676;background:#fff;font-size:13.333px;color:#000}
+input::placeholder{color:#757575}
+a{color:#0000ee}
+code{font-family:monospace}
+br{display:block}
+body{display:block;margin:8px}
+input,textarea,select,button{font:13.333px system-ui}
