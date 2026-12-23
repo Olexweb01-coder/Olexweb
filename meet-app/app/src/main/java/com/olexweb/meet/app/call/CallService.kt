@@ -1,0 +1,139 @@
+package com.olexweb.meet.app.call
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import com.olexweb.meet.app.Meeting
+import com.olexweb.meet.app.R
+
+/**
+ * Runs while a call is on, like WhatsApp's "ongoing call": a notification that can't be swiped away, so Android keeps
+ * the call (its microphone, camera, sound and network) running with the screen off or while another app is open. It
+ * also sends the call's sound to the loudspeaker (or to headphones and Bluetooth when they are connected), in call
+ * mode, so the volume buttons set the call's volume. The same as the current app's call service.
+ */
+class CallService : Service() {
+    companion object {
+        const val CHANNEL = "call"
+        const val ID = 7
+        private var lastTitle: String? = null
+        fun start(c: Context, title: String?, cam: Boolean) {
+            val i = Intent(c, CallService::class.java).putExtra("title", title ?: "").putExtra("cam", cam)
+            runCatching { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) }
+        }
+        fun stop(c: Context) { runCatching { c.stopService(Intent(c, CallService::class.java)) } }
+        fun isPersonal(t: Int) = t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_USB_HEADSET || (Build.VERSION.SDK_INT >= 31 && t == AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }
+    private var cpu: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
+    private var audio: AudioManager? = null
+    private var devices: AudioDeviceCallback? = null
+    private var modeBefore = AudioManager.MODE_NORMAL
+    private var started = false
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra("title")?.let { lastTitle = it }
+        val title = lastTitle?.ifEmpty { null } ?: "Olexweb Meet"
+        val n = notification(title)
+        val cam = intent?.getBooleanExtra("cam", false) == true
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                val camOk = cam && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or (if (camOk) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0)
+                startForeground(ID, n, type)
+            } else if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            else startForeground(ID, n)
+        }.onFailure { runCatching { startForeground(ID, n) } }
+        if (!started) { started = true; hold(); route() }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(title: String): Notification {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Calls in progress", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows while you are in a call, so the call keeps going"; setShowBadge(false) })
+        }
+        val open = Intent(this, Meeting::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        val pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(this)
+        return b.setSmallIcon(R.drawable.ic_call).setContentTitle("In a call: $title").setContentText("Tap to go back to the call")
+            .setContentIntent(pi).setOngoing(true).setShowWhen(true).setWhen(System.currentTimeMillis()).setUsesChronometer(true)
+            .setCategory(Notification.CATEGORY_CALL).setColor(0xFF8FE36A.toInt()).build()
+    }
+
+    // the screen may go off, Wi-Fi may want to sleep: keep both awake for the call
+    private fun hold() {
+        runCatching { cpu = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "olexweb:call").apply { acquire(6 * 60 * 60 * 1000L) } }
+        runCatching {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION") val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            wifi = wm.createWifiLock(mode, "olexweb:call").apply { acquire() }
+        }
+    }
+
+    // call mode + where the sound goes: headphones / Bluetooth when connected, else the loudspeaker (not the earpiece)
+    private fun route() {
+        val a = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return
+        audio = a
+        runCatching { modeBefore = a.mode; a.mode = AudioManager.MODE_IN_COMMUNICATION }
+        pick()
+        devices = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(d: Array<out AudioDeviceInfo>?) = pick()
+            override fun onAudioDevicesRemoved(d: Array<out AudioDeviceInfo>?) = pick()
+        }
+        a.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pick() {
+        val a = audio ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val list = a.availableCommunicationDevices
+                val want = list.firstOrNull { isPersonal(it.type) } ?: list.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                if (want != null) a.setCommunicationDevice(want)
+            } else {
+                val outs = a.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                val personal = outs.any { isPersonal(it.type) }
+                if (outs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }) { a.startBluetoothSco(); a.isBluetoothScoOn = true }
+                a.isSpeakerphoneOn = !personal
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onDestroy() {
+        runCatching { cpu?.let { if (it.isHeld) it.release() } }
+        runCatching { wifi?.let { if (it.isHeld) it.release() } }
+        audio?.let { a ->
+            runCatching { devices?.let { a.unregisterAudioDeviceCallback(it) } }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 31) a.clearCommunicationDevice()
+                else { a.isSpeakerphoneOn = false; if (a.isBluetoothScoOn) { a.isBluetoothScoOn = false; a.stopBluetoothSco() } }
+                a.mode = if (modeBefore == AudioManager.MODE_IN_COMMUNICATION) AudioManager.MODE_NORMAL else modeBefore
+            }
+        }
+        super.onDestroy()
+    }
+}
