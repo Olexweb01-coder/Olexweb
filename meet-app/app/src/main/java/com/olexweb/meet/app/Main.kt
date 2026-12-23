@@ -49,6 +49,7 @@ class Main : ComponentActivity() {
         Fonts.init(assets)
         api = Api(this)
         act = Actions(this, api, st)
+        act.loadTheme()
         val pick = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { act.picked(it) }
         act.pickImage = { pick.launch("image/*") }
         Photos.base = api.base; Photos.cookie = { api.token }
@@ -70,13 +71,16 @@ class Main : ComponentActivity() {
             val tr = st.tour; tr.i; tr.box; tr.steps
             val pz = st.paused; pz.text; pz.busy
             val mk = st.mark; mk?.apply { loaded; kind; style; fade; text; src; data; fileName; busy; err }
+            val th = st.theme
+            // the clock and battery at the top: dark letters on the light look, light ones on the dark look
+            LaunchedEffect(th) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).let { it.isAppearanceLightStatusBars = th == "light"; it.isAppearanceLightNavigationBars = th == "light" } }
             val ns = st.notes; ns?.apply { n; step; err }
             val at = st.att; at?.apply { a; err; busy }
             LaunchedEffect(h, ps.queue, ps.news, ps.ann) { act.maybeTour() }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val screen = Screen(maxWidth.value, maxHeight.value); tr.vw = screen.width; tr.vh = screen.height
                 val tree = if (inside) {
-                    val ctx = Ctx(h, l, "dark", nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else st.page = p },
+                    val ctx = Ctx(h, l, th, toggleTheme = act::toggleTheme, nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else st.page = p },
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
                         sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,

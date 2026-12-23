@@ -361,6 +361,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         }
     }
     if (st["overflow"] == "hidden" || st["overflow"] == "auto" || st["overflow-y"] == "auto" || st["overflow-x"] == "auto") m = m.clip(RadiiShape(box, inside = true))
+    // overflow-x: clip (Meet's page): nothing shows past the left and right sides (a card's shadow stops there), up and down are free
+    if (st["overflow-x"] == "clip" && (st["overflow-y"] ?: "visible") == "visible") m = m.clip(androidx.compose.foundation.shape.GenericShape { sz, _ -> addRect(androidx.compose.ui.geometry.Rect(0f, -1e5f, sz.width, sz.height + 1e5f)) })
     if (st["overflow-x"] == "auto" || st["overflow-x"] == "scroll") {
         // a box that scrolls sideways by itself (a wide table)
         val sc = s.scroller ?: remember(s.path) { Scroller() }.also { s.scroller = it }
@@ -440,7 +442,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 val c = Color(if (st["color-scheme"]?.contains("dark") == true) 0xff9a9a9a.toInt() else 0xff767676.toInt())
                 drawLine(c, androidx.compose.ui.geometry.Offset(x - 7f * k, y), androidx.compose.ui.geometry.Offset(x, y - 7f * k), 1f * k)
                 drawLine(c, androidx.compose.ui.geometry.Offset(x - 3f * k, y), androidx.compose.ui.geometry.Offset(x, y - 3f * k), 1f * k) } else m
-            Flow(s, inset, if (arrow) m2.drawBehind { Checkbox.arrow(this, st, inset) } else m2) {
+            val picker = s.e.attrs["type"].let { it == "date" || it == "time" }
+            val m3 = if (picker) m2.drawWithContent { drawContent(); Checkbox.picker(this, st, inset, s.e.attrs["type"] == "time") } else m2
+            Flow(s, inset, if (arrow) m3.drawBehind { Checkbox.arrow(this, st, inset) } else m3) {
                 // Chrome starts a drop-down list's words a little further in (3 px)
                 // a <textarea> is "rows" lines tall (2 by default) and its words wrap
                 val area = s.e.tag == "textarea"
@@ -973,6 +977,24 @@ internal object Slider {
 
 /** The browser's own checkbox and the arrow of a drop-down list (Chrome's drawing, in Meet's accent colour). */
 internal object Checkbox {
+    /** Chrome's calendar and clock buttons at the end of a date or time box (measured: 12 by 12, and 14 round, 1.5 px in from the end). */
+    fun picker(d: androidx.compose.ui.graphics.drawscope.DrawScope, st: Style, inset: FloatArray, clock: Boolean) = with(d) {
+        val k = density; val c = Color(if (st["color-scheme"]?.contains("dark") == true) 0xffffffff.toInt() else 0xff000000.toInt())
+        val right = size.width - inset[1] * k; val cy = (inset[0] + (size.height / k - inset[0] - inset[2]) / 2f) * k
+        if (clock) {
+            val cx = right - 9f * k; val st1 = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawCircle(c, 6.25f * k, androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * k))
+            drawLine(c, androidx.compose.ui.geometry.Offset(cx, cy - 3.75f * k), androidx.compose.ui.geometry.Offset(cx, cy), 1.5f * k, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, androidx.compose.ui.geometry.Offset(cx, cy), androidx.compose.ui.geometry.Offset(cx + 2.75f * k, cy + 2.25f * k), 1.5f * k, androidx.compose.ui.graphics.StrokeCap.Round)
+        } else {
+            val l = right - 13.5f * k; val t = cy - 5.75f * k; val w = 12f * k; val h = 12f * k
+            drawRoundRect(c, androidx.compose.ui.geometry.Offset(l + 0.5f * k, t + 0.5f * k), androidx.compose.ui.geometry.Size(w - k, h - k), androidx.compose.ui.geometry.CornerRadius(1f * k), style = androidx.compose.ui.graphics.drawscope.Stroke(1f * k))
+            drawRect(c, androidx.compose.ui.geometry.Offset(l, t), androidx.compose.ui.geometry.Size(w, 3f * k))
+            drawRect(c, androidx.compose.ui.geometry.Offset(l + 1.5f * k, t - 1.5f * k), androidx.compose.ui.geometry.Size(1.5f * k, 1.5f * k))
+            drawRect(c, androidx.compose.ui.geometry.Offset(l + 8.5f * k, t - 1.5f * k), androidx.compose.ui.geometry.Size(1.5f * k, 1.5f * k))
+        }
+    }
+
     fun draw(d: androidx.compose.ui.graphics.drawscope.DrawScope, on: Boolean, st: Style) = with(d) {
         val k = density; val r = 2f * k
         val accent = st["accent-color"]?.let { CssValue.color(it) }?.let { Color(it) } ?: Color(0xff1a73e8)

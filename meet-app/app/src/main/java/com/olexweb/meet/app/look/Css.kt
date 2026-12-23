@@ -346,7 +346,8 @@ object Css {
                 for ((k, v) in expand(k0, v1)) { val prev = own[k]; if (prev == null || prev.first <= w) own[k] = w to v }
             }
         }
-        for ((k0, v0) in inline) for ((k, v) in expand(k0, v0)) own[k] = Long.MAX_VALUE to v
+        // a style="" value beats every rule except an !important one (as in the browser)
+        for ((k0, v0) in inline) for ((k, v) in expand(k0, v0)) { val prev = own[k]; if (prev == null || prev.first < (1L shl 42)) own[k] = ((1L shl 42) - 1) to v }
         val vals = HashMap<String, String>()
         if (parentStyle != null) for ((k, v) in parentStyle.values) if (k.startsWith("--") || k in inherited) vals[k] = v
         for ((k, v) in own) vals[k] = v.second

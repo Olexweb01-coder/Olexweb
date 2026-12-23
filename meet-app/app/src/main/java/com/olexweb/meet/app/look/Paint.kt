@@ -80,7 +80,7 @@ object BoxPaint {
             val r = RectF(rect); r.offset(sh.x * s.density, sh.y * s.density)
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             p.color = sh.color
-            if (sh.blur > 0) p.maskFilter = BlurMaskFilter(sh.blur * s.density / 2, BlurMaskFilter.Blur.NORMAL)
+            if (sh.blur > 0) p.maskFilter = BlurMaskFilter(Shadow.radius(sh.blur * s.density / 2), BlurMaskFilter.Blur.NORMAL)
             // spread grows the box and its corners alike
             c.drawPath(path(r, s, -sh.spread * s.density), p)
         }
@@ -97,7 +97,7 @@ object BoxPaint {
         for (sh in s.shadows) if (sh.inset && sh.color ushr 24 != 0) {
             val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); q.style = android.graphics.Paint.Style.STROKE
             q.strokeWidth = maxOf(1f, (sh.spread + sh.blur / 2) * s.density) * 2; q.color = sh.color
-            if (sh.blur > 0) q.maskFilter = BlurMaskFilter(sh.blur * s.density / 2, BlurMaskFilter.Blur.NORMAL)
+            if (sh.blur > 0) q.maskFilter = BlurMaskFilter(Shadow.radius(sh.blur * s.density / 2), BlurMaskFilter.Blur.NORMAL)
             c.drawPath(clip, q)
         }
         c.restore()
@@ -235,4 +235,9 @@ object BoxPaint {
             }
         }
     }
+}
+
+/** CSS blurs a shadow with a Gaussian whose deviation is half the blur length; Android's blur takes a radius that it turns into 0.577 × radius + 0.5. */
+internal object Shadow {
+    fun radius(sigma: Float) = ((sigma - 0.5f) / 0.57735f).coerceAtLeast(0.1f)
 }

@@ -45,6 +45,21 @@ class MainTest {
     }
 
     /** The first opening of the day shows the big update over Home, the way the website does; Let's go closes it. */
+    @Test fun switchesTheLook() {
+        rule.waitUntil(20000) { rule.activity.loaded }
+        val st = rule.activity.state
+        check(st.theme == "dark") { "starts " + st.theme }
+        // the sun button in the top bar, pressed like a person would
+        rule.runOnUiThread { rule.activity.actions.toggleTheme() }
+        rule.waitForIdle(); Thread.sleep(300); rule.waitForIdle()
+        check(st.theme == "light") { "not light" }
+        rule.onRoot().captureRoboImage("/tmp/nshots/main-light.png")
+        check(rule.activity.getSharedPreferences("olexweb-meet", 0).getString("meet-theme", null) == "light") { "not kept" }
+        rule.runOnUiThread { rule.activity.actions.toggleTheme() }
+        rule.waitForIdle()
+        check(st.theme == "dark")
+    }
+
     @Test fun showsTheUpdate() {
         rule.waitUntil(20000) { rule.activity.loaded }
         val st = rule.activity.state

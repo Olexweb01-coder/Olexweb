@@ -81,6 +81,20 @@ class Shots {
     @Test fun gaNotesRich() = ga("ga-notes-rich", true)
     @Test fun gaAtt() = ga("ga-att", false)
     @Test fun gaAttRich() = ga("ga-att-rich", false)
+    // the light look (the sun button): the same windows
+    private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
+    @Test fun lightHome() = light { shot("light-home", "home") }
+    @Test fun lightMeetings() = light { shot("light-meetings", "meetings") }
+    @Test fun lightNotes() = light { shot("light-notes", "notes") }
+    @Test fun lightSchedule() = light { shotOf("light-schedule") {
+        val c = ctx(); val sc = com.olexweb.meet.app.screens.Sched(null)
+        val a = com.olexweb.meet.app.screens.SchedActions({}, {}, {}, {}, { _, _, _, _ -> }, {}, {}, {}, {}, { "" }, "localhost:3100/meet/r")
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, sched = sc, schedA = a), "meetings") } }
+    @Test fun lightMark() = light { mark("light-mark", "text") }
+    @Test fun lightAtt() = light { shotOf("light-att") {
+        val c = ctx(); val m = c.list.first { it.optString("title") == "Host test" }
+        val st = com.olexweb.meet.app.screens.AttendanceState(m.optString("code")); st.a = json("../tools/check/pops-fx/ga-att-rich.json")
+        meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, att = st, attA = com.olexweb.meet.app.screens.AttendanceActions()), "meetings") } }
     @Test fun signin() {
         val s = com.olexweb.meet.app.screens.SignIn()
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }

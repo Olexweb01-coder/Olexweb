@@ -14,6 +14,8 @@ if (process.env.FIX || stubs.length) { const fix = process.env.FIX ? JSON.parse(
   p.on('request', async (q) => { const st = stubs.find(([k]) => q.url().includes(k)); if (st) return q.respond({ status: 200, contentType: 'application/json', body: fs.readFileSync(st[1], 'utf8') })
     if (!fix) return q.continue()
     if (q.url().endsWith('/api/meet/home') && q.method() === 'GET') { const r = await fetch(q.url(), { headers: { cookie: '__Host-meet_sess=' + fs.readFileSync('/tmp/tok', 'utf8').trim() } }); const j = await r.json(); Object.assign(j, fix); q.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }) } else if (q.url().includes('/api/meet/home') && q.method() === 'POST') q.respond({ status: 200, contentType: 'application/json', body: '{}' }); else q.continue() }) }
+// THEME=light: the look they picked (MeetApp.jsx keeps it in localStorage meet-theme)
+if (process.env.THEME) await p.evaluateOnNewDocument((t) => { try { localStorage.setItem('meet-theme', t) } catch {} }, process.env.THEME)
 await p.evaluateOnNewDocument((ann) => { try { if (ann !== 'show') localStorage.setItem('meet-announce-update-2026-12-17', JSON.stringify({ off: true })); else localStorage.removeItem('meet-announce-update-2026-12-17'); localStorage.setItem('meet-tour-v1', 'done') } catch {} }, process.env.ANN || '')
 await p.goto(url, { waitUntil: 'networkidle2' }); await new Promise((r) => setTimeout(r, 1500))
 for (let i = 0; i < (process.env.NOPOP ? 0 : 4); i++) { await p.evaluate(() => { const b = [...document.querySelectorAll('a,button')].find((x) => /^(Let’s go|Got it|Not now|Close|Skip|Later|Maybe later)$/i.test(x.innerText) && x.offsetParent); if (b) b.click() }); await new Promise((r) => setTimeout(r, 400)) }

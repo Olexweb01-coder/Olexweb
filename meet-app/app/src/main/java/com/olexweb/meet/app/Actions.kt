@@ -243,6 +243,10 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         return "https://calendar.google.com/calendar/render?" + listOf("action" to "TEMPLATE", "text" to m.optString("title"), "dates" to "${f.format(t)}/${f.format(t + m.optInt("minutes", 60) * 60_000L)}", "details" to "Join the meeting: $url", "location" to url)
             .joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
     }
+    // ---- the light and dark look (MeetApp.jsx toggleTheme)
+    fun loadTheme() { prefs.getString("meet-theme", null)?.takeIf { it == "light" || it == "dark" }?.let { s.theme = it } }
+    fun toggleTheme() { val t = if (s.theme == "dark") "light" else "dark"; s.theme = t; prefs.edit().putString("meet-theme", t).apply() }
+
     // ---- the watermark window (Mark.jsx MarkSheet)
     /** Opens the phone's picture chooser; Main fills it in, and hands the chosen picture to [picked]. */
     var pickImage: () -> Unit = {}

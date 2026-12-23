@@ -2,6 +2,7 @@ package com.olexweb.meet.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
 import com.olexweb.meet.app.look.Dom
 import com.olexweb.meet.app.look.E
 import com.olexweb.meet.app.look.Node
@@ -28,7 +29,7 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
         h("div", "scrim", click = { onMenu(false) })
         menu(ctx, page, onMenu)
         h("main", "main") {
-            topBar(ctx, onMenu = { onMenu(true) }, onTheme = {}, onBell = ctx.onBell)
+            topBar(ctx, onMenu = { onMenu(true) }, onTheme = ctx.toggleTheme, onBell = ctx.onBell)
             if (ctx.bell) notifications(ctx)
             ctx.h?.optJSONObject("pause")?.takeIf { it.optBoolean("restricted") }?.let { paused(it, ctx.paused, ctx.appeal) }
             h("div", "page on") { when (page) { "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
@@ -52,6 +53,9 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
 @Composable
 fun Page(tree: E, screen: Screen, modifier: Modifier = Modifier) {
     val body = E("body").also { it.kids += tree }
-    val html = Node("html"); val styled = Dom.style(body, html, com.olexweb.meet.app.look.Css.of(html, screen, null), screen, "")
-    PageRender(styled, modifier)
+    // app/layout.js colours the page edge on <html> (style="background-color:#0a0b0a"); Meet's light look overrides it
+    val inline = mapOf("background-color" to "#0a0b0a")
+    val html = Node("html"); val styled = Dom.style(body, html, com.olexweb.meet.app.look.Css.of(html, screen, null, inline), screen, "")
+    val canvas = com.olexweb.meet.app.look.Css.of(html, screen, null, inline)["background-color"]?.let { com.olexweb.meet.app.look.CssValue.color(it) }
+    PageRender(styled, if (canvas != null) modifier.background(androidx.compose.ui.graphics.Color(canvas)) else modifier)
 }

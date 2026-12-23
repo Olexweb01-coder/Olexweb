@@ -1,0 +1,19 @@
+#!/bin/bash
+# every website picture the app is compared with (run after the rig is up on the current code)
+cd /home/user/rig; U='http://localhost:3100/meet#'; FX=/tmp/ox/meet-app/tools/check/pops-fx
+r() { local n=$1; shift; env "$@" timeout 120 node pops-run.mjs $n "${URL:-${U}home}" >/dev/null 2>&1 || echo "failed $n"; }
+for pg in home meetings notes; do URL=${U}$pg r $pg; URL=${U}$pg r light-$pg THEME=light; done
+URL=${U}home r bell CLICK=Notifications
+URL=${U}meetings r schedule CLICK=Schedule; URL=${U}meetings r light-schedule CLICK=Schedule THEME=light
+URL='http://localhost:3100/meet' r signin NOCOOKIE=1
+for f in cele-welcome cele-welcome0 cele-badge cele-combo cele-level news newslong paused paused-sent; do URL=${U}home r $f FIX=$FX/$f.json NOPOP=1; done
+URL=${U}home r ann FIX=$FX/ann.json ANN=show NOPOP=1
+URL=${U}meetings r mark-off CLICK=Watermark EVAL="[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='Nothing').click()"
+URL=${U}meetings r mark-text CLICK=Watermark EVAL="(async()=>{[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='Text').click(); await new Promise(r=>setTimeout(r,200)); const i=document.querySelector('.sheet input.in'); const s=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set; s.call(i,'Grace Academy'); i.dispatchEvent(new Event('input',{bubbles:true}))})()"
+URL=${U}meetings r light-mark CLICK=Watermark THEME=light EVAL="[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='Text').click()"
+URL=${U}meetings r mark-image CLICK=Watermark EVAL="[...document.querySelectorAll('.seg button')].find(b=>b.textContent==='Logo or photo').click()"
+URL=${U}meetings r ga-notes CLICK=Notes
+URL=${U}meetings r ga-notes-rich CLICK=Notes STUB=/api/meet/notes=$FX/ga-notes-rich.json
+URL=${U}meetings r ga-att CLICK=Attendance
+URL=${U}meetings r ga-att-rich CLICK=Attendance STUB=/api/meet/attendance=$FX/ga-att-rich.json
+URL=${U}meetings r light-att CLICK=Attendance THEME=light STUB=/api/meet/attendance=$FX/ga-att-rich.json

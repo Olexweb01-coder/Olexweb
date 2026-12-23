@@ -78,7 +78,7 @@ private fun E.inBox(value: String, name: String, placeholder: String = "", kind:
     h("input", "in", attrs = mapOf("type" to kind) + if (placeholder.isNotEmpty()) mapOf("placeholder" to placeholder) else emptyMap()).field = Field(value, kind, { set(it.take(max)) }, null, name, first)
 }
 /** <input type=date|time> and <select>: the value as the box shows it; a tap opens Android's own chooser. */
-private fun E.chooser(tag: String, shown: String, open: () -> Unit) { h(tag, "in", attrs = mapOf("value" to shown, "type" to if (tag == "select") "select" else "button"), click = open) }
+private fun E.chooser(tag: String, shown: String, type: String = if (tag == "select") "select" else "button", open: () -> Unit) { h(tag, "in", attrs = mapOf("value" to shown, "type" to type), click = open) }
 internal fun E.fld(label: String, hint: String? = null, body: E.() -> Unit) = h("label", "fld") { h("span") { t(label) }; body(); if (hint != null) h("small") { t(hint) } }
 private fun E.lockLine(what: String, go: () -> Unit) = h("p", "lockline", attrs = mapOf("role" to "link"), style = mapOf("cursor" to "pointer"), click = go) {
     i("lock"); h("span") { h("s") { t(what) }; t(" "); h("b", "probadge") { t("PRO") }; t(" "); h("u") { t("Unlock") } }
@@ -128,8 +128,8 @@ fun E.scheduleSheet(s: Sched, ctx: Ctx, a: SchedActions) {
             fld("Name") { inBox(s.title, "title", "Team catch-up", first = true) { s.title = it } }
             h("div", "grid3") {
                 val at = s.startsAt()
-                fld("Date") { chooser("input", at?.let { Intl.date(it, "yMd") } ?: "", a.pickDate) }
-                fld("Time (${tzName()})") { chooser("input", at?.let { Intl.date(it, "jmm") } ?: "", a.pickTime) }
+                fld("Date") { chooser("input", at?.let { Intl.date(it, "yyyyMMdd") } ?: "", "date", a.pickDate) }
+                fld("Time (${tzName()})") { chooser("input", at?.let { Intl.date(it, "jmm").replace(Regex("^(\\d)(?=:)"), "0$1") } ?: "", "time", a.pickTime) }   // Chrome shows the hour with two digits: 03:30 PM
                 fld("Length") { chooser("select", lengthName(s.minutes)) { a.pick("Length", LENGTHS.map(::lengthName), LENGTHS.indexOf(s.minutes)) { s.minutes = LENGTHS[it] } } }
             }
             h("div", "fld") {
