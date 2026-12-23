@@ -98,12 +98,22 @@ object Dom {
     /** Set in checks: every element's box on screen, by its place in the markup (compared with the website's). */
     var probe: MutableMap<String, FloatArray>? = null
     var styles: MutableMap<String, String>? = null
+    /** The whole markup first (so :last-child, :nth-child, + and :has can look at brothers, sisters and children), then the styles. */
     fun style(e: E, parent: Node, parentStyle: Style?, sc: Screen, path: String = ""): S {
         Style.screen = sc
-        val node = parent.child(e.tag, e.cls, e.attrs)
+        val map = java.util.IdentityHashMap<E, Node>()
+        fun build(x: E, p: Node) {
+            if (x.tag == "#text") { if (!(x.text ?: "").isBlank()) p.text = true; return }
+            val n = p.child(x.tag, x.cls, x.attrs); map[x] = n; x.kids.forEach { build(it, n) }
+        }
+        build(e, parent)
+        return styleIn(e, map, parent, parentStyle, sc, path)
+    }
+    private fun styleIn(e: E, map: java.util.IdentityHashMap<E, Node>, parent: Node, parentStyle: Style?, sc: Screen, path: String): S {
+        val node = map[e] ?: parent
         val st = if (e.tag == "#text") parentStyle ?: Css.of(node, sc, null) else Css.of(node, sc, parentStyle, e.inline)
         var ix = 0
-        val kids = e.kids.map { k -> style(k, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }
+        val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }
         fun pseudo(p: Node): S? {
             val ps = Css.of(p, sc, st)
             if (!ps.has("content") || ps["content"] == "none") return null
@@ -114,7 +124,7 @@ object Dom {
         var kidsOut = kids
         if (e.tag != "#text" && disp != "flex" && disp != "inline-flex" && disp != "grid" && disp != "inline-grid" && kids.any { it.inlineLevel && !it.fixed && !it.absolute } && kids.any { !it.inlineLevel && !it.fixed && !it.absolute }) {
             val out = mutableListOf<S>(); val run = mutableListOf<S>()
-            val anonNode = node.child("#anon")
+            val anonNode = Node("#anon", emptySet(), emptyMap(), node)
             val anonSt = Css.of(anonNode, sc, st)
             fun flush() { if (run.isNotEmpty()) { if (run.any { it.e.tag != "#text" || !(it.e.text ?: "").isBlank() }) out += S(E("#anon"), anonNode, anonSt, run.toList(), null, null, ""); run.clear() } }
             for (k in kids) if (k.inlineLevel && !k.fixed && !k.absolute) run += k else { flush(); out += k }
@@ -172,7 +182,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     val src = remember { MutableInteractionSource() }
     if (s.e.onClick != null) {
         val pressed by src.collectIsPressedAsState()
-        val act = remember(s) { Css.of(Node(s.node.tag, s.node.classes, s.node.attrs, s.node.parent, "", setOf("active")), Screen(0f, 0f), null) }
+        val act = remember(s) { Css.of(s.node.variant(states = s.node.states + "active"), Screen(0f, 0f), null) }
         val scale = act["transform"]?.let { Regex("scale\\(([\\d.]+)\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() } ?: 1f
         m = m.graphicsLayer { if (pressed) { scaleX = scale; scaleY = scale } }
     }
@@ -202,7 +212,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             }
         }
         s.e.tag == "input" || s.e.tag == "textarea" -> {
-            val ph = remember(s) { Css.of(Node(s.node.tag, s.node.classes, s.node.attrs, s.node.parent, "placeholder"), Screen(9999f, 9999f), st) }
+            val ph = remember(s) { Css.of(s.node.variant(pseudo = "placeholder"), Style.screen, st) }
             val value = s.e.attrs["value"] ?: ""
             Flow(s, inset, m) { Txt(AnnotatedString(value.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = 1, softWrap = false) }
         }

@@ -9,19 +9,33 @@ package com.olexweb.meet.app.look
  */
 data class CssRule(val selector: String, val media: String, val props: List<Pair<String, String>>)
 
-/** One element in the website's markup: tag, classes, attributes (data-theme, aria-pressed...) and state (:active...). */
+/** One element in the website's markup: tag, classes, attributes (data-theme, aria-pressed...), state (:active...)
+ *  and where it sits among its brothers and sisters (for :first-child, :nth-child, +, ~ and :has). */
 class Node(
     val tag: String = "div",
     val classes: Set<String> = emptySet(),
     val attrs: Map<String, String> = emptyMap(),
     val parent: Node? = null,
-    val pseudo: String = "",          // "after" / "before" for ::after and ::before boxes
+    val pseudo: String = "",          // "after" / "before" / "placeholder"
     val states: Set<String> = emptySet(),
 ) {
-    fun child(tag: String = "div", cls: String = "", attrs: Map<String, String> = emptyMap(), states: Set<String> = emptySet()) =
-        Node(tag, cls.split(' ').filter { it.isNotBlank() }.toSet(), attrs, this, "", states)
-    fun after() = Node(tag, classes, attrs, parent, "after", states)
-    fun before() = Node(tag, classes, attrs, parent, "before", states)
+    val kids: MutableList<Node> = mutableListOf()
+    var prev: Node? = null; private set
+    var index = 1; private set
+    var text = false                  // holds text of its own (for :empty)
+    private var origin: Node = this   // a ::after or :active copy reads its place from the element itself
+    val total: Int get() = origin.parent?.kids?.size ?: 1
+    val place: Node get() = origin
+
+    fun child(tag: String = "div", cls: String = "", attrs: Map<String, String> = emptyMap(), states: Set<String> = emptySet()): Node {
+        val n = Node(tag, cls.split(' ').filter { it.isNotBlank() }.toSet(), attrs, this, "", states)
+        n.prev = kids.lastOrNull(); n.index = kids.size + 1; kids += n; return n
+    }
+    fun variant(pseudo: String = this.pseudo, states: Set<String> = this.states): Node {
+        val n = Node(tag, classes, attrs, parent, pseudo, states); n.origin = origin; n.prev = prev; n.index = index; return n
+    }
+    fun after() = variant("after")
+    fun before() = variant("before")
     override fun toString(): String = (parent?.toString()?.plus(" > ") ?: "") + tag + classes.joinToString("") { ".$it" } + if (pseudo.isNotEmpty()) "::$pseudo" else ""
 }
 
@@ -76,42 +90,64 @@ private class LenParser(val s: String, val em: Float, val pct: Float, val sc: Sc
 }
 
 object Css {
-    private class Compound(val tag: String?, val classes: List<String>, val attrs: List<Pair<String, String?>>, val pseudos: List<String>)
-    private class Sel(val parts: List<Pair<Char, Compound>>, val pseudoElement: String, val spec: Int)   // combinator before each part: ' ' or '>'
+    private class Compound(val tag: String?, val classes: List<String>, val attrs: List<Pair<String, String?>>, val pseudos: List<Pair<String, String>>, val nots: List<Sel>, val has: List<Sel>)
+    private class Sel(val parts: List<Pair<Char, Compound>>, val pseudoElement: String, val spec: Int)   // combinator before each part: ' ', '>', '+' or '~'
     private class Parsed(val sel: Sel, val media: String, val props: List<Pair<String, String>>, val order: Int)
 
     private val parsed: List<Parsed> by lazy {
         CssData.rules.mapIndexedNotNull { i, r -> parse(r.selector)?.let { Parsed(it, r.media, r.props, i) } }
     }
+    /** Rules filed under the last part of their selector (a class, else the tag), so an element only checks the few that can match. */
+    private val byKey: Map<String, List<Parsed>> by lazy {
+        parsed.groupBy { p -> p.sel.parts.last().second.let { c -> c.classes.firstOrNull()?.let { ".$it" } ?: c.tag?.takeIf { it != "*" } ?: "*" } }
+    }
+    private fun candidates(n: Node): List<Parsed> {
+        val keys = n.classes.map { ".$it" } + n.tag + "*"
+        return keys.flatMap { byKey[it] ?: emptyList() }.sortedBy { it.order }
+    }
 
-    // ---------- selectors ----------
-    private fun parse(s0: String): Sel? {
+    private fun splitList(s: String): List<String> {
+        val out = mutableListOf<String>(); var depth = 0; val b = StringBuilder()
+        for (ch in s) { if (ch == '(') depth++; if (ch == ')') depth--; if (ch == ',' && depth == 0) { out += b.toString().trim(); b.clear() } else b.append(ch) }
+        if (b.isNotBlank()) out += b.toString().trim(); return out
+    }
+
+    private fun parse(s0: String, relative: Boolean = false): Sel? {
         var s = s0.trim()
         var pe = ""
         Regex("::?(after|before|placeholder)$").find(s)?.let { pe = it.groupValues[1]; s = s.substring(0, it.range.first) }
         if (s.contains("::")) return null
-        val parts = mutableListOf<Pair<Char, Compound>>()
-        var comb = ' '
-        val tokens = Regex("\\s*>\\s*|\\s*\\+\\s*|\\s*~\\s*|\\s+").let { re ->
-            val out = mutableListOf<String>(); var last = 0
-            for (m in re.findAll(s)) { out += s.substring(last, m.range.first); out += m.value.trim().ifEmpty { " " }; last = m.range.last + 1 }
-            out += s.substring(last); out
+        if (relative && (s.startsWith(">") || s.startsWith("+") || s.startsWith("~"))) s = ":scope " + s   // :has(> x)
+        // split into compounds and combinators, outside brackets
+        val tokens = mutableListOf<String>(); var depth = 0; val b = StringBuilder()
+        fun flush() { if (b.isNotEmpty()) { tokens += b.toString(); b.clear() } }
+        for (ch in s) {
+            if (ch == '(' || ch == '[') depth++
+            if (ch == ')' || ch == ']') depth--
+            if (depth == 0 && (ch == '>' || ch == '+' || ch == '~')) { flush(); tokens += ch.toString() }
+            else if (depth == 0 && ch == ' ') { flush(); if (tokens.isNotEmpty() && tokens.last() !in setOf(">", "+", "~", " ")) tokens += " " }
+            else b.append(ch)
         }
-        var spec = 0
+        flush()
+        while (tokens.isNotEmpty() && tokens.last() == " ") tokens.removeAt(tokens.size - 1)
+        val parts = mutableListOf<Pair<Char, Compound>>()
+        var comb = ' '; var spec = 0
         for (t in tokens) {
-            if (t.isEmpty()) continue
-            if (t == " " || t == ">" ) { comb = t[0]; continue }
-            if (t == "+" || t == "~") return null       // siblings: not used for the app's screens
+            if (t == " " || t == ">" || t == "+" || t == "~") { if (t != " " || comb == ' ') comb = t[0]; continue }
             val c = compound(t) ?: return null
-            spec += c.classes.size * 10 + c.attrs.size * 10 + c.pseudos.size * 10 + (if (c.tag != null && c.tag != "*") 1 else 0)
+            spec += c.classes.size * 10 + c.attrs.size * 10 + c.pseudos.count { it.first != "where" && it.first != "scope" } * 10 + (if (c.tag != null && c.tag != "*") 1 else 0) +
+                c.nots.maxOfOrNull { it.spec } .let { it ?: 0 } + c.has.maxOfOrNull { it.spec }.let { it ?: 0 }
             parts += comb to c; comb = ' '
         }
+        if (parts.isEmpty()) return null
         if (pe.isNotEmpty()) spec += 1
         return Sel(parts, pe, spec)
     }
 
+    private val PSEUDOS = setOf("hover", "focus", "focus-visible", "focus-within", "active", "disabled", "checked", "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "empty", "root", "scope", "nth-child", "nth-last-child", "nth-of-type", "where", "is", "fullscreen", "-webkit-full-screen", "open")
     private fun compound(t: String): Compound? {
-        var tag: String? = null; val cls = mutableListOf<String>(); val at = mutableListOf<Pair<String, String?>>(); val ps = mutableListOf<String>()
+        var tag: String? = null; val cls = mutableListOf<String>(); val at = mutableListOf<Pair<String, String?>>(); val ps = mutableListOf<Pair<String, String>>()
+        val nots = mutableListOf<Sel>(); val has = mutableListOf<Sel>()
         var i = 0
         Regex("^[a-zA-Z0-9*]+").find(t)?.let { tag = it.value; i = it.range.last + 1 }
         while (i < t.length) {
@@ -119,33 +155,87 @@ object Css {
                 '.' -> { val m = Regex("^\\.([-_a-zA-Z0-9]+)").find(t.substring(i)) ?: return null; cls += m.groupValues[1]; i += m.value.length }
                 '[' -> { val e = t.indexOf(']', i); if (e < 0) return null; val body = t.substring(i + 1, e); val eq = body.indexOf('=')
                     at += if (eq < 0) body to null else body.substring(0, eq) to body.substring(eq + 1).trim('"', '\''); i = e + 1 }
-                ':' -> { val m = Regex("^:([-a-zA-Z]+)(\\([^)]*\\))?").find(t.substring(i)) ?: return null
-                    val name = m.groupValues[1]
-                    if (name == "not" || name == "has" || name == "nth-child" || name == "first-child" || name == "last-child" || name == "is" || name == "where" || name == "focus-within") return null
-                    ps += name; i += m.value.length }
+                ':' -> {
+                    val m = Regex("^:([-a-zA-Z]+)").find(t.substring(i)) ?: return null
+                    val name = m.groupValues[1]; i += m.value.length
+                    var arg = ""
+                    if (i < t.length && t[i] == '(') { var d = 0; val st = i; while (i < t.length) { if (t[i] == '(') d++; if (t[i] == ')') { d--; if (d == 0) break }; i++ }; arg = t.substring(st + 1, i); i++ }
+                    when (name) {
+                        "not" -> splitList(arg).forEach { nots += parse(it) ?: return null }
+                        "has" -> splitList(arg).forEach { has += parse(it, relative = true) ?: return null }
+                        "is", "where" -> { val alts = splitList(arg); if (alts.size != 1) return null; val inner = compound(alts[0].trim()) ?: return null
+                            if (inner.tag != null) tag = inner.tag; cls += inner.classes; at += inner.attrs; ps += inner.pseudos; nots += inner.nots; has += inner.has
+                            if (name == "where") ps += "where" to "" }
+                        in PSEUDOS -> ps += name to arg
+                        else -> return null
+                    }
+                }
                 else -> return null
             }
         }
-        return Compound(tag, cls, at, ps)
+        return Compound(tag, cls, at, ps, nots, has)
     }
 
-    private fun matches(c: Compound, n: Node): Boolean {
+    private fun nth(arg: String, i: Int): Boolean {
+        val a0 = arg.trim().lowercase()
+        if (a0 == "odd") return i % 2 == 1
+        if (a0 == "even") return i % 2 == 0
+        a0.toIntOrNull()?.let { return i == it }
+        val m = Regex("^([+-]?\\d*)n\\s*([+-]\\s*\\d+)?$").find(a0) ?: return false
+        val a = when (m.groupValues[1]) { "", "+" -> 1; "-" -> -1; else -> m.groupValues[1].toInt() }
+        val b = m.groupValues[2].replace(" ", "").toIntOrNull() ?: 0
+        if (a == 0) return i == b
+        val k = (i - b).toDouble() / a
+        return k >= 0 && k == Math.floor(k)
+    }
+
+    private fun matches(c: Compound, n: Node, scope: Node? = null): Boolean {
         if (c.tag != null && c.tag != "*" && c.tag != n.tag) return false
         if (!n.classes.containsAll(c.classes)) return false
         for ((k, v) in c.attrs) { val have = n.attrs[k] ?: return false; if (v != null && have != v) return false }
-        for (p in c.pseudos) if (p !in n.states) return false
+        val p = n.place
+        for ((ps, arg) in c.pseudos) if (!when (ps) {
+            "first-child" -> p.index == 1
+            "last-child" -> p.index == p.total
+            "only-child" -> p.total == 1
+            "nth-child" -> nth(arg, p.index)
+            "nth-last-child" -> nth(arg, p.total - p.index + 1)
+            "first-of-type" -> generateSequence(p.prev) { it.prev }.none { it.tag == p.tag }
+            "last-of-type" -> p.parent?.kids?.drop(p.index)?.none { it.tag == p.tag } ?: true
+            "nth-of-type" -> nth(arg, generateSequence(p.prev) { it.prev }.count { it.tag == p.tag } + 1)
+            "empty" -> p.kids.isEmpty() && !p.text
+            "root" -> n.tag == "html"
+            "scope" -> scope == null || n === scope
+            "where" -> true
+            "disabled" -> n.attrs.containsKey("disabled")
+            "checked" -> n.attrs.containsKey("checked")
+            "open" -> n.attrs.containsKey("open")
+            else -> ps in n.states
+        }) return false
+        for (x in c.nots) if (matches(x, n)) return false
+        for (x in c.has) if (!hasMatch(x, n)) return false
         return true
     }
+    private fun hasMatch(s: Sel, n: Node): Boolean {
+        fun all(x: Node): Sequence<Node> = x.kids.asSequence().flatMap { sequenceOf(it) + all(it) }
+        return all(n.place).any { matches(s, it, n.place) }
+    }
 
-    private fun matches(s: Sel, n: Node): Boolean {
+    private fun matches(s: Sel, n: Node, scope: Node? = null): Boolean {
         if (s.pseudoElement != n.pseudo && !(s.pseudoElement == "" && n.pseudo == "")) return false
+        if (s.pseudoElement == "" && n.pseudo != "" && n.pseudo != "placeholder") return false
         var i = s.parts.size - 1
-        if (!matches(s.parts[i].second, n)) return false
-        var cur: Node? = n.parent
+        if (!matches(s.parts[i].second, n, scope)) return false
+        var cur: Node = n.place
         while (i > 0) {
             val comb = s.parts[i].first; i--
-            if (comb == '>') { if (cur == null || !matches(s.parts[i].second, cur)) return false; cur = cur.parent }
-            else { while (cur != null && !matches(s.parts[i].second, cur)) cur = cur.parent; if (cur == null) return false; cur = cur.parent }
+            val want = s.parts[i].second
+            when (comb) {
+                '>' -> { cur = cur.parent ?: return false; if (!matches(want, cur, scope)) return false }
+                '+' -> { cur = cur.prev ?: return false; if (!matches(want, cur, scope)) return false }
+                '~' -> { var x = cur.prev; while (x != null && !matches(want, x, scope)) x = x.prev; cur = x ?: return false }
+                else -> { var x = cur.parent; while (x != null && !matches(want, x, scope)) x = x.parent; cur = x ?: return false }
+            }
         }
         return true
     }
@@ -238,7 +328,7 @@ object Css {
     /** The same, with the parent's values already worked out (screens style a whole tree at once). */
     fun of(n: Node, sc: Screen, parentStyle: Style?, inline: Map<String, String> = emptyMap()): Style {
         val own = HashMap<String, Pair<Long, String>>()   // prop -> (weight, value)
-        for (p in parsed) {
+        for (p in candidates(n)) {
             if (!mediaFits(p.media, sc) || !matches(p.sel, n)) continue
             for ((k0, v0) in p.props) {
                 val imp = v0.endsWith("!important"); val v1 = v0.removeSuffix("!important").trim()

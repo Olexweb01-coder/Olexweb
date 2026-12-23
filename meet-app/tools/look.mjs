@@ -1,5 +1,6 @@
 // Takes Meet's look from its own source and writes it into the app, so the app never drifts from Meet:
-//   app/meet/app.css           -> Css.kt   (every .ma rule: selector, the screen sizes it applies to, its values)
+//   app/meet/meet.css, pub.css, app.css, site.css (the order app/meet/layout.js loads them)
+//                              -> CssData.kt (every rule: selector, the screen sizes it applies to, its values)
 //   components/meet/app/icons.jsx -> Icons.kt (every icon's drawing)
 // Run from the repo root after any change to those files:  node meet-app/tools/look.mjs
 import fs from 'node:fs'
@@ -12,7 +13,8 @@ const kt = (s) => JSON.stringify(s).replace(/\$/g, '\\$')
 const rules = []
 const ua = postcss.parse(fs.readFileSync('meet-app/tools/ua.css', 'utf8'))
 ua.walkRules((r) => { const props = []; r.walkDecls((d) => props.push([d.prop, d.value])); for (const sel of r.selectors) rules.push([sel.trim(), 'ua', props]) })
-const root = postcss.parse(fs.readFileSync('app/meet/app.css', 'utf8'))
+const SHEETS = ['app/meet/meet.css', 'app/meet/pub.css', 'app/meet/app.css', 'app/meet/site.css']
+const root = postcss.root(); for (const f of SHEETS) root.append(postcss.parse(fs.readFileSync(f, 'utf8')).nodes)
 root.walkRules((r) => {
   let media = '', p = r.parent
   while (p && p.type !== 'root') { if (p.type === 'atrule' && p.name === 'media') media = p.params; if (p.type === 'atrule' && p.name === 'keyframes') return; p = p.parent }
@@ -22,7 +24,7 @@ root.walkRules((r) => {
 })
 const keyframes = []
 root.walkAtRules('keyframes', (a) => { const steps = []; a.walkRules((r) => { const pr = []; r.walkDecls((d) => pr.push([d.prop, d.value])); steps.push([r.selector, pr]) }); keyframes.push([a.params, steps]) })
-let out = '// Written by tools/look.mjs from app/meet/app.css. Do not edit by hand: change Meet, then run the tool again.\npackage com.olexweb.meet.app.look\n\n'
+let out = '// Written by tools/look.mjs from Meet style sheets (app/meet/*.css). Do not edit by hand: change Meet, then run the tool again.\npackage com.olexweb.meet.app.look\n\n'
 out += 'internal object CssData {\n    val rules: List<CssRule> = listOf(\n'
 // split into chunks of functions to stay under the JVM method size limit
 const chunks = []; for (let i = 0; i < rules.length; i += 150) chunks.push(rules.slice(i, i + 150))
