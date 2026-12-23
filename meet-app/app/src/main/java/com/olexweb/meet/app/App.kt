@@ -10,6 +10,8 @@ import com.olexweb.meet.app.look.Screen
 import com.olexweb.meet.app.look.h
 import com.olexweb.meet.app.screens.Ctx
 import com.olexweb.meet.app.screens.home
+import com.olexweb.meet.app.screens.meetings
+import com.olexweb.meet.app.screens.memory
 import com.olexweb.meet.app.screens.menu
 import com.olexweb.meet.app.screens.topBar
 
@@ -21,7 +23,7 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
         menu(ctx, page, onMenu)
         h("main", "main") {
             topBar(ctx, onMenu = { onMenu(true) }, onTheme = {}, onBell = {})
-            h("div", "page on") { when (page) { else -> home(ctx) } }
+            h("div", "page on") { when (page) { "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
         }
     }
 }

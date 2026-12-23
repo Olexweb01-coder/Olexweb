@@ -168,13 +168,21 @@ object Dom {
         )
     }
     private fun span(st: Style) = SpanStyle(color = Color(st.color() ?: 0xff000000.toInt()), fontSize = st.fontSize().sp, fontWeight = weight(st), fontFamily = Fonts.family(st), letterSpacing = (st.letterSpacing() / st.fontSize()).em)
-    fun inlineText(s: S): AnnotatedString = buildAnnotatedString {
-        fun add(k: S, top: Boolean) {
-            if (k.e.tag == "#text") { append(transform(k.e.text ?: "", k.st)); return }
-            if (k.st["display"] == "block" && length > 0) append("\n")
-            withStyle(span(k.st)) { k.kids.forEach { add(it, false) } }
+    fun inlineText(s: S): AnnotatedString {
+        val all = buildAnnotatedString {
+            fun add(k: S, top: Boolean) {
+                if (k.e.tag == "#text") { append(transform(k.e.text ?: "", k.st)); return }
+                if (k.st["display"] == "block" && length > 0) append("\n")
+                withStyle(span(k.st)) { k.kids.forEach { add(it, false) } }
+            }
+            s.kids.forEach { add(it, true) }
         }
-        s.kids.forEach { add(it, true) }
+        // spaces at the very start and end of a block's text take no room in the browser
+        if (s.st["white-space"]?.startsWith("pre") == true) return all
+        var a = 0; var b = all.length
+        while (a < b && all[a] == ' ') a++
+        while (b > a && all[b - 1] == ' ') b--
+        return if (a == 0 && b == all.length) all else all.subSequence(a, b)
     }
     private fun transform(t: String, st: Style) = when (st["text-transform"]) { "uppercase" -> t.uppercase(); "lowercase" -> t.lowercase(); else -> t }
 }

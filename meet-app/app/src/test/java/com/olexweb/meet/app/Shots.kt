@@ -34,8 +34,8 @@ class Shots {
         System.setProperty("http.nonProxyHosts", "localhost|127.0.0.1"); Photos.base = System.getProperty("site", "http://localhost:3100")
         Photos.cookie = { System.getProperty("tok")?.let { File(it).readText().trim() } }
         val h = json(System.getProperty("homefx", "/tmp/fx/home-now.json"))
-        val list = json(System.getProperty("minefx", "/tmp/fx/mine-now.json")).optJSONArray("meetings").objs()
-        return Ctx(h, list, System.getProperty("theme", "dark"))
+        val mine = json(System.getProperty("minefx", "/tmp/fx/mine-now.json"))
+        return Ctx(h, mine.optJSONArray("meetings").objs(), System.getProperty("theme", "dark"), morePast = mine.optInt("morePast"))
     }
     private fun shot(name: String, page: String, tall: Int = 844) = shotOf(name) { meetApp(ctx(), page) }
     private fun shotOf(name: String, tree: () -> com.olexweb.meet.app.look.E) {
@@ -49,6 +49,8 @@ class Shots {
         File("/tmp/nshots/$name.boxes").writeText(com.olexweb.meet.app.look.Dom.probe!!.entries.sortedBy { it.key }.joinToString("\n") { (k, v) -> k.removePrefix("/div.ms:0") + " " + v.joinToString(" ") { "%.1f".format(it) } })
     }
     @Test fun home() = shot("home", "home")
+    @Test fun meetings() = shot("meetings", "meetings")
+    @Test fun notes() = shot("notes", "notes")
     @Test fun signin() {
         val s = com.olexweb.meet.app.screens.SignIn()
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }

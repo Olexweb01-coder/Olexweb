@@ -16,6 +16,7 @@ class Ctx(
     val h: JSONObject?, val list: List<JSONObject>, val theme: String = "dark",
     val nav: (String) -> Unit = {}, val startNow: (String) -> Unit = {}, val openRoom: () -> Unit = {}, val open: (String) -> Unit = {},
     val toast: (String) -> Unit = {}, val copy: (String) -> Unit = {}, val picture: (String?) -> String? = { it },
+    val morePast: Int = 0, val meet: MeetingActions = MeetingActions(), val mem: MemoryState = MemoryState(), val memGo: () -> Unit = {},
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
