@@ -27,6 +27,7 @@ class AppState {
     val leaders = com.olexweb.meet.app.screens.LeadersState()
     val cmty = com.olexweb.meet.app.screens.CommunityState()
     val help = com.olexweb.meet.app.screens.HelpState()
+    val earn = com.olexweb.meet.app.screens.EarnState()
     var user by mutableStateOf<JSONObject?>(null)
     var del by mutableStateOf<com.olexweb.meet.app.screens.DeleteState?>(null)
     /** MeetApp.jsx: "dark" or "light", kept on the phone (the website keeps it as meet-theme). */

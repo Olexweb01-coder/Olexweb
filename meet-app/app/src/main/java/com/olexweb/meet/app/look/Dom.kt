@@ -1,5 +1,6 @@
 package com.olexweb.meet.app.look
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.fillMaxSize
 import android.graphics.RectF
 import androidx.compose.foundation.clickable
@@ -145,7 +146,7 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
     private val kidsAllInlineOrText: Boolean get() = kids.all { it.e.tag == "#text" || it.display == "inline" }
 
     companion object {
-        private val INLINE = setOf("span", "b", "strong", "small", "i", "em", "a", "code", "label", "#text")
+        private val INLINE = setOf("span", "b", "strong", "small", "i", "em", "a", "code", "label", "s", "u", "del", "ins", "strike", "mark", "sub", "sup", "abbr", "kbd", "q", "cite", "time", "#text")
         fun defaultDisplay(tag: String) = when (tag) { in INLINE -> "inline"; "button", "input", "select", "img" -> "inline-block"; "svg" -> "inline"; else -> "block" }
     }
 }
@@ -190,6 +191,12 @@ object Dom {
         // a block holding both blocks and loose text: each run of text goes in its own line box (an anonymous block)
         val disp = st["display"] ?: S.defaultDisplay(e.tag)
         var kidsOut = kids
+        // the children of a flex or grid box are blocks whatever they were (CSS "blockification"): a <span> holding
+        // words and a badge is one paragraph, not three pieces
+        if (disp == "flex" || disp == "inline-flex" || disp == "grid" || disp == "inline-grid") kidsOut = kids.map { k ->
+            val d = k.st["display"] ?: S.defaultDisplay(k.e.tag)
+            if (k.e.tag == "#text" || k.e.icon != null || k.e.custom != null || k.e.tag in setOf("input", "select", "textarea", "button", "img") || d != "inline") k
+            else S(k.e, k.node, Style(k.st.values + mapOf("display" to "block"), k.st.parent), k.kids, k.after, k.before, k.path) }
         if (e.tag != "#text" && disp != "flex" && disp != "inline-flex" && disp != "grid" && disp != "inline-grid" && kids.any { it.inlineLevel && !it.fixed && !it.absolute } && kids.any { !it.inlineLevel && !it.fixed && !it.absolute }) {
             val out = mutableListOf<S>(); val run = mutableListOf<S>()
             val anonNode = Node("#anon", emptySet(), emptyMap(), node)
@@ -457,7 +464,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         w = (n.first * k * density).roundToInt(); h = (n.second * k * density).roundToInt()
                     }
                 } else {
-                    w = st.px("width")?.let { (it * density).roundToInt() }?.coerceIn(c.minWidth, c.maxWidth) ?: if (c.hasBoundedWidth) c.maxWidth else c.minWidth
+                    val pct = st["width"]?.takeIf { it.endsWith("%") }?.dropLast(1)?.toFloatOrNull()
+                    w = if (pct != null && c.hasBoundedWidth) (c.maxWidth * pct / 100f).roundToInt().coerceIn(c.minWidth, c.maxWidth)
+                        else st.px("width")?.let { (it * density).roundToInt() }?.coerceIn(c.minWidth, c.maxWidth) ?: if (c.hasBoundedWidth) c.maxWidth else c.minWidth
                     // width: 100% with a max-width (a <canvas> that fills its column up to its own size)
                     st["max-width"]?.takeIf { !it.endsWith("%") }?.let { st.px("max-width") }?.let { w = min(w.toFloat(), it * density).roundToInt().coerceAtLeast(c.minWidth) }
                     val ar = st["aspect-ratio"]?.takeIf { it != "auto" && (st["height"] == null || st["height"] == "auto") }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }
@@ -513,9 +522,11 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 // a <textarea> is "rows" lines tall (2 by default) and its words wrap
                 val area = s.e.tag == "textarea"
                 val rowsH = if (area) (s.e.attrs["rows"]?.toIntOrNull() ?: 2) * st.lineHeight() else 0f
-                Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp) else Modifier)
+                Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp, end = if (arrow) 16.dp else 0.dp) else Modifier)
                     .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else Modifier)) {
                     Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
+                    // a drop-down list is as wide as its longest choice (each one measured, none of them drawn)
+                    s.e.attrs["options"]?.takeIf { s.e.tag == "select" }?.split("\n")?.forEach { o -> if (o != shown) Txt(AnnotatedString(o), st, Modifier.alpha(0f), maxLines = 1, softWrap = false) }
                     if (f != null) {
                         // the typing itself: Android's own text box, see-through, over the drawn text (so the letters stay where the website puts them)
                         val ts = remember(s) { Dom.textStyle(st).copy(color = Color.Transparent) }

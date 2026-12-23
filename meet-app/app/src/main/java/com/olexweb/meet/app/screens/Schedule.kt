@@ -72,15 +72,15 @@ class SchedActions(
     val link: (JSONObject) -> String, val host: String,
 )
 
-private fun E.check(on: Boolean, toggle: () -> Unit, cls: String = "check", body: E.() -> Unit) =
+internal fun E.check(on: Boolean, toggle: () -> Unit, cls: String = "check", body: E.() -> Unit) =
     h("label", cls, click = toggle) { h("input", attrs = mapOf("type" to "checkbox") + if (on) mapOf("checked" to "") else emptyMap()); body() }
-private fun E.inBox(value: String, name: String, placeholder: String = "", kind: String = "text", max: Int = 80, first: Boolean = false, set: (String) -> Unit) {
+internal fun E.inBox(value: String, name: String, placeholder: String = "", kind: String = "text", max: Int = 80, first: Boolean = false, set: (String) -> Unit) {
     h("input", "in", attrs = mapOf("type" to kind) + if (placeholder.isNotEmpty()) mapOf("placeholder" to placeholder) else emptyMap()).field = Field(value, kind, { set(it.take(max)) }, null, name, first)
 }
 /** <input type=date|time> and <select>: the value as the box shows it; a tap opens Android's own chooser. */
-private fun E.chooser(tag: String, shown: String, type: String = if (tag == "select") "select" else "button", open: () -> Unit) { h(tag, "in", attrs = mapOf("value" to shown, "type" to type), click = open) }
+internal fun E.chooser(tag: String, shown: String, type: String = if (tag == "select") "select" else "button", open: () -> Unit) { h(tag, "in", attrs = mapOf("value" to shown, "type" to type), click = open) }
 internal fun E.fld(label: String, hint: String? = null, body: E.() -> Unit) = h("label", "fld") { h("span") { t(label) }; body(); if (hint != null) h("small") { t(hint) } }
-private fun E.lockLine(what: String, go: () -> Unit) = h("p", "lockline", attrs = mapOf("role" to "link"), style = mapOf("cursor" to "pointer"), click = go) {
+internal fun E.lockLine(what: String, go: () -> Unit) = h("p", "lockline", attrs = mapOf("role" to "link"), style = mapOf("cursor" to "pointer"), click = go) {
     i("lock"); h("span") { h("s") { t(what) }; t(" "); h("b", "probadge") { t("PRO") }; t(" "); h("u") { t("Unlock") } }
 }
 

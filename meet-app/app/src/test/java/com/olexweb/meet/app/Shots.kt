@@ -175,6 +175,41 @@ class Shots {
     @Test fun helpAnsLow() = helpShot("help-ans-low", scroll = 400f, set = answered("help-ans"))
     @Test fun helpOk() = helpShot("help-ok", set = answered("help-ok"))
     @Test fun helpSent() = helpShot("help-sent") { it.q = helpQ; it.sent = true }
+    // Earn: the rig's own; then a full account (every tab, Free, each window)
+    private fun earnShot(name: String, tab: String = "overview", rich: Boolean = true, scroll: Float = 0f, home: String? = null, set: (com.olexweb.meet.app.screens.EarnState) -> Unit = {}) {
+        com.olexweb.meet.app.look.Dom.startScroll = scroll
+        try { shotOf(name) {
+            val c = ctx(); if (home != null) { val j = json("../tools/check/pops-fx/$home.json"); j.keys().forEach { k -> c.h!!.put(k, j.get(k)) } }
+            val es = com.olexweb.meet.app.screens.EarnState(); es.e = json(if (rich) "../tools/check/pops-fx/earn-rich.json" else "/tmp/fx/earn-now.json"); es.openTab(tab); set(es)
+            meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, earn = es), "earn")
+        } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f; com.olexweb.meet.app.look.Focus.name = null }
+    }
+    private fun rich(k: String) = json("../tools/check/pops-fx/earn-rich.json").optJSONArray(k).objs()
+    @Test fun earn() = earnShot("earn", rich = false)
+    @Test fun lightEarn() = light { earnShot("light-earn", rich = false) }
+    @Test fun earnRich() = earnShot("earn-rich")
+    @Test fun earnRichLow() = earnShot("earn-rich-low", scroll = 600f)
+    @Test fun earnSell() = earnShot("earn-sell", "sell")
+    @Test fun earnSellLow() = earnShot("earn-sell-low", "sell", scroll = 700f)
+    @Test fun earnSellLow2() = earnShot("earn-sell-low2", "sell", scroll = 1400f)
+    @Test fun earnMembers() = earnShot("earn-members", "members")
+    @Test fun earnMembersLow() = earnShot("earn-members-low", "members", scroll = 700f)
+    @Test fun earnMentor() = earnShot("earn-mentor", "mentor")
+    @Test fun earnMentorLow() = earnShot("earn-mentor-low", "mentor", scroll = 700f)
+    @Test fun earnMentorLow2() = earnShot("earn-mentor-low2", "mentor", scroll = 1400f)
+    @Test fun earnCerts() = earnShot("earn-certs", "certs")
+    @Test fun earnCertsLow() = earnShot("earn-certs-low", "certs", scroll = 700f)
+    @Test fun earnInvite() = earnShot("earn-invite", "invite")
+    @Test fun earnInviteLow() = earnShot("earn-invite-low", "invite", scroll = 700f)
+    @Test fun earnSellFree() = earnShot("earn-sell-free", "sell", home = "bill-free")
+    @Test fun earnMentorFree() = earnShot("earn-mentor-free", "mentor", scroll = 700f, home = "bill-free")
+    @Test fun earnBank() = earnShot("earn-bank") { it.banks = rich("banks"); it.sheet = androidx.compose.runtime.mutableStateMapOf("kind" to "bank", "bankCode" to "", "accountNumber" to ""); com.olexweb.meet.app.look.Focus.name = "earn-bank" }
+    @Test fun earnBundle() = earnShot("earn-bundle", "sell") { it.sheet = androidx.compose.runtime.mutableStateMapOf("kind" to "bundle", "title" to "", "blurb" to "", "codes" to "", "price" to "", "earlyPrice" to "", "earlyUntil" to "", "groupSize" to "", "groupPrice" to "") }
+    @Test fun earnBundleEdit() = earnShot("earn-bundle-edit", "sell") { it.sheet = androidx.compose.runtime.mutableStateMapOf("kind" to "bundle", "id" to "7", "title" to "Product Design Masterclass", "blurb" to "Six live sessions, from research to a finished portfolio piece.",
+        "codes" to "tnp-hwym-wxn,qrs-dmwz-utg,ryj-aedj-wdu", "price" to "25000", "earlyPrice" to "18000", "earlyUntil" to "2027-01-10", "groupSize" to "3", "groupPrice" to "60000", "onSale" to "1") }
+    @Test fun earnLink() = earnShot("earn-link", "sell") { it.sheet = androidx.compose.runtime.mutableStateMapOf("kind" to "link", "label" to "", "what" to "meeting", "target" to "") }
+    @Test fun earnIssued() = earnShot("earn-issued", "certs") { val m = json("../tools/check/pops-fx/earn-rich.json").getJSONArray("meetings").getJSONObject(0); it.list = m to rich("certs"); com.olexweb.meet.app.look.Focus.name = "earn-aw-0" }
+    @Test fun unread() = shotOf("unread") { val c = ctx(); val j = json("../tools/check/pops-fx/unread.json"); j.keys().forEach { k -> c.h!!.put(k, j.get(k)) }; meetApp(c, "home") }
     // the light look (the sun button): the same windows
     private fun light(body: () -> Unit) { System.setProperty("theme", "light"); try { body() } finally { System.clearProperty("theme") } }
     @Test fun lightHome() = light { shot("light-home", "home") }

@@ -46,3 +46,14 @@ URL=$HL r help; URL=$HL r light-help THEME=light; URL=$HL r help-tk FIX=$FX/help
 URL=$HL r help-ans STUB=meet/dash=$FX/help-ans.json EVAL="$Q"; URL=$HL r help-ok STUB=meet/dash=$FX/help-ok.json EVAL="$Q"
 URL=$HL r help-sent STUB=meet/dash=$FX/help-ans.json EVAL="$Q.then(()=>new Promise((r)=>{[...document.querySelectorAll('button')].find((b)=>b.innerText.trim()==='Send to the Olexweb team').click();setTimeout(r,1500)}))"
 URL=$HL r help-tk-low FIX=$FX/help-tk.json EVAL="window.scrollTo(0,500)"; URL=$HL r help-ans-low STUB=meet/dash=$FX/help-ans.json EVAL="$Q.then(()=>window.scrollTo(0,400))"
+# Earn (the rig's own; then sales, bank, bundles, links, members, mentoring, certificates, rewards; Free; each window)
+E=${U}earn; R=meet/earn=$FX/earn-rich.json; C1="const c=(t)=>[...document.querySelectorAll('a,button')].filter((x)=>x.innerText.trim()===t&&x.offsetParent)"
+URL=$E r earn; URL=$E r light-earn THEME=light; URL=$E r earn-rich STUB=$R; URL=$E r earn-rich-low STUB=$R EVAL='window.scrollTo(0,600)'
+for t in Sell:sell Members:members Mentoring:mentor Certificates:certs; do URL=$E r earn-${t#*:} STUB=$R CLICK=${t%%:*}; URL=$E r earn-${t#*:}-low STUB=$R CLICK=${t%%:*} EVAL='window.scrollTo(0,700)'; done
+URL=$E r earn-mentor-low2 STUB=$R CLICK=Mentoring EVAL='window.scrollTo(0,1400)'; URL=$E r earn-sell-low2 STUB=$R CLICK=Sell EVAL='window.scrollTo(0,1400)'
+URL=$E r earn-invite STUB=$R CLICK='Invite and rewards'; URL=$E r earn-invite-low STUB=$R CLICK='Invite and rewards' EVAL='window.scrollTo(0,700)'
+URL=$E r earn-sell-free STUB=$R FIX=$FX/bill-free.json CLICK=Sell; URL=$E r earn-mentor-free STUB=$R FIX=$FX/bill-free.json CLICK=Mentoring EVAL='window.scrollTo(0,700)'
+URL=$E r earn-bank STUB=$R CLICK='Change bank'; URL=$E r earn-bundle STUB=$R CLICK=Sell EVAL="$C1;c('New bundle')[0].click()"
+URL=$E r earn-bundle-edit STUB=$R CLICK=Sell EVAL="$C1;c('Change')[0].click()"; URL=$E r earn-link STUB=$R CLICK=Sell EVAL="$C1;c('Make a link')[0].click()"
+URL=$E r earn-issued STUB=$R CLICK=Certificates EVAL="$C1;c('Issued')[0].click()"
+URL=${U}home r unread FIX=$FX/unread.json

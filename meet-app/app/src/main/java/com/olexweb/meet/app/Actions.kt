@@ -381,6 +381,33 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         open = { openLink(it) },
     )
 
+    // ---- Earn (EarnPage.jsx): kept in memory only, like the website (payout details stay off the device)
+    suspend fun loadEarn(first: Boolean = false) {
+        val es = s.earn
+        runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/earn") } }
+            .onSuccess { r -> val had = es.e != null; es.e = r; if (first || !had) es.openTab(if (first) "overview" else es.tab) }
+            .onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") }
+    }
+    val earnA get() = com.olexweb.meet.app.screens.EarnActions(
+        run = { key, body, ok, done -> val es = s.earn; es.busy = key; act.lifecycleScope.launch {
+            val r = runCatching { call("/api/meet/earn", body) }
+            r.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") }
+            if (r.isSuccess) { if (ok != null) toast(ok); loadEarn() }
+            es.busy = ""; done(r.isSuccess) } },
+        openBank = { val es = s.earn; com.olexweb.meet.app.look.Focus.name = "earn-bank"; es.sheet = androidx.compose.runtime.mutableStateMapOf("kind" to "bank", "bankCode" to "", "accountNumber" to "")
+            if (es.banks == null) go { val r = call("/api/meet/earn", JSONObject().put("action", "banks")); es.banks = r.optJSONArray("banks").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) } } } },
+        certList = { m -> go { val r = call("/api/meet/earn", JSONObject().put("action", "cert-list").put("code", m.optString("code"))); com.olexweb.meet.app.look.Focus.name = "earn-aw-0"; s.earn.list = m to r.optJSONArray("certs").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) } } } },
+        copy = { text, say -> copyText(text); toast(say) },
+        pick = sched.pick,
+        pickDate = { v, done -> val c = java.util.Calendar.getInstance(); v.split("-").takeIf { it.size == 3 }?.let { (y, m, d) -> c.set(y.toInt(), m.toInt() - 1, d.toInt()) }
+            DatePickerDialog(act, { _, yy, mm, dd -> done("%04d-%02d-%02d".format(yy, mm + 1, dd)) }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).show() },
+        pickTime = { v, done -> val (hh, mi) = v.split(":").let { (it.getOrNull(0)?.toIntOrNull() ?: 9) to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+            TimePickerDialog(act, { _, h2, m2 -> done("%02d:%02d".format(h2, m2)) }, hh, mi, android.text.format.DateFormat.is24HourFormat(act)).show() },
+        open = { openLink(it) },
+        toast = { toast(it) },
+        reload = { go { reloadHome() } },
+    )
+
     // ---- Billing (HelpPage.jsx BillingPage)
     /** A payment page was opened in the browser: when the app comes back, its plan and payments are read again. */
     var paying = false
