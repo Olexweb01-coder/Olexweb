@@ -42,6 +42,7 @@ class Main : ComponentActivity() {
     private var page by mutableStateOf("home")
     private var drawer by mutableStateOf(false)
     private val sign = SignIn()
+    internal val loaded get() = home != null && list.isNotEmpty()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -56,9 +57,10 @@ class Main : ComponentActivity() {
             LaunchedEffect(signedIn) { if (signedIn) load() else providers() }
             LaunchedEffect(sign.wait) { if (sign.wait > 0) { delay(1000); sign.wait-- } }
             BackHandler(drawer || page != "home") { if (drawer) drawer = false else page = "home" }
+            val h = home; val l = list; val pg = page; val dr = drawer; val inside = signedIn
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val sc = Screen(maxWidth.value, maxHeight.value)
-                val tree = if (signedIn) meetApp(Ctx(home, list, "dark", nav = { page = it; drawer = false }), page, drawer) { drawer = it } else signInScreen(sign, actions)
+                val tree = if (inside) meetApp(Ctx(h, l, "dark", nav = { page = it; drawer = false }), pg, dr) { drawer = it } else signInScreen(sign, actions)
                 Page(tree, sc, Modifier.fillMaxSize())
             }
         }
@@ -66,12 +68,13 @@ class Main : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
-    private suspend fun load() = withContext(Dispatchers.IO) {
-        runCatching { home = api.home() }.onFailure { if (api.token == null) signedIn = false }
-        runCatching { list = api.mine().optJSONArray("meetings").objs() }
+    private suspend fun load() {
+        val h = withContext(Dispatchers.IO) { runCatching { api.home() } }
+        h.onSuccess { home = it }.onFailure { if (api.token == null) signedIn = false }
+        withContext(Dispatchers.IO) { runCatching { api.mine().optJSONArray("meetings").objs() } }.onSuccess { list = it }
     }
-    private suspend fun providers() = withContext(Dispatchers.IO) {
-        runCatching { sign.providers = api.me().optJSONArray("providers").objs() }
+    private suspend fun providers() {
+        withContext(Dispatchers.IO) { runCatching { api.me().optJSONArray("providers").objs() } }.onSuccess { sign.providers = it }
     }
 
     private fun email(body: JSONObject, done: (JSONObject) -> Unit) {
