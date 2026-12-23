@@ -15,6 +15,7 @@ import com.olexweb.meet.app.screens.memory
 import com.olexweb.meet.app.screens.sheet
 import com.olexweb.meet.app.screens.lockedFor
 import com.olexweb.meet.app.screens.menu
+import com.olexweb.meet.app.screens.notifications
 import com.olexweb.meet.app.screens.topBar
 
 /** MeetApp.jsx: the signed-in app (menu, top bar, the page). */
@@ -24,7 +25,8 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
         h("div", "scrim", click = { onMenu(false) })
         menu(ctx, page, onMenu)
         h("main", "main") {
-            topBar(ctx, onMenu = { onMenu(true) }, onTheme = {}, onBell = {})
+            topBar(ctx, onMenu = { onMenu(true) }, onTheme = {}, onBell = ctx.onBell)
+            if (ctx.bell) notifications(ctx)
             h("div", "page on") { when (page) { "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
         }
     }

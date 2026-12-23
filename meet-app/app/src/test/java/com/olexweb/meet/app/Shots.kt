@@ -51,6 +51,7 @@ class Shots {
     @Test fun home() = shot("home", "home")
     @Test fun meetings() = shot("meetings", "meetings")
     @Test fun notes() = shot("notes", "notes")
+    @Test fun bell() = shotOf("bell") { val c = ctx(); meetApp(Ctx(c.h, c.list, c.theme, bell = true), "home") }
     @Test fun schedule() = shotOf("schedule") {
         val c = ctx(); val sc = com.olexweb.meet.app.screens.Sched(null)
         val a = com.olexweb.meet.app.screens.SchedActions({}, {}, {}, {}, { _, _, _, _ -> }, {}, {}, {}, {}, { "" }, "localhost:3100/meet/r")

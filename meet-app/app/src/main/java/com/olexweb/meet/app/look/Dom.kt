@@ -104,7 +104,7 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
 
     companion object {
         private val INLINE = setOf("span", "b", "strong", "small", "i", "em", "a", "code", "label", "#text")
-        fun defaultDisplay(tag: String) = when (tag) { in INLINE -> "inline"; "button", "input", "select", "svg", "img" -> "inline-block"; else -> "block" }
+        fun defaultDisplay(tag: String) = when (tag) { in INLINE -> "inline"; "button", "input", "select", "img" -> "inline-block"; "svg" -> "inline"; else -> "block" }
     }
 }
 
@@ -184,7 +184,12 @@ object Dom {
         while (b > a && all[b - 1] == ' ') b--
         return if (a == 0 && b == all.length) all else all.subSequence(a, b)
     }
-    private fun transform(t: String, st: Style) = when (st["text-transform"]) { "uppercase" -> t.uppercase(); "lowercase" -> t.lowercase(); else -> t }
+    // Chrome never starts a new line right after a "/" (Android would, inside links): a zero-width joiner keeps them together
+    private val SLASH = Regex("/(?=\\S)")
+    private fun transform(t0: String, st: Style): String {
+        val t = if (st["word-break"] == "break-all" || st["overflow-wrap"] == "anywhere") t0 else SLASH.replace(t0, "/\u2060")
+        return when (st["text-transform"]) { "uppercase" -> t.uppercase(); "lowercase" -> t.lowercase(); else -> t }
+    }
 }
 
 // ---------- layout data passed from a child to its parent ----------

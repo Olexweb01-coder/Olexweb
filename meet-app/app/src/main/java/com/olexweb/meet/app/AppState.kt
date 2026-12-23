@@ -22,4 +22,6 @@ class AppState {
     var busy by mutableStateOf(false)
     var sched by mutableStateOf<Sched?>(null)
     val mem = MemoryState()
+    var bell by mutableStateOf(false)
+    var join by mutableStateOf("")
 }

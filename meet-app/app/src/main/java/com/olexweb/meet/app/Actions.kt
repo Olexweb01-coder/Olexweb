@@ -54,6 +54,22 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         val r = call("/api/meet/mine", JSONObject().put("action", "room"))
         copyText("$origin/" + r.optString("handle")); openMeeting(r.optString("code"))
     }
+    /** The bell: open or close the list; opening it marks everything read (MeetApp.jsx openBell). */
+    fun bell() {
+        s.bell = !s.bell
+        val h = s.home ?: return
+        if ((h.optJSONObject("dash")?.optInt("unread") ?: 0) > 0) {
+            s.home = JSONObject(h.toString()).apply { getJSONObject("dash").put("unread", 0) }
+            act.lifecycleScope.launch { runCatching { call("/api/meet/dash", JSONObject().put("action", "read")) } }
+        }
+    }
+    fun copyLink(code: String) = copyText(linkFor(code))
+    /** A notice's link: Meet's own pages open in the app, anything else in the browser. */
+    fun openLink(l: String) {
+        val u = Uri.parse(if (l.startsWith("/")) origin + l else l)
+        val frag = u.fragment
+        if (u.host == Uri.parse(origin).host && (u.path ?: "/").let { it == "/" || it == "" || it == "/meet" } && frag != null) { s.bell = false; s.page = frag } else open(u.toString())
+    }
     fun askPro(feature: String) {
         val p = s.home?.optJSONObject("dash")?.optJSONObject("pricing")?.optJSONObject("prices") ?: JSONObject()
         confirm("$feature is a Pro feature. Go Pro for ${com.olexweb.meet.app.screens.naira(p.optDouble("month", 0.0))} a month, or get Pro for one meeting for ${com.olexweb.meet.app.screens.naira(p.optDouble("meeting", 0.0))}. Open Billing now?") { s.page = "billing" }

@@ -20,6 +20,7 @@ class Ctx(
     val toastText: String = "", val newMenu: Boolean = false, val setNewMenu: (Boolean) -> Unit = {}, val askPro: (String) -> Unit = {},
     val overlay: (com.olexweb.meet.app.look.E.() -> Unit)? = null,   // a window over the app
     val sched: Sched? = null, val schedA: SchedActions? = null,
+    val bell: Boolean = false, val onBell: () -> Unit = {}, val joinText: String = "", val setJoin: (String) -> Unit = {}, val copyLink: (String) -> Unit = {}, val openLink: (String) -> Unit = {},
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
@@ -111,11 +112,49 @@ fun E.topBar(ctx: Ctx, onMenu: () -> Unit, onTheme: () -> Unit, onBell: () -> Un
     h("div", "top") {
         h("button", "ib menu-btn", click = onMenu) { i("menu") }
         h("a", "brand tb-brand", click = { ctx.nav("home") }) { draw("img", "", mapOf()) { m -> Logo(m) }; t("Meet") }
-        h("form", "search") { i("link"); h("input", "", attrs = mapOf("placeholder" to "Join with a code or link")) }
+        joinBox(ctx)
         h("span", "grow", style = mapOf("flex" to "1"))
         h("button", "ib theme-btn", click = onTheme) { i("sun") }
-        h("button", "ib", click = onBell) { i("bell"); if (unread > 0) h("span", "dot") { t(if (unread > 9) "9+" else "$unread") } }
+        h("button", "ib", attrs = mapOf("aria-expanded" to ctx.bell.toString()), click = ctx.onBell) { i("bell"); if (unread > 0) h("span", "dot") { t(if (unread > 9) "9+" else "$unread") } }
         h("a", "topav", click = { ctx.nav("profile") }) { ring(lvl?.optInt("pct") ?: 0, null, me?.str("name"), me?.str("picture"), ctx); h("span") { t((me?.str("name") ?: "").split(" ")[0]) } }
+    }
+}
+
+/** ui.jsx JoinBox: join with a code or a pasted link; Join shows once there is a code in it. */
+private val CODE = Regex("[a-hj-km-np-z]{3}-[a-hj-km-np-z]{4}-[a-hj-km-np-z]{3}")
+internal fun E.joinBox(ctx: Ctx, cls: String = "search") = h("form", cls, attrs = mapOf("role" to "search")) {
+    val code = CODE.find(ctx.joinText)?.value
+    i("link")
+    h("input", "", attrs = mapOf("placeholder" to "Join with a code or link")).field = com.olexweb.meet.app.look.Field(ctx.joinText, "text", ctx.setJoin, { if (code != null) ctx.open(code) }, "join-$cls")
+    if (code != null) h("button", "btn go sm", click = { ctx.open(code) }) { t("Join") }
+}
+
+/** MeetApp.jsx Notifications: reminders, then notices. */
+private val NICON = mapOf("soon" to ("clock" to "bg-o"), "streak" to ("flame" to "bg-y"), "best" to ("rocket" to "bg-g"), "rank" to ("trophy" to "bg-y"), "spot" to ("star" to "bg-v"), "public" to ("user" to "bg-b"))
+fun E.notifications(ctx: Ctx) {
+    val h0 = ctx.h ?: return
+    h("div", "np on", attrs = mapOf("role" to "dialog")) {
+        h("h3") { t("Notifications "); h("button", "lnk", click = ctx.onBell) { t("Close") } }
+        val nudges = h0.optJSONArray("nudges").objs(); val notices = h0.optJSONObject("dash")?.optJSONArray("notices").objs()
+        for (n in nudges) h("div", "nt new") {
+            val ic = NICON[n.optString("kind")] ?: ("spark" to "bg-b")
+            h("span", "ni " + ic.second) { i(ic.first) }
+            h("div") {
+                h("b") { t(n.optString("title")) }; h("span") { t(n.optString("body")) }
+                n.str("code")?.takeIf { it.isNotEmpty() }?.let { c -> h("div", "acts") { h("a", "btn go sm", click = { ctx.open(c) }) { t("Open room") }; h("button", "btn sm", click = { ctx.copyLink(c) }) { t("Copy link") } } }
+                if (n.optString("kind") == "public" || n.optString("kind") == "public-auto") h("div", "acts") { h("button", "btn sm", click = { ctx.onBell(); ctx.nav("profile") }) { t("Edit profile") } }
+                h("small") { t("Reminder") }
+            }
+        }
+        for (n in notices) h("div", "nt" + if (n.optBoolean("read")) "" else " new") {
+            h("span", "ni bg-b") { i("bell") }
+            h("div") {
+                h("b") { t(n.optString("title")) }; n.str("body")?.takeIf { it.isNotEmpty() }?.let { b -> h("span") { t(b) } }
+                n.str("link")?.takeIf { it.isNotEmpty() }?.let { l -> h("div", "acts") { h("a", "btn sm", click = { ctx.openLink(l) }) { t("Open") } } }
+                h("small") { t(iso(n.str("at"))?.let { Intl.date(it, "dMMMjmm") } ?: "") }
+            }
+        }
+        if (nudges.isEmpty() && notices.isEmpty()) h("p", "dim", style = mapOf("padding" to "12px")) { t("Nothing yet.") }
     }
 }
 
@@ -141,7 +180,7 @@ fun E.home(ctx: Ctx, now: Date = Date()) {
     )
     val winners = comm.optJSONObject("spotlight")?.optJSONObject("winners")?.let { w -> w.keys().asSequence().mapNotNull { w.optJSONObject(it) }.toList() } ?: emptyList()
     h("div", "wrap") {
-        h("form", "search joinm") { i("link"); h("input", "", attrs = mapOf("placeholder" to "Join with a code or link")) }
+        joinBox(ctx, "search joinm")
         h("section", "hello") {
             h("div", style = mapOf("position" to "relative", "z-index" to "1", "min-width" to "0")) {
                 h("h1") { t("$hello, $first") }
