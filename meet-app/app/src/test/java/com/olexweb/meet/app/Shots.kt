@@ -83,4 +83,6 @@ class Shots {
     @Test fun news() = pop("news")
     @Test fun newsLong() = pop("newslong")
     @Test fun ann() = pop("ann", "one")
+    @Test fun paused() = pop("paused")
+    @Test fun pausedSent() = pop("paused-sent")
 }

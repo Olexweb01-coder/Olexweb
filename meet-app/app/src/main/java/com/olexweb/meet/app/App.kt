@@ -19,6 +19,7 @@ import com.olexweb.meet.app.screens.notifications
 import com.olexweb.meet.app.screens.topBar
 import com.olexweb.meet.app.screens.pops
 import com.olexweb.meet.app.screens.tour
+import com.olexweb.meet.app.screens.paused
 
 /** MeetApp.jsx: the signed-in app (menu, top bar, the page). */
 fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -> Unit = {}): E = h("div", "ma", attrs = mapOf("data-theme" to ctx.theme, "id" to "meet-app")) {
@@ -29,6 +30,7 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
         h("main", "main") {
             topBar(ctx, onMenu = { onMenu(true) }, onTheme = {}, onBell = ctx.onBell)
             if (ctx.bell) notifications(ctx)
+            ctx.h?.optJSONObject("pause")?.takeIf { it.optBoolean("restricted") }?.let { paused(it, ctx.paused, ctx.appeal) }
             h("div", "page on") { when (page) { "meetings", "notes" -> meetings(ctx, ctx.meet, notes = page == "notes", memory = { memory(ctx.h, ctx.mem, ctx.memGo) { r -> ctx.meet.notes(ctx.list.firstOrNull { it.optString("code") == r.optString("code") } ?: r, false) } }); else -> home(ctx) } }
         }
     }

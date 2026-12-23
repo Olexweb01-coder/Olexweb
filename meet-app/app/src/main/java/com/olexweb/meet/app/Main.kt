@@ -66,6 +66,7 @@ class Main : ComponentActivity() {
             val h = st.home; val l = st.list; val pg = st.page; val dr = st.drawer; val tt = st.toast; val nm = st.newMenu; val sc = st.sched; val mp = st.morePast; val busy = st.busy; val bell = st.bell; val jt = st.join
             val ps = st.pops; ps.queue; ps.news; ps.ann; ps.never; ps.read; ps.msg
             val tr = st.tour; tr.i; tr.box; tr.steps
+            val pz = st.paused; pz.text; pz.busy
             LaunchedEffect(h, ps.queue, ps.news, ps.ann) { act.maybeTour() }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val screen = Screen(maxWidth.value, maxHeight.value); tr.vw = screen.width; tr.vh = screen.height
@@ -74,7 +75,7 @@ class Main : ComponentActivity() {
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
                         sched = sc, schedA = if (sc != null) act.sched else null,
-                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA)
+                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal)
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
                 Page(tree, screen, Modifier.fillMaxSize())

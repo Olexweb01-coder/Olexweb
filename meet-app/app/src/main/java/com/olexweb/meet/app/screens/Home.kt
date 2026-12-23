@@ -23,6 +23,7 @@ class Ctx(
     val bell: Boolean = false, val onBell: () -> Unit = {}, val joinText: String = "", val setJoin: (String) -> Unit = {}, val copyLink: (String) -> Unit = {}, val openLink: (String) -> Unit = {},
     val pops: PopState? = null, val popA: PopActions = PopActions(),
     val tour: TourState? = null, val tourA: TourActions = TourActions(),
+    val paused: PausedState = PausedState(), val appeal: () -> Unit = {},
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)

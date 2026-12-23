@@ -131,6 +131,17 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         runCatching { dm.enqueue(r) }
     }
 
+    /** The Paused card's appeal (MeetApp.jsx send): sent, the home data again, and a toast. */
+    fun appeal() {
+        val p = s.paused; p.busy = true
+        act.lifecycleScope.launch {
+            runCatching { call("/api/meet/dash", JSONObject().put("action", "appeal").put("text", p.text)) }
+                .onSuccess { p.text = ""; runCatching { withContext(Dispatchers.IO) { api.home() } }.onSuccess { s.home = it }; toast("Sent. Olexweb will check it and tell you.") }
+                .onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") }
+            p.busy = false
+        }
+    }
+
     fun toast(t: String) { s.toast = t; s.toastAt = System.currentTimeMillis() }
     private fun go(block: suspend () -> Unit) { act.lifecycleScope.launch { runCatching { block() }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") } } }
     private suspend fun call(path: String, body: JSONObject) = withContext(Dispatchers.IO) { api.call(path, body) }
