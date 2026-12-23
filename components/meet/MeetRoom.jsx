@@ -530,9 +530,9 @@ function MeetRoomCall({ code, title, speakers, price = 0, mode = 'video', videoO
       }
     }
     if (on && !browserCanShare()) {                                           // the Android app: Android's own screen sharing
-      try { const t = await startAppScreen(); await me.publishTrack(t, { source: lkRef.current.Track.Source.ScreenShare, name: 'screen', videoEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }); t.addEventListener('ended', () => { me.setScreenShareEnabled(false).catch(() => {}); bump() }) } catch (e) { showWhy(whyShareFailed(e, toggleShare)) } bump(); return
+      try { const t = await startAppScreen(); await me.publishTrack(t, { source: lkRef.current.Track.Source.ScreenShare, name: 'screen', videoEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 } }); t.addEventListener('ended', () => { me.setScreenShareEnabled(false).catch(() => {}); bump() }) } catch (e) { showWhy(whyShareFailed(e, toggleShare)) } bump(); return
     }
-    try { await me.setScreenShareEnabled(on, { audio: false, contentHint: 'detail', resolution: { width: 1920, height: 1080, frameRate: 5 } }, { screenShareEncoding: { maxBitrate: 900_000, maxFramerate: 5 } }) } /* sharp text, few updates: readable on weak data */ catch (e) { if (on) showWhy(whyShareFailed(e, toggleShare)) } bump()
+    try { await me.setScreenShareEnabled(on, { audio: false, contentHint: 'detail', resolution: { width: 1920, height: 1080, frameRate: 15 } }, { screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 } }) } /* sharp text, shown quickly; a still screen costs almost nothing */ catch (e) { if (on) showWhy(whyShareFailed(e, toggleShare)) } bump()
   }
   async function toggleHand() {
     if (!room) return

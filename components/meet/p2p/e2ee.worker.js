@@ -55,10 +55,11 @@ function receiver(kind, peer) {
   return new TransformStream({
     async transform(frame, out) {
       const data = new Uint8Array(frame.data)
-      const n = Math.min(clear(frame, kind), data.length)
-      if (data.length <= n + 17) { stats.dropped++; return }
-      let plain = null
-      try { plain = await open((kid) => personKey(Number(kid), peer), data.subarray(n), data.subarray(0, n)) } catch { plain = null }
+      let n = Math.min(clear(frame, kind), data.length)
+      const read = async () => { if (data.length <= n + 17) return null; try { return await open((kid) => personKey(Number(kid), peer), data.subarray(n), data.subarray(0, n)) } catch { return null } }
+      let plain = await read()
+      // some browsers don't say which format a picture is in, so the other side may have left a different start readable
+      if (!plain && kind === 'video') { const was = n; for (n of [0, frame.type === 'key' ? 10 : 3]) if (n !== was && (plain = await read())) break }
       if (!plain) { stats.dropped++; return }
       const buf = new Uint8Array(n + plain.length); buf.set(data.subarray(0, n), 0); buf.set(plain, n)
       frame.data = buf.buffer; stats.opened++

@@ -23,24 +23,30 @@ export function startAppScreen() {
     const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720
     const ctx = canvas.getContext('2d'), stream = canvas.captureStream(0), track = stream.getVideoTracks()[0]
     try { track.contentHint = 'detail' } catch {}
-    const img = new Image(); let first = true, busy = false
-    const done = () => { if (!live) return; live = null; window.__olexFrame = null; try { track.stop() } catch {} try { track.dispatchEvent(new Event('ended')) } catch {} }
+    const img = new Image(); let first = true, busy = false, next = null, again = []
+    // the video encoder may skip a picture when it's busy: the newest one is offered again shortly after, so what's on the
+    // phone is never left a step behind on the others' screens
+    const send = () => { try { track.requestFrame ? track.requestFrame() : stream.requestFrame && stream.requestFrame() } catch {} }
+    const redo = () => { if (!busy) try { ctx.drawImage(img, 0, 0, canvas.width, canvas.height) } catch {} send() }   // (a browser only sends a canvas that was drawn on)
+    const offer = () => { again.forEach(clearTimeout); send(); again = [120, 350, 800].map((ms) => setTimeout(redo, ms)) }
+    const done = () => { if (!live) return; live = null; window.__olexFrame = null; again.forEach(clearTimeout); try { track.stop() } catch {} try { track.dispatchEvent(new Event('ended')) } catch {} }
     const timer = setTimeout(() => { if (first) { done(); reject(new Error('Screen sharing didn’t start.')) } }, 90_000)
     window.__olexFrame = (b64, w, h) => {
       if (!b64) { clearTimeout(timer); if (first) { const er = new Error('Screen sharing didn’t start.'); if (window.__olexScreenWhy === 'denied') er.why = 'denied'; reject(er) } window.__olexScreenWhy = null; done(); return }   // stopped on the phone, or not allowed
-      if (busy) return; busy = true
+      if (busy) { next = [b64, w, h]; return } busy = true                  // still drawing the last one: keep only the newest
       img.onload = () => {
         busy = false
         if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
         ctx.drawImage(img, 0, 0, w, h)
-        try { track.requestFrame ? track.requestFrame() : stream.requestFrame && stream.requestFrame() } catch {}
+        offer()
         if (first) { first = false; clearTimeout(timer); resolve(track) }
+        if (next) { const n = next; next = null; if (window.__olexFrame) window.__olexFrame(...n) }
       }
-      img.onerror = () => { busy = false }
+      img.onerror = () => { busy = false; next = null }
       img.src = 'data:image/jpeg;base64,' + b64
     }
     const stop = track.stop.bind(track)
-    track.stop = () => { stop(); if (live && live.track === track) { live = null; window.__olexFrame = null; try { window.OlexApp.stopScreen() } catch {} } }
+    track.stop = () => { stop(); again.forEach(clearTimeout); if (live && live.track === track) { live = null; window.__olexFrame = null; try { window.OlexApp.stopScreen() } catch {} } }
     live = { track }
     try { window.OlexApp.startScreen() } catch (e) { live = null; window.__olexFrame = null; clearTimeout(timer); reject(e) }
   })

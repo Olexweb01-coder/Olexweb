@@ -71,6 +71,16 @@ const vp8First = (kind) => {
   try { const c = RTCRtpReceiver.getCapabilities(kind).codecs; return kind === 'video' ? [...c.filter((x) => /vp8/i.test(x.mimeType)), ...c.filter((x) => !/vp8/i.test(x.mimeType))] : null } catch { return null }
 }
 
+// Shared screens go as VP9 where both ends have it: scrolling text and page changes take a fraction of the data VP8
+// needs, so they arrive in about 0.2 s instead of 1 to 4 s. Cameras stay VP8 (lighter for phones). (AV1 can't be used:
+// browsers can't pack it once it's sealed.)
+const isVp9 = (x) => /vp9/i.test(x.mimeType) && !/profile-id=[1-9]/.test(x.sdpFmtpLine || '')
+const vp9First = (list) => list && [...list.filter(isVp9), ...list.filter((x) => !isVp9(x))]
+// how much a shared screen may use on each link, by how many links it goes out on: a still screen costs almost nothing,
+// and on a weak line the browser sends less by itself (voices keep their place)
+const screenRate = (n) => n <= 2 ? [2_500_000, 30] : n <= 4 ? [1_500_000, 20] : n <= 8 ? [1_000_000, 15] : [600_000, 10]
+const SCREEN = { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } }   // bigger screens are made to fit: full HD stays readable when zoomed
+
 export class P2PCall {
   // info: the join answer (signal, room, ticket, identity, seat, host, speaker…); dev: this device's key pair
   // effects (optional): { voice(track, clean), blur(track) } from ../effects (voice leveller, noise cancellation, blur);
@@ -223,6 +233,7 @@ export class P2PCall {
     if (p.card && p.card.h && !p.remote) this.hostAway = why === 'gone' ? null : { name: p.card.n || 'The host', at: now() }
     this.dropLink(p); this.people.delete(id); this.speaking.delete(id); this.fwd.delete(id)
     if (this.pinned === id) this.pinned = null
+    if (this.state.screen) for (const x of this.people.values()) this.tuneVideo(x)   // fewer watching: each may get more
     this.emit('left', p); this.keysChanged(); this.changed()
   }
 
@@ -288,10 +299,21 @@ export class P2PCall {
       for (let k = 0; k < FWD_AUDIO; k++) { const tr = a[k] ? this.srcAudio(this.people.get(a[k])) : null; const tx = L.tx[3 + k]; if (tx.sender.track !== tr) tx.sender.replaceTrack(tr).catch(() => {}) }
       for (let k = 0; k < FWD_VIDEO; k++) {
         const tr = v[k] ? this.srcVideo(v[k]) : null, tx = L.tx[3 + FWD_AUDIO + k]
-        if (tx.sender.track !== tr) { tx.sender.replaceTrack(tr).catch(() => {}); try { const q = tx.sender.getParameters(); if (q.encodings && q.encodings[0]) { q.encodings[0].maxBitrate = v[k] && v[k].endsWith(':s') ? 300_000 : 220_000; q.encodings[0].maxFramerate = v[k] && v[k].endsWith(':s') ? 8 : 20; tx.sender.setParameters(q).catch(() => {}) } } catch {} }
+        if (tx.sender.track !== tr) { tx.sender.replaceTrack(tr).catch(() => {}); this.tuneFwd(tx, !!v[k] && v[k].endsWith(':s')) }
       }
       if (String(a) !== String(old.a) || String(v) !== String(old.v) || !L.fsent || t - L.fsent > 10_000) { L.fmap = { a, v }; L.fsent = t; this.ctl(T, { t: 'slots', a, v }) }
     }
+  }
+  // a lane that passes on a shared screen: sharp, quick, and VP9 where this browser can choose it lane by lane
+  tuneFwd(tx, screen) {
+    const go = (codec) => {
+      const q = tx.sender.getParameters(), e = q.encodings && q.encodings[0]; if (!e) return Promise.resolve()
+      e.maxBitrate = screen ? 1_000_000 : 220_000; e.maxFramerate = screen ? 15 : 20
+      if (codec) e.codec = codec; else delete e.codec
+      return tx.sender.setParameters(q)
+    }
+    try { const t = tx.sender.track; if (screen && t && t.contentHint !== 'detail') t.contentHint = 'detail' } catch {}
+    try { const c = screen && (tx.sender.getParameters().codecs || []).find(isVp9); go(c).catch(() => { try { go(null).catch(() => {}) } catch {} }) } catch {}
   }
   // a voice or picture this device has (straight from the person, or passed on to it)
   srcAudio(O) { if (!O) return null; const e = O.remote && this.ext.get(O.id); if (e) return e.mic && e.mic.readyState === 'live' ? e.mic : null; if (this.linkUp(O) && O.link.tx && O.link.tx[0]) { const tr = O.link.tx[0].receiver.track; return tr && tr.readyState === 'live' ? tr : null } const f = this.fwd.get(O.id); return f && f.mic || null }
@@ -367,15 +389,15 @@ export class P2PCall {
     if (offerer) {
       L.slots = this.lanes || slotted(this.R, this.me, p.id) || (!!this.info.event && (this.bridgeId === this.me || this.bridgeId === p.id))   // a link with a hub (or a big event's bridge): extra lanes for what it passes on
       const kinds = ['audio', 'video', 'video', ...(L.slots ? [...Array(FWD_AUDIO).fill('audio'), ...Array(FWD_VIDEO).fill('video')] : [])]
-      L.tx = kinds.map((kind) => this.prepTx(pc.addTransceiver(kind, { direction: 'sendrecv' }), kind, p.id))
+      L.tx = kinds.map((kind, i) => this.prepTx(pc.addTransceiver(kind, { direction: 'sendrecv' }), kind, p.id, i === 2))
       this.fillLanes(p)
       this.offer(p)
     }
     this.changed()
     return L
   }
-  prepTx(tx, kind, peer) {
-    const codecs = vp8First(kind)
+  prepTx(tx, kind, peer, screen = false) {
+    const codecs = screen ? vp9First(vp8First(kind)) : vp8First(kind)
     if (codecs && tx.setCodecPreferences) try { tx.setCodecPreferences(codecs) } catch {}
     this.secure(tx.sender, 'send', kind)
     this.secure(tx.receiver, 'recv', kind, peer)                       // before anything can arrive
@@ -416,7 +438,7 @@ export class P2PCall {
         await L.pc.setRemoteDescription({ type: 'offer', sdp: await unpackSdp(d) })
         const all = L.pc.getTransceivers(), had = L.tx ? L.tx.length : 0
         if (all.length > had) {                                        // the first offer, or extra lanes added for a hub
-          L.tx = (L.tx || []).concat(all.slice(had).map((tx, k) => { const i = had + k; tx.direction = 'sendrecv'; return this.prepTx(tx, i === 0 || (i >= 3 && i < 3 + FWD_AUDIO) ? 'audio' : 'video', p.id) }))
+          L.tx = (L.tx || []).concat(all.slice(had).map((tx, k) => { const i = had + k; tx.direction = 'sendrecv'; return this.prepTx(tx, i === 0 || (i >= 3 && i < 3 + FWD_AUDIO) ? 'audio' : 'video', p.id, i === 2) }))
           L.slots = L.tx.length >= 3 + FWD_AUDIO + FWD_VIDEO
           if (!had) this.fillLanes(p); else this.forward()
         }
@@ -466,7 +488,7 @@ export class P2PCall {
       if (p.remote) { if (t - (p.seen || 0) > 120_000 && !p.st.mic) this.dropRemote(p.id); continue }
       if (p.away && (t - p.away > 30_000 || (L && L.badSince && t - L.badSince > 4000) || (!L && p.need))) { this.depart(p.id); continue }
       if (!L) continue
-      if (!p.need) { if (L.unneeded && t - L.unneeded > 4000) this.dropLink(p); continue }   // reached through a hub now
+      if (!p.need) { if (L.unneeded && t - L.unneeded > 4000) { this.dropLink(p); this.pickWatch(true) } continue }   // reached through a hub now
       const st = L.pc.connectionState, ice = L.pc.iceConnectionState
       const ok = st === 'connected' || ice === 'connected' || ice === 'completed'
       if (p.card.h && !p.remote) {                                     // the host's line went quiet (their phone lost signal): say so, keep trying
@@ -541,7 +563,16 @@ export class P2PCall {
     const cam = watchers <= 2 ? 350_000 : watchers <= 5 ? 220_000 : 140_000
     const set = (tx, bps, fps, down) => { try { const q = tx.sender.getParameters(); if (!q.encodings || !q.encodings.length) return; q.encodings[0].maxBitrate = bps; q.encodings[0].maxFramerate = fps; q.encodings[0].scaleResolutionDownBy = down; tx.sender.setParameters(q).catch(() => {}) } catch {} }
     set(L.tx[1], cam, watchers <= 5 ? 24 : 15, watchers <= 2 ? 1 : 1.5)
-    set(L.tx[2], this.people.size <= 8 ? 600_000 : 300_000, this.people.size <= 8 ? 10 : 5, 1)
+    const [bps, fps] = screenRate([...this.people.values()].filter((x) => x.link && !x.link.dead && x.wantsMyScreen).length)
+    set(L.tx[2], bps, fps, L.small ? 1.5 : 1)
+  }
+  // a very weak line to someone (under 450 kbps, seen twice, ~8 s): my shared screen goes to them a step smaller (1280 wide,
+  // still readable), so page changes aren't seconds late. Full size again once the line has clearly had room for ~12 s.
+  fitScreen(p, room) {
+    const L = p.link; if (!L || !room) return
+    const flip = L.small ? room > 800_000 : room < 450_000
+    L.fits = flip ? (L.fits || 0) + 1 : 0
+    if (L.fits >= (L.small ? 3 : 2)) { L.small = !L.small; L.fits = 0; this.tuneVideo(p) }
   }
   voiceKbps() { return this.people.size + 1 <= 10 ? 28 : this.people.size + 1 <= 25 ? 20 : 16 }
   gotTrack(p, e) {
@@ -551,13 +582,13 @@ export class P2PCall {
     this.secure(e.receiver, 'recv', kind, p.id)
     if (idx >= 3) {                                                      // a lane a hub passes voices or pictures on
       if (kind === 'audio') { const a = (L.slotAudio = L.slotAudio || [])[idx] || (L.slotAudio[idx] = new Audio()); a.autoplay = true; a.srcObject = new MediaStream([e.track]); a.play().catch(() => this.emit('audio-blocked')) }
-      try { e.receiver.jitterBufferTarget = kind === 'audio' ? VOICE_BUFFER_MS : null } catch {}
+      try { e.receiver.jitterBufferTarget = kind === 'audio' ? VOICE_BUFFER_MS : 0 } catch {}
       this.mapFwd(); return
     }
     if (idx === 0) { p.mic = e.track; if (!p.audio) { p.audio = new Audio(); p.audio.autoplay = true } p.audio.srcObject = new MediaStream([e.track]); p.audio.play().catch(() => this.emit('audio-blocked')) }
     else if (idx === 1) p.cam = e.track
     else if (idx === 2) p.screen = e.track
-    try { e.receiver.jitterBufferTarget = idx === 0 ? VOICE_BUFFER_MS : null } catch {}
+    try { e.receiver.jitterBufferTarget = idx === 0 ? VOICE_BUFFER_MS : idx === 2 ? 0 : null } catch {}
     this.changed()
   }
 
@@ -621,7 +652,7 @@ export class P2PCall {
   async setScreen(on, track = null) {                                  // track: slides (Slides.jsx) instead of the screen
     if (on && track && this.local.screen && this.local.screen !== track) { this.local.screen.stop(); this.local.screen = null }
     if (on && !this.local.screen) {
-      const s = track ? null : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false })
+      const s = track ? null : await navigator.mediaDevices.getDisplayMedia({ video: SCREEN, audio: false })
       this.local.screen = track || s.getVideoTracks()[0]; try { this.local.screen.contentHint = 'detail' } catch {}
       this.local.screen.onended = () => this.setScreen(false)
     }
@@ -803,13 +834,13 @@ export class P2PCall {
     if (direct && this.onIn && RELAYED.has(m.t) && !p.remote) this.onIn(p.id, m, m.one ? this.me : null, p.id)   // a bridge room: another cell's bridge said it
     if (m.t === 'bye') { this.depart(p.id, 'gone'); return }
     if (m.t === 'state') {
-      const wasCam = p.st.cam, wasAsk = p.st.ask
+      const wasCam = p.st.cam, wasScreen = p.st.screen, wasAsk = p.st.ask
       p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ask: !!m.ask, ...(fromBoss ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : opt.via ? { rec: p.st.rec, notes: p.st.notes, cc: p.st.cc } : {}) }
       if (direct) p.lastState = m
       else if (opt.via) p.lastState = { ...m, rec: undefined, notes: undefined, cc: undefined, co: undefined, cams: undefined, video: undefined }
       if (fromHost) this.fromHostState(m)
       if (p.st.ask && !wasAsk && this.boss) this.emit('cam-ask', p.card.n || 'Someone')
-      if (wasCam !== p.st.cam) this.pickWatch(true); this.changed()
+      if (wasCam !== p.st.cam || wasScreen !== p.st.screen) this.pickWatch(true); this.changed()
     }
     else if (m.t === 'want') { p.wantsMyCam = !!m.cam; p.wantsMyScreen = m.screen !== false; this.fillLanes(p); for (const x of this.people.values()) this.tuneVideo(x) }
     else if (m.t === 'chat' && typeof m.text === 'string') this.emit('chat', { id: Math.random(), who: p.id, name: p.card.n || 'Guest', text: m.text.slice(0, 1000) })
@@ -1041,12 +1072,13 @@ export class P2PCall {
     for (const p of this.people.values()) {
       const L = p.link; if (!L) continue
       try {
-        let n = 0, inn = 0, relayed = false
+        let n = 0, inn = 0, relayed = false, room = 0
         const rep = await L.pc.getStats()
         rep.forEach((s) => {
           if (s.type !== 'transport') return
           n += (s.bytesSent || 0) + (s.bytesReceived || 0); inn += s.bytesReceived || 0
           const pair = s.selectedCandidatePairId && rep.get(s.selectedCandidatePairId)
+          if (pair && pair.availableOutgoingBitrate) room = pair.availableOutgoingBitrate
           const lc = pair && rep.get(pair.localCandidateId), rc = pair && rep.get(pair.remoteCandidateId)
           if ((lc && lc.candidateType === 'relay') || (rc && rc.candidateType === 'relay')) relayed = true
         })
@@ -1054,6 +1086,7 @@ export class P2PCall {
         const d = Math.max(0, inn - (L.inn || 0)); L.inn = inn
         if (relayed) { this.relay.unsent += d; this.relay.total += d }
         L.relayed = relayed
+        if (this.state.screen && p.wantsMyScreen) this.fitScreen(p, room)
         L.bytes = n; sum += n
       } catch {}
     }
