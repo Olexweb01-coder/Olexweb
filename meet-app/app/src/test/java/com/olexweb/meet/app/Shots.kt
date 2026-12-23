@@ -37,15 +37,21 @@ class Shots {
         val list = json(System.getProperty("minefx", "/tmp/fx/mine-now.json")).optJSONArray("meetings").objs()
         return Ctx(h, list, System.getProperty("theme", "dark"))
     }
-    private fun shot(name: String, page: String, tall: Int = 844) {
-        val c = ctx()
+    private fun shot(name: String, page: String, tall: Int = 844) = shotOf(name) { meetApp(ctx(), page) }
+    private fun shotOf(name: String, tree: () -> com.olexweb.meet.app.look.E) {
+        ctx()
         com.olexweb.meet.app.look.Dom.probe = java.util.concurrent.ConcurrentHashMap()
         com.olexweb.meet.app.look.Dom.styles = java.util.concurrent.ConcurrentHashMap()
-        rule.setContent { Box(Modifier.fillMaxSize()) { Page(meetApp(c, page), Screen(390f, 844f), Modifier) } }
+        rule.setContent { Box(Modifier.fillMaxSize()) { Page(tree(), Screen(390f, 844f), Modifier) } }
         rule.waitForIdle(); Thread.sleep(1500); rule.waitForIdle()
         rule.onRoot().captureRoboImage("/tmp/nshots/$name.png")
-        File("/tmp/nshots/$name.styles").writeText(com.olexweb.meet.app.look.Dom.styles!!.entries.sortedBy { it.key }.joinToString("\n") { (k, v) -> "$k  $v" })
-        File("/tmp/nshots/$name.boxes").writeText(com.olexweb.meet.app.look.Dom.probe!!.entries.sortedBy { it.key }.joinToString("\n") { (k, v) -> k + " " + v.joinToString(" ") { "%.1f".format(it) } })
+        File("/tmp/nshots/$name.styles").writeText(com.olexweb.meet.app.look.Dom.styles!!.entries.sortedBy { it.key }.joinToString("\n") { (k, v) -> "${k.removePrefix("/div.ms:0")}  $v" })
+        File("/tmp/nshots/$name.boxes").writeText(com.olexweb.meet.app.look.Dom.probe!!.entries.sortedBy { it.key }.joinToString("\n") { (k, v) -> k.removePrefix("/div.ms:0") + " " + v.joinToString(" ") { "%.1f".format(it) } })
     }
     @Test fun home() = shot("home", "home")
+    @Test fun signin() {
+        val s = com.olexweb.meet.app.screens.SignIn()
+        s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }
+        shotOf("signin") { com.olexweb.meet.app.screens.signInScreen(s, com.olexweb.meet.app.screens.SignActions({}, { _, _ -> }, {})) }
+    }
 }
