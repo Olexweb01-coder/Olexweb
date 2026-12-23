@@ -90,7 +90,7 @@ private class LenParser(val s: String, val em: Float, val pct: Float, val sc: Sc
 }
 
 object Css {
-    private class Compound(val tag: String?, val classes: List<String>, val attrs: List<Pair<String, String?>>, val pseudos: List<Pair<String, String>>, val nots: List<Sel>, val has: List<Sel>)
+    private class Compound(val tag: String?, val classes: List<String>, val attrs: List<Pair<String, String?>>, val pseudos: List<Pair<String, String>>, val nots: List<Sel>, val has: List<Sel>, val free: Int = 0)
     private class Sel(val parts: List<Pair<Char, Compound>>, val pseudoElement: String, val spec: Int)   // combinator before each part: ' ', '>', '+' or '~'
     private class Parsed(val sel: Sel, val media: String, val props: List<Pair<String, String>>, val order: Int)
 
@@ -136,7 +136,7 @@ object Css {
             if (t == " " || t == ">" || t == "+" || t == "~") { if (t != " " || comb == ' ') comb = t[0]; continue }
             val c = compound(t) ?: return null
             spec += c.classes.size * 10 + c.attrs.size * 10 + c.pseudos.count { it.first != "where" && it.first != "scope" } * 10 + (if (c.tag != null && c.tag != "*") 1 else 0) +
-                c.nots.maxOfOrNull { it.spec } .let { it ?: 0 } + c.has.maxOfOrNull { it.spec }.let { it ?: 0 }
+                c.nots.maxOfOrNull { it.spec } .let { it ?: 0 } + c.has.maxOfOrNull { it.spec }.let { it ?: 0 } - c.free
             parts += comb to c; comb = ' '
         }
         if (parts.isEmpty()) return null
@@ -148,6 +148,7 @@ object Css {
     private fun compound(t: String): Compound? {
         var tag: String? = null; val cls = mutableListOf<String>(); val at = mutableListOf<Pair<String, String?>>(); val ps = mutableListOf<Pair<String, String>>()
         val nots = mutableListOf<Sel>(); val has = mutableListOf<Sel>()
+        var free = 0   // what :where(...) adds counts for nothing (".mt :where(button)" is as strong as ".mt")
         var i = 0
         Regex("^[a-zA-Z0-9*]+").find(t)?.let { tag = it.value; i = it.range.last + 1 }
         while (i < t.length) {
@@ -165,7 +166,7 @@ object Css {
                         "has" -> splitList(arg).forEach { has += parse(it, relative = true) ?: return null }
                         "is", "where" -> { val alts = splitList(arg); if (alts.size != 1) return null; val inner = compound(alts[0].trim()) ?: return null
                             if (inner.tag != null) tag = inner.tag; cls += inner.classes; at += inner.attrs; ps += inner.pseudos; nots += inner.nots; has += inner.has
-                            if (name == "where") ps += "where" to "" }
+                            if (name == "where") { ps += "where" to ""; free += (inner.classes.size + inner.attrs.size + inner.pseudos.size) * 10 + (if (inner.tag != null && inner.tag != "*") 1 else 0) } }
                         in PSEUDOS -> ps += name to arg
                         else -> return null
                     }
@@ -173,7 +174,7 @@ object Css {
                 else -> return null
             }
         }
-        return Compound(tag, cls, at, ps, nots, has)
+        return Compound(tag, cls, at, ps, nots, has, free)
     }
 
     private fun nth(arg: String, i: Int): Boolean {

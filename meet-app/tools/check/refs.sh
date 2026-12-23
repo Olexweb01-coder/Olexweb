@@ -62,3 +62,5 @@ M='http://meet.localhost:3100/#'
 URL=${M}settings r push-card INAPP=1 STUB=/api/meet/push=$FX/push-off.json
 URL=${M}settings r push-prefs INAPP=1 STUB=/api/meet/push=$FX/push-prefs.json EVAL='window.scrollTo(0,700)'
 URL=${M}home r push-ask INAPP=1 STUB=/api/meet/push=$FX/push-off.json NOPOP=1
+# The meeting's page before the call (host signed in; a guest without an account)
+URL=${M%#}qrs-dmwz-utg r room-host INAPP=1 NOPOP=1 ROOT=.mt; URL=${M%#}qrs-dmwz-utg r room-guest INAPP=1 NOPOP=1 ROOT=.mt NOCOOKIE=1

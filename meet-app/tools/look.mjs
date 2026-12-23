@@ -48,6 +48,10 @@ fs.writeFileSync(OUT + 'CssData.kt', out)
 const src = fs.readFileSync('components/meet/app/icons.jsx', 'utf8')
 const P = JSON.parse(src.match(/const P = (\{.*?\})\n/s)[1])
 let ic = '// Written by tools/look.mjs from components/meet/app/icons.jsx. Do not edit by hand.\npackage com.olexweb.meet.app.look\n\ninternal object IconData {\n    val svg: Map<String, String> by lazy { mapOf(\n'
+// the call page's own drawings (MeetRoom.jsx's I), named "mt.<name>"
+const mr = fs.readFileSync('components/meet/MeetRoom.jsx', 'utf8').match(/\nconst I = \{\n(.*?)\n\}\n/s)[1]
+for (const m of mr.matchAll(/^\s*(\w+): <svg[^>]*>(.*?)<\/svg>,?$/gm)) P['mt.' + m[1]] = m[2].replace(/className=/g, 'class=').replace(/([a-z])([A-Z])([a-z]*)=/g, (x, a, b, c) => a + '-' + b.toLowerCase() + c + '=').replace(/ \/>/g, '/>')
+P['mt.back'] = '<path d="M15 5l-7 7 7 7"/>'   // BackButton.jsx
 ic += Object.entries(P).map(([k, v]) => `        ${kt(k)} to ${kt(v)}`).join(',\n') + '\n    ) }\n}\n'
 fs.writeFileSync(OUT + 'IconData.kt', ic)
 

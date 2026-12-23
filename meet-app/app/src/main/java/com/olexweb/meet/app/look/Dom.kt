@@ -186,7 +186,10 @@ object Dom {
         fun pseudo(p: Node): S? {
             val ps = Css.of(p, sc, st)
             if (!ps.has("content") || ps["content"] == "none" || ps["display"] == "none") return null
-            return S(E("::" + p.pseudo), p, ps, emptyList(), null, null)
+            // content:"Meet" (the call page's short name on phones): words, laid out like any other
+            val words = ps["content"]?.trim()?.let { c -> Regex("^([\"'])(.*)\\1$").find(c)?.groupValues?.get(2) }?.takeIf { it.isNotEmpty() }
+            val inside = if (words != null) listOf(S(E("#text").also { it.text = words }, p, ps, emptyList(), null, null)) else emptyList()
+            return S(E("::" + p.pseudo), p, ps, inside, null, null)
         }
         // a block holding both blocks and loose text: each run of text goes in its own line box (an anonymous block)
         val disp = st["display"] ?: S.defaultDisplay(e.tag)
