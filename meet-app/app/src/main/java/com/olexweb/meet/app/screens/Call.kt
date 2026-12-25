@@ -59,6 +59,12 @@ class CallState(val code: String, val title: String, val link: String) {
     var repReason by mutableStateOf("")
     var repNote by mutableStateOf("")
     var repBusy by mutableStateOf(false)
+    var files by mutableStateOf<List<com.olexweb.meet.app.call.Files.Item>>(emptyList())
+    /** ProSheet.jsx: the locked Pro feature being asked about ("" = closed); step "" | "go" | "wait" */
+    var proAsk by mutableStateOf("")
+    var proStep by mutableStateOf("")
+    var proPrice by mutableStateOf("")
+    var monthPrice by mutableStateOf("")
     val zoom = Zoom()
 }
 
@@ -69,6 +75,9 @@ class CallActions(
     val invite: () -> Unit = {}, val hostDo: (String, CallPerson) -> Unit = { _, _ -> }, val muteAll: () -> Unit = {}, val askCam: () -> Unit = {},
     val text: (String) -> Unit = {}, val picker: () -> Unit = {}, val emoji: (String) -> Unit = {}, val data: () -> Unit = {}, val video: () -> Unit = {},
     val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {}, val mini: () -> Unit = {}, val sendReport: (String, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
+    val pickFile: () -> Unit = {}, val getFile: (com.olexweb.meet.app.call.Files.Item) -> Unit = {}, val stopFile: (String) -> Unit = {}, val unshare: (String) -> Unit = {},
+    val openFile: (com.olexweb.meet.app.call.Files.Item) -> Unit = {}, val saveFile: (com.olexweb.meet.app.call.Files.Item) -> Unit = {},
+    val proPay: () -> Unit = {}, val proCheck: () -> Unit = {}, val proMonthly: () -> Unit = {},
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
     val soon: (String) -> Unit = {},
 )
@@ -252,10 +261,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
         if (panel != null) h("aside", "mt-panel", attrs = mapOf("aria-label" to if (panel == "chat") "Chat" else "People")) {
             h("div", "mt-panel-h") { h("h2") { t(if (panel == "chat") "Chat" else "People (${all.size})") }; h("button", "mt-x", attrs = mapOf("aria-label" to "Close"), click = { a.panel(null) }) { i("mt.close", "") } }
             if (panel == "chat") {
-                if (boss) h("div", "fs-box", attrs = mapOf("role" to "region", "aria-label" to "Shared files")) {
-                    h("div", "fs-h") { h("b") { t("Files") }; h("button", "mt-btn mt-sm", attrs = mapOf("type" to "button"), click = { a.soon("Sharing files") }) { t("Share a file"); if (!s.pro) h("b", "mt-pro") { t("PRO") } } }
-                    h("p", "mt-hint fs-hint") { t("Share documents, PDFs, pictures or videos. They go straight from your device to each person who downloads them, and are gone when the meeting ends.") }
-                }
+                if (s.files.isNotEmpty() || boss) filesBox(s, a, boss)
                 chat(s, a, me.id)
             }
             else {
@@ -338,7 +344,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 if (boss) {
                     item("mt.people", "Breakout rooms", go = { a.soon("Breakout rooms") }, pro = true)
                     item("mt.wave", "Background music", go = { a.soon("Background music") }, pro = true)
-                    item("mt.chat", "Share a file", go = { a.soon("Sharing files") }, pro = true)
+                    item("mt.chat", "Share a file", go = { a.panel("chat"); if (s.pro) a.pickFile() else s.proAsk = "Sharing files" }, pro = true)
                     item("mt.people", "Poll or quiz", go = { a.soon("Polls and quizzes") }, pro = true)
                 }
                 if (s.speakers == "invited") item("mt.chat", "Questions", go = { a.soon("Questions") })
@@ -389,6 +395,19 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             h("div", "mt-col") { h("button", "mt-btn", click = { a.security(false) }) { t("Close") } }
         }
     }
+    // ProSheet.jsx
+    if (s.proAsk.isNotEmpty()) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "pro-h"), click = { s.proAsk = ""; s.proStep = "" }) {
+        h("div", "mt-card mt-dialog", click = {}) {
+            h("h2", "mt-h2", attrs = mapOf("id" to "pro-h")) { h("span", "mt-probadge") { t("PRO") }; t(" " + s.proAsk) }
+            h("p", "mt-hint") { t("This is a Pro feature. " + if (host) "Unlock it now and it works straight away in this call." else "Only the host can unlock it for this meeting.") }
+            if (host) h("div", "mt-col") {
+                h("button", "mt-btn mt-go", attrs = if (s.proStep == "go") mapOf("disabled" to "") else emptyMap(), click = if (s.proStep == "go") null else (if (s.proStep == "wait") a.proCheck else a.proPay)) {
+                    t(if (s.proStep == "wait") "I\u2019ve paid: check" else "Pro for this meeting \u00b7 \u20a6" + s.proPrice.ifEmpty { "1,000" }) }
+                h("button", "mt-btn", click = a.proMonthly) { t("Go Pro monthly" + if (s.monthPrice.isNotEmpty()) " \u00b7 \u20a6" + s.monthPrice else "") }
+                h("button", "mt-btn mt-ghost", click = { s.proAsk = ""; s.proStep = "" }) { t("Not now") }
+            } else h("div", "mt-col") { h("button", "mt-btn mt-ghost", click = { s.proAsk = "" }) { t("OK") } }
+        }
+    }
     // MeetRoom.jsx ReportBox
     if (s.reporting) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "mt-rep-h"), click = { s.reporting = false }) {
         h("form", "mt-card mt-dialog", click = {}) {
@@ -410,4 +429,35 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
         }
     }
     h("div", "mt-toasts", attrs = mapOf("aria-live" to "polite")) { for ((_, text) in s.toasts) h("p", "mt-toast") { t(text) } }
+}
+
+/** FileShare.jsx FilesBox: the files box at the top of the chat panel */
+private fun E.filesBox(s: CallState, a: CallActions, boss: Boolean) = h("div", "fs-box", attrs = mapOf("role" to "region", "aria-label" to "Shared files")) {
+    val F = com.olexweb.meet.app.call.Files
+    h("div", "fs-h") {
+        h("b") { t("Files") }
+        if (boss) h("button", "mt-btn mt-sm", attrs = mapOf("type" to "button"), click = { if (s.pro) a.pickFile() else s.proAsk = "Sharing files" }) { t("Share a file"); if (!s.pro) h("b", "mt-pro") { t("PRO") } }
+        h("input", attrs = mapOf("type" to "file", "hidden" to ""))
+    }
+    if (s.files.isNotEmpty()) h("ul", "fs-list") {
+        for (f in s.files) h("li") {
+            h("div", "fs-name") {
+                h("span") { t(f.name) }
+                h("small") { t(F.kindOf(f) + " \u00b7 " + F.fsize(f.size) + if (f.mine) " \u00b7 shared by you" else if (f.fromName.isNotEmpty()) " \u00b7 from " + f.fromName else "") }
+                if (f.state == "getting") h("i", "fs-bar", attrs = mapOf("role" to "progressbar", "aria-valuenow" to "${f.pct}", "aria-valuemin" to "0", "aria-valuemax" to "100", "aria-label" to "Downloading " + f.name)) {
+                    h("i", style = mapOf("width" to "${maxOf(3, f.pct)}%")) {} }
+                if (f.state == "error") h("small", "fs-err") { t(f.why) }
+            }
+            h("div", "fs-acts") {
+                val ready = f.file != null || f.uri != null
+                if (ready) {
+                    if (f.mine || F.safeType(f.type) != "application/octet-stream") h("a", "mt-btn mt-sm", click = { a.openFile(f) }) { t("Open") }
+                    h("a", "mt-btn mt-sm mt-go", click = { a.saveFile(f) }) { t("Save") }
+                }
+                if (!ready && f.state == "getting") h("button", "mt-btn mt-sm", attrs = mapOf("type" to "button"), click = { a.stopFile(f.id) }) { t("Stop ${f.pct}%") }
+                if (!ready && f.state != "getting") h("button", "mt-btn mt-sm mt-go", attrs = mapOf("type" to "button"), click = { a.getFile(f) }) { t(if (f.state == "error") "Try again" else "Download") }
+                if (f.mine) h("button", "mt-link", attrs = mapOf("type" to "button"), click = { a.unshare(f.id) }) { t("Stop sharing") }
+            }
+        }
+    } else h("p", "mt-hint fs-hint") { t("Share documents, PDFs, pictures or videos. They go straight from your device to each person who downloads them, and are gone when the meeting ends.") }
 }

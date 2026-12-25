@@ -146,6 +146,7 @@ class Main : ComponentActivity() {
         open(api.base + "/api/meet/auth/" + provider + "?app=" + challenge)
     }
     private fun handle(intent: Intent?) {
+        intent?.getStringExtra("page")?.let { pg -> intent.removeExtra("page"); if (pg == "billing" || pg == "dashboard") { st.sched = null; st.page = if (pg == "billing") "billing" else "home" } }
         val u = intent?.data ?: return
         setIntent(Intent(this, Main::class.java))
         // a tap on one of Meet's notifications (notify/Phone.kt): only Meet's own pages and meetings

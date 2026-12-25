@@ -79,6 +79,30 @@ class Meeting : ComponentActivity() {
     internal val room get() = rs          // for the tests
     private var cs: CallState? = null
     private var engine: Engine? = null
+    private var files: com.olexweb.meet.app.call.Files? = null
+    // FileShare.jsx: pick a file to share; save a received one where the person chooses
+    private val filePick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) picked(u) }
+    private var saving: com.olexweb.meet.app.call.Files.Item? = null
+    private val fileSave = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { u ->
+        val f = saving; saving = null; val c = cs
+        if (u != null && f != null) lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching { contentResolver.openOutputStream(u)!!.use { o -> (f.file?.inputStream() ?: contentResolver.openInputStream(f.uri!!)!!).use { it.copyTo(o) } } }.isSuccess }
+            if (c != null) toast(c, if (ok) "Saved \u201c${f.name}\u201d." else "That didn\u2019t save. Try again.")
+        }
+    }
+    private fun picked(u: Uri) {
+        val fs = files ?: return; val c = cs ?: return
+        val (name, size, _) = fs.describe(u); val n = maxOf(1, c.people.size - 1)
+        val F = com.olexweb.meet.app.call.Files
+        confirm("\u201c$name\u201d is ${F.fsize(size)}.\n\nSharing uses your own internet data: everyone who downloads it gets their own copy straight from your device. If all $n ${if (n == 1) "person downloads" else "people download"} it, that\u2019s about ${F.fsize(size * n)} from your data.\n\nShare it?") { fs.share(u) }
+    }
+    private fun confirm(text: String, yes: () -> Unit) { android.app.AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK") { _, _ -> yes() }.setNegativeButton("Cancel", null).show() }
+    private fun openFile(f: com.olexweb.meet.app.call.Files.Item) {
+        val type = if (f.mine) f.type.ifEmpty { "*/*" } else com.olexweb.meet.app.call.Files.safeType(f.type)
+        val u = f.uri ?: f.file?.let { androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", it) } ?: return
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+            .onFailure { cs?.let { toast(it, "No app on this phone opens this kind of file. Tap Save instead.") } }
+    }
     private var dev: Keys.Device? = null
     private var theme = "dark"
     private val prefs by lazy { getSharedPreferences("olexweb-meet", MODE_PRIVATE) }
@@ -277,6 +301,8 @@ class Meeting : ComponentActivity() {
         CallService.start(this, title, rs.cam)
         val e = Engine(api, info, d, n, rs.code, phoneLike = true, fxNoise = rs.noise) { t, x -> runOnUiThread { onEvent(c, t, x) } }
         engine = e
+        files = com.olexweb.meet.app.call.Files(this, e) { l -> runOnUiThread { if (cs === c) c.files = l } }.also { it.start() }
+        c.proPrice = info.optString("proPrice"); c.monthPrice = info.optString("monthPrice")
         if (rs.saver) e.setSaver(true)
         e.start(rs.mic, rs.cam)
         if (info.optBoolean("back")) lifecycleScope.launch { delay(300); toast(c, "You\u2019re back in the main room.") }
@@ -311,6 +337,7 @@ class Meeting : ComponentActivity() {
         when (t) {
             "chat" -> { val m = d as? JSONObject ?: return; c.messages = (c.messages + Msg(System.nanoTime(), m.optString("who"), m.optString("name"), m.optString("text"))).takeLast(200); if (c.panel != "chat") c.unread++ }
             "react" -> { val m = d as? JSONObject ?: return; float(c, m.optString("e"), m.optString("who")) }
+            "peer-ready" -> (d as? String)?.let { files?.onJoin(it) }
             "muted-by-host" -> toast(c, "The host muted your microphone.")
             "may-speak" -> toast(c, "The host let you speak. Turn on your microphone when you\u2019re ready.")
             "stop-speak" -> toast(c, "The host stopped you speaking.")
@@ -343,6 +370,7 @@ class Meeting : ComponentActivity() {
     /** the call is over for this phone: back to the meeting's page, with why (P2PRoom onDone) */
     private fun ended(c: CallState, why: String) {
         if (cs !== c) return
+        files?.close(); files = null
         cs = null; engine = null; live = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CallService.stop(this); unwatchNetwork()
@@ -389,6 +417,26 @@ class Meeting : ComponentActivity() {
                 val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", "video")) }.isSuccess }
                 if (ok) { e?.setVideoOn(); toast(c, "Video is on. Everyone can turn on their camera now.") } else toast(c, "That didn\u2019t work. Try again.") }; c.pop = null },
             report = { c.pop = null; c.reporting = true },
+            pickFile = { runCatching { filePick.launch(arrayOf("*/*")) } },
+            getFile = { f -> val F = com.olexweb.meet.app.call.Files; if (f.size > F.ASK_SIZE) confirm("\u201c${f.name}\u201d is ${F.fsize(f.size)}. It downloads straight from the host\u2019s device and uses your data too. Download it?") { files?.get(f.id) } else files?.get(f.id) },
+            stopFile = { id -> files?.stop(id) }, unshare = { id -> files?.unshare(id) },
+            openFile = { f -> openFile(f) }, saveFile = { f -> saving = f; runCatching { fileSave.launch(f.name) } },
+            proPay = {
+                c.proStep = "go"
+                lifecycleScope.launch {
+                    val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/dash", JSONObject().put("action", "pay").put("kind", "meeting").put("code", rs.code)) } }
+                    r.onSuccess { j -> val u = j.optString("url"); if (u.isNotEmpty()) open(u) else { startActivity(Intent(this@Meeting, Main::class.java).putExtra("page", "dashboard")); toast(c, "Bank transfer details are in your dashboard. Once Olexweb confirms it, Pro turns on.") }; c.proStep = "wait" }
+                        .onFailure { e -> c.proStep = ""; toast(c, (e as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "That didn\u2019t work. Try again.") }
+                }
+            },
+            proCheck = {
+                lifecycleScope.launch {
+                    val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/dash", JSONObject().put("action", "pro-check").put("code", rs.code)) } }
+                    r.onSuccess { j -> if (j.optBoolean("pro")) { toast(c, "Pro is on for this meeting."); c.pro = true; c.proAsk = ""; c.proStep = "" } else toast(c, "Not paid yet. Finish the payment, then check again.") }
+                        .onFailure { e -> toast(c, e.message ?: "That didn\u2019t work. Try again.") }
+                }
+            },
+            proMonthly = { startActivity(Intent(this, Main::class.java).putExtra("page", "billing")) },
             sendReport = { reason, note, done ->
                 lifecycleScope.launch {
                     val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/report", JSONObject().put("code", rs.code).put("reason", reason).put("note", note).put("name", c.people.firstOrNull { it.me }?.name ?: "")) } }
@@ -473,7 +521,7 @@ class Meeting : ComponentActivity() {
     override fun onStart() { super.onStart(); engine?.background(false) }
     override fun onDestroy() {
         stopPreview()
-        if (cs != null) { engine?.leave("left"); cs = null; engine = null; CallService.stop(this); unwatchNetwork() }
+        if (cs != null) { engine?.leave("left"); files?.close(); files = null; cs = null; engine = null; CallService.stop(this); unwatchNetwork() }
         if (live === this) live = null
         runCatching { unregisterReceiver(miniActions) }
         super.onDestroy()

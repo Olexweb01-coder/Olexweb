@@ -156,6 +156,11 @@ class Engine(
     private var screenTrack: VideoTrack? = null; private var screenStop: (() -> Unit)? = null
     val myCam: VideoTrack? get() = cam?.track
     var dataFns = ArrayList<(String, Any?, JSONObject) -> Unit>(); var ccFns = ArrayList<(JSONObject) -> Unit>()
+    /** notes for one-off links (Files.kt downloads), from whoever sent them */
+    var fxFns = ArrayList<(String, JSONObject) -> Unit>()
+    /** a short note to one person through the meeting point (any thread) */
+    fun noteTo(to: String, d: JSONObject) = go { note(to, d) }
+    val iceServers: List<PeerConnection.IceServer> get() = ice
 
     private class Relay(var ok: Boolean, var until: Long, var unsent: Double = 0.0, var total: Double = 0.0)
     private val relay = (info.optJSONObject("relay")).let { r -> Relay(r?.optJSONArray("ice") != null, r?.optLong("until") ?: 0) }
@@ -593,7 +598,7 @@ class Engine(
             "key" -> return gotKey(from, d)
             "need-key" -> return giveKey(from, true)
             "moved" -> return checkIn()
-            "fx" -> return
+            "fx" -> { for (f in fxFns) runCatching { f(from, d) }; return }
         }
         val p = people[from]
         if (p == null) { val l = early.getOrPut(from) { ArrayList() }; if (l.size < 40) l += d to now(); return }
