@@ -13,9 +13,8 @@
 //        CF_API_TOKEN (Account Analytics: Read) and CF_ACCOUNT_ID are set; else { ok: false }
 // Secrets (set with `npx wrangler secret put`, never in the code): SIGNAL_SECRET (the same as MEET_SIGNAL_SECRET on Olexweb)
 import { DurableObject } from 'cloudflare:workers'
-import { Room, readTicket, validRoom } from './core.js'
+import { Room, readTicket, validRoom, VERSION } from './core.js'
 
-const VERSION = 'bigrooms-1'
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export default {
@@ -47,6 +46,7 @@ export class MeetRoom extends DurableObject {
       set: (ws, a) => ws.serializeAttachment(a),
       send: (ws, text) => { try { ws.send(text) } catch {} },
       close: (ws, code, why) => { try { ws.close(code, why) } catch {} },
+      seen: (ws) => { const t = ctx.getWebSocketAutoResponseTimestamp(ws); return t ? t.getTime() : 0 },   // the last 'ping' (answered without waking the meeting)
       now: () => Date.now(),
       timeout: (fn, ms) => setTimeout(fn, ms),
       ban: (id) => { ctx.storage.put('ban:' + id, 1) },                            // kept even when the room sleeps
@@ -62,7 +62,7 @@ export class MeetRoom extends DurableObject {
     if (this.room.isFull(claims)) return json({ error: 'This meeting is full.', c: 'full' }, 409)
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
-    this.room.open(server, claims)
+    this.room.open(server, claims, url.searchParams.get('m'))
     return new Response(null, { status: 101, webSocket: client })
   }
   webSocketMessage(ws, msg) { this.room.message(ws, typeof msg === 'string' ? msg : '') }

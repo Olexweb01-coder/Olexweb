@@ -5,14 +5,12 @@
 // Put it behind Caddy or nginx for https (wss://). Also used by the load tests in test/.
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
-import { Room, readTicket, validRoom, LIMITS } from './core.js'
-
-export const VERSION = 'bigrooms-1'
+import { Room, readTicket, validRoom, LIMITS, VERSION } from './core.js'
 
 export function startServer({ port = 8787, secret = process.env.SIGNAL_SECRET, limits = LIMITS, quiet = false } = {}) {
   if (!secret) throw new Error('SIGNAL_SECRET is not set.')
   const rooms = new Map()                       // meeting → { room, sockets: Set }
-  const att = new WeakMap()
+  const att = new WeakMap(), pings = new WeakMap()
   const bans = new Map(), ended = new Set()                                  // meeting → Set of removed people; ended meetings
   const stats = { opened: 0, messages: 0 }
   const roomFor = (id) => {
@@ -23,6 +21,7 @@ export function startServer({ port = 8787, secret = process.env.SIGNAL_SECRET, l
         sockets: () => sockets, get: (ws) => att.get(ws), set: (ws, a) => att.set(ws, a),
         send: (ws, text) => { if (ws.readyState === 1) ws.send(text) },
         close: (ws, code, why) => { try { ws.close(code, why) } catch {} },
+        pinged: (ws) => pings.set(ws, Date.now()), seen: (ws) => pings.get(ws) || 0,
         now: () => Date.now(), timeout: (fn, ms) => setTimeout(fn, ms),
         ban: (who) => { if (!bans.has(id)) bans.set(id, new Set()); bans.get(id).add(who) },
       }, limits) }
@@ -54,7 +53,7 @@ export function startServer({ port = 8787, secret = process.env.SIGNAL_SECRET, l
       ws.on('message', (data, isBinary) => { stats.messages++; r.room.message(ws, isBinary ? '' : data.toString()) })
       ws.on('close', (code) => { r.room.closed(ws, code === 1000 || code === 1001 ? 'bye' : ''); r.sockets.delete(ws); if (!r.sockets.size) setTimeout(() => { if (!r.sockets.size) rooms.delete(m[1]) }, 1000) })
       ws.on('error', () => {})
-      r.room.open(ws, claims)
+      r.room.open(ws, claims, url.searchParams.get('m'))
     })
   })
   return new Promise((resolve) => server.listen(port, () => { if (!quiet) console.log(`Meeting point on :${server.address().port}`); resolve({ server, wss, rooms, stats, port: server.address().port }) }))

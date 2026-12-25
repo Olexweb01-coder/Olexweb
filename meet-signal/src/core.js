@@ -11,16 +11,22 @@
 //   { t: 'meta', d }         my small public details         → everyone gets { t: 'meta', i: myId, d }
 //   { t: 'bye' }             I'm leaving on purpose (closing the connection with code 1000, or 1001 when the tab closes, says the same)
 //   { t: 'kick', i }         (hosts only) someone must leave; they can't come back to this meeting point room
+//   { t: 'many', d: { id: note or [notes], … } }  notes for several people in one message (each gets only their own)
+//   { t: 'lost', i }         this person's device doesn't answer me: if it's quiet here too, everyone is told they dropped
 //   'ping'                   keep-alive, answered 'pong' (on Cloudflare without waking the meeting, so it's free)
 // To a device:
-//   { t: 'hello', you, j, peers: [...], count, now } on joining (j: my place in the queue) (peers: everyone, or a sample in very big meetings)
+//   { t: 'hello', you, j, peers: [...], count, now } on joining (j: my place in the queue) (peers: everyone, or a sample in very big meetings; f: what this meeting point can do)
 //   { t: 'roster', add: [...], del: [ids], gone: [ids], count }   people who came and went (grouped every 250 ms; may
 //                                                    include you: ignore). gone: those of del who left on purpose or were removed
 //   { t: 'err', c: code, m: message }
 //   { t: 'ended' }                                   the meeting was ended (by Olexweb); the connection then closes
 // A person's card: { i: id, n: name, h: 1 if host, j: when they joined (ms; from the ticket when it says, so it survives reconnects), k: their device's public key, m: details }
 
+export const VERSION = 'crowd-1'
+export const CAN = ['many', 'lost']
 export const LIMITS = {
+  answerMs: 1500,         // 'lost': the device is asked { t: 'here' } and says 'ping' at once; no answer in this time, and 'lost' is believed
+  quietMs: 60_000,        // an older page doesn't know 'here': it says 'ping' every 25 s
   noteBytes: 16_384,      // one note (a connection offer is ~3–6 KB)
   metaBytes: 512,         // a person's public details
   nameChars: 60,
@@ -28,10 +34,10 @@ export const LIMITS = {
   burst: 100,             // …with this much room for a quick burst (joining a 50-person meeting sends many at once).
                           // Both grow with the meeting (×2 per person present), because a hub answers many people at once.
   dropsBeforeClose: 1000, // a device that keeps flooding is disconnected
-  fullList: 500,          // up to this many people, everyone gets the full list (devices work out the call's tree from it); above, a sample
+  fullList: 1000,         // up to this many people, everyone gets the full list (devices work out the call's tree from it); above, a sample
   sample: 60,             // the sample: hosts first, then the most recent
   batchMs: 250,           // joins and leaves are grouped this long, so a crowd joining at once isn't a flood
-  maxPeople: 1000,        // per meeting room. Bigger meetings (stage 3) are split over several linked rooms, because one
+  maxPeople: 1200,        // per meeting room. Bigger meetings (stage 3) are split over several linked rooms, because one
                           // room on Cloudflare handles about 1,000 notes a second; until then they stay on LiveKit.
 }
 
@@ -68,7 +74,7 @@ export const validRoom = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{3,80}
 
 // One meeting. `io` is the adapter: { sockets(), get(ws), set(ws, att), send(ws, text), close(ws, code, why), now(), timeout(fn, ms) }
 export class Room {
-  constructor(io, limits = LIMITS) { this.io = io; this.L = limits; this.adds = new Map(); this.dels = new Map(); this.timer = null; this.buckets = new WeakMap(); this.index = null }
+  constructor(io, limits = LIMITS) { this.io = io; this.L = limits; this.adds = new Map(); this.dels = new Map(); this.timer = null; this.buckets = new WeakMap(); this.asked = new WeakMap(); this.index = null }
 
   // who's here: id → { ws, a }. Rebuilt from the connections themselves after the meeting wakes from sleep, then kept
   // up to date, so finding one person is instant even in a meeting of thousands.
@@ -86,25 +92,31 @@ export class Room {
   // checked before a connection is accepted, so a full meeting says so plainly (HTTP 409) instead of a dropped line
   isFull(claims) { const idx = this.here(); return idx.size >= this.L.maxPeople && !idx.has(claims.i) }
 
-  open(ws, claims) {
+  // meta: the device's small public details, given with the connection so its first card already has them
+  open(ws, claims, meta = null) {
     const now = this.io.now(), idx = this.here()
     // the same person again (a new tab, or back after losing signal): the older connection gives way quietly
     const prev = idx.get(claims.i)
     if (prev && prev.ws !== ws) { this.io.set(prev.ws, { ...prev.a, gone: 1 }); idx.delete(claims.i); this.io.close(prev.ws, 4001, 'Joined again elsewhere') }
     if (idx.size >= this.L.maxPeople) { this.io.send(ws, JSON.stringify({ t: 'err', c: 'full', m: 'This meeting is full.' })); this.io.set(ws, { i: claims.i, gone: 1 }); this.io.close(ws, 4009, 'Full'); return }
     const cards = [...idx.values()].map((x) => x.a)
-    const me = { i: claims.i, n: claims.n, h: claims.h, j: claims.t || now, k: claims.k || null, m: null }
+    const me = { i: claims.i, n: claims.n, h: claims.h, j: claims.t || now, k: claims.k || null, m: this.details(meta), at: now }
     this.put(ws, me)
     const list = cards.length <= this.L.fullList ? cards
       : [...cards.filter((a) => a.h), ...cards.filter((a) => !a.h).sort((x, y) => y.j - x.j)].slice(0, this.L.sample)
-    this.io.send(ws, JSON.stringify({ t: 'hello', you: me.i, j: me.j, peers: list.map((a) => this.card(a)), count: idx.size, now }))
+    this.io.send(ws, JSON.stringify({ t: 'hello', you: me.i, j: me.j, peers: list.map((a) => this.card(a)), count: idx.size, now, f: CAN }))
     this.dels.delete(me.i); this.adds.set(me.i, this.card(me)); this.later()
+  }
+
+  details(x) {
+    if (typeof x !== 'string' || !x || x.length > this.L.metaBytes) return null
+    try { const d = JSON.parse(x); return d && typeof d === 'object' ? d : null } catch { return null }
   }
 
   message(ws, raw) {
     const me = this.io.get(ws)
     if (!me || me.gone) return
-    if (raw === 'ping') { this.io.send(ws, 'pong'); return }
+    if (raw === 'ping') { if (this.io.pinged) this.io.pinged(ws); this.io.send(ws, 'pong'); return }
     if (!this.allow(ws)) return
     if (typeof raw !== 'string' || raw.length > this.L.noteBytes) return this.err(ws, 'big', 'That note is too big.')
     let m; try { m = JSON.parse(raw) } catch { return this.err(ws, 'bad', 'Not understood.') }
@@ -113,6 +125,20 @@ export class Room {
       const x = this.here().get(m.to)
       if (x) this.io.send(x.ws, JSON.stringify({ t: 'from', f: me.i, d: m.d }))
       else this.err(ws, 'gone', m.to)            // they've just left: the device stops trying
+    } else if (m.t === 'many' && m.d && typeof m.d === 'object') {
+      const gone = []
+      for (const [to, d] of Object.entries(m.d)) {
+        const x = this.here().get(to); if (!x) { if (gone.length < 20) gone.push(to); continue }
+        for (const one of Array.isArray(d) ? d : [d]) this.io.send(x.ws, JSON.stringify({ t: 'from', f: me.i, d: one }))
+      }
+      for (const id of gone) this.err(ws, 'gone', id)
+    } else if (m.t === 'lost' && typeof m.i === 'string') {
+      const x = this.here().get(m.i)
+      if (!x) return this.err(ws, 'gone', m.i)
+      if (!this.io.seen) return
+      const now = this.io.now(), heard = Math.max(x.a.at || 0, this.io.seen(x.ws) || 0), knows = !!(x.a.m && x.a.m.v >= 2), ask = this.asked.get(x.ws)
+      if (knows && (!ask || heard >= ask || now - ask > 20_000)) { this.asked.set(x.ws, now); this.io.send(x.ws, JSON.stringify({ t: 'here' })); return }   // the next 'lost' decides
+      if (now - (knows ? ask : heard) > (knows ? this.L.answerMs : this.L.quietMs)) { this.closed(x.ws); this.io.close(x.ws, 4000, 'Quiet') }   // dropped: they come back by themselves if they're alive
     } else if (m.t === 'all') {
       const out = JSON.stringify({ t: 'from', f: me.i, d: m.d, all: 1 })
       for (const x of this.people()) if (x.ws !== ws) this.io.send(x.ws, out)
