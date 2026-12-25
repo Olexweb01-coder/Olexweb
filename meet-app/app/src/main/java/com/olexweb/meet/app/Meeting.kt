@@ -83,6 +83,24 @@ class Meeting : ComponentActivity() {
     // FileShare.jsx: pick a file to share; save a received one where the person chooses
     private val filePick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) picked(u) }
     private var saving: com.olexweb.meet.app.call.Files.Item? = null
+    // Slides.jsx: present a PDF or pictures
+    private var deck: com.olexweb.meet.app.call.Slides? = null
+    private val slidePick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) present(l) }
+    private fun present(l: List<Uri>) {
+        val c = cs ?: return; val e = engine ?: return
+        toast(c, "Getting your slides ready\u2026")
+        lifecycleScope.launch {
+            val d = withContext(Dispatchers.IO) { runCatching { com.olexweb.meet.app.call.Slides.open(this@Meeting, l)?.also { it.show(1) } }.getOrNull() }
+            if (d == null || cs !== c) { d?.stop(); toast(c, "Those slides couldn\u2019t open. Choose a PDF, or pictures of your slides."); return@launch }
+            if (screen != null) stopScreen()
+            deck?.stop(); deck = d
+            e.setScreen(d.frames.track) { }
+            c.deckN = d.page; c.deckCount = d.count
+            toast(c, "Presenting ${d.count} slide${if (d.count == 1) "" else "s"}. Everyone sees them now.")
+        }
+    }
+    private fun slideGo(n: Int) { val d = deck ?: return; val c = cs ?: return; lifecycleScope.launch { val p = withContext(Dispatchers.IO) { d.show(n) }; if (deck === d) c.deckN = p } }
+    private fun stopSlides() { val d = deck ?: return; deck = null; cs?.let { it.deckN = 0; it.deckCount = 0 }; engine?.setScreen(null); lifecycleScope.launch { delay(300); d.stop() } }
     private val fileSave = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { u ->
         val f = saving; saving = null; val c = cs
         if (u != null && f != null) lifecycleScope.launch {
@@ -132,7 +150,8 @@ class Meeting : ComponentActivity() {
     private fun stopScreen() { val sc = screen; screen = null; CallService.screenStopped(); sc?.let { runCatching { it.stop() } } }
     private fun toggleShare(c: CallState) {
         val e = engine ?: return
-        if (c.sharingMe) { e.setScreen(null); return }
+        if (deck != null) stopSlides()
+        else if (c.sharingMe) { e.setScreen(null); return }
         val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
         runCatching { shareAsk.launch(pm.createScreenCaptureIntent()) }.onFailure { toast(c, "This phone can’t share its screen.") }
     }
@@ -171,7 +190,7 @@ class Meeting : ComponentActivity() {
 
     // read here, outside the measured part, so every change redraws the page
     private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview }
-    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount }
 
     private suspend fun load() {
         val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
@@ -302,6 +321,7 @@ class Meeting : ComponentActivity() {
         val e = Engine(api, info, d, n, rs.code, phoneLike = true, fxNoise = rs.noise) { t, x -> runOnUiThread { onEvent(c, t, x) } }
         engine = e
         files = com.olexweb.meet.app.call.Files(this, e) { l -> runOnUiThread { if (cs === c) c.files = l } }.also { it.start() }
+        e.ccFns += { d -> runOnUiThread { if (cs === c) { val t = d.optString("text").replace(Regex("\\s+"), " ").trim().takeLast(300); if (t.isNotEmpty()) { c.ccLines = (listOf(Triple(d.optString("id"), d.optString("name"), t)) + c.ccLines.filter { it.first != d.optString("id") }).take(2); ccAt[d.optString("id")] = System.currentTimeMillis() } } } }
         c.live = com.olexweb.meet.app.call.Live(e, n) { m -> toast(c, m) }.also { it.boss = info.optBoolean("host") || (info.optJSONArray("cohosts")?.toString()?.contains("\"" + info.optString("identity") + "\"") == true); it.start() }
         c.proPrice = info.optString("proPrice"); c.monthPrice = info.optString("monthPrice")
         if (rs.saver) e.setSaver(true)
@@ -313,7 +333,7 @@ class Meeting : ComponentActivity() {
 
     /** the call's state onto the screen, twice a second */
     private fun fill(c: CallState, s: Engine.Snapshot) {
-        c.people = s.tiles.map { t -> CallPerson(t.id, t.me, t.name, t.host, t.co, t.camOk, t.st.mic, t.camOn, t.st.hand, t.st.speak, t.st.ask, t.link, t.pic ?: t.st.pic, t.keyOk, t.keyChanged, t.cam, t.screen) }
+        c.people = s.tiles.map { t -> CallPerson(t.id, t.me, t.name, t.host, t.co, t.camOk, t.st.mic, t.camOn, t.st.hand, t.st.speak, t.st.ask, t.link, t.pic ?: t.st.pic, t.keyOk, t.keyChanged, t.cam, t.screen, t.st.rec, t.st.notes, t.st.cc) }
         c.speaking = s.speaking; c.wsUp = s.wsUp; c.secured = s.secured; c.hostAway = s.hostAway; c.boss = s.boss; c.videoOn = s.videoOn
         c.saver = s.saver; c.noise = s.noise; c.sharingMe = s.sharing
         val mine = s.tiles.firstOrNull { it.me }
@@ -322,11 +342,14 @@ class Meeting : ComponentActivity() {
         val before = c.bytes ?: 0L
         if (s.bytes > before) { c.monthBytes = month(s.bytes - before) }
         c.bytes = s.bytes
+        if (c.ccLines.isNotEmpty()) { val now = System.currentTimeMillis(); c.ccLines = c.ccLines.filter { now - (ccAt[it.first] ?: 0L) < 7000 } }
+        if (deck != null && !s.sharing) { val d = deck; deck = null; c.deckN = 0; c.deckCount = 0; d?.stop() }   // stopped from elsewhere
         c.live?.let { lv -> lv.boss = s.boss; val pn = lv.poll?.takeIf { !it.own && !it.closed }?.id; if (pn != null && pn != pollSeen) { pollSeen = pn; if (c.panel != "chat") c.unread += 1 } }
         val sig = "${mine?.st?.mic}${mine?.camOn}"; if (sig != miniSig) { miniSig = sig; setMiniParams() }
     }
     private var miniSig = ""
     private var pollSeen: String? = null
+    private val ccAt = HashMap<String, Long>()
     /** this month's data on this device (DataMeter.jsx: kept on the device only) */
     private fun month(add: Long): Long {
         val m = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
@@ -424,6 +447,12 @@ class Meeting : ComponentActivity() {
             getFile = { f -> val F = com.olexweb.meet.app.call.Files; if (f.size > F.ASK_SIZE) confirm("\u201c${f.name}\u201d is ${F.fsize(f.size)}. It downloads straight from the host\u2019s device and uses your data too. Download it?") { files?.get(f.id) } else files?.get(f.id) },
             stopFile = { id -> files?.stop(id) }, unshare = { id -> files?.unshare(id) },
             openFile = { f -> openFile(f) }, saveFile = { f -> saving = f; runCatching { fileSave.launch(f.name) } },
+            slides = { runCatching { slidePick.launch(arrayOf("application/pdf", "image/*")) } }, slideGo = { n -> slideGo(n) }, slidesStop = { stopSlides() },
+            captions = {
+                val on = c.people.firstOrNull { it.me }?.cc != true
+                if (on && !c.pro) c.proAsk = "Live captions"
+                else { engine?.setMarks(cc = on); toast(c, if (on) "Live captions are on for everyone. Speech is captioned on each speaker\u2019s own device, so the call stays private." else "Live captions are off.") }
+            },
             proPay = {
                 c.proStep = "go"
                 lifecycleScope.launch {

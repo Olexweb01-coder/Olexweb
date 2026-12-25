@@ -14,7 +14,7 @@ class CallPerson(
     val id: String, val me: Boolean = false, val name: String = "Guest", val host: Boolean = false, val co: Boolean = false, val camOk: Boolean = true,
     val mic: Boolean = false, val camOn: Boolean = false, val hand: Long = 0, val speak: Boolean = false, val ask: Boolean = false,
     val link: String = "ok", val pic: String? = null, val keyOk: Boolean? = null, val keyChanged: Boolean = false,
-    val video: Any? = null, val screen: Any? = null,
+    val video: Any? = null, val screen: Any? = null, val rec: String = "", val notes: Boolean = false, val cc: Boolean = false,
 )
 class Msg(val id: Long, val who: String, val name: String, val text: String)
 class Floater(val id: Long, val e: String, val who: String, val x: Double)
@@ -70,6 +70,11 @@ class CallState(val code: String, val title: String, val link: String) {
     var pollMake by mutableStateOf(false)
     var pmQ by mutableStateOf(""); var pmOpts by mutableStateOf(listOf("", "")); var pmQuiz by mutableStateOf(false); var pmAnswer by mutableStateOf(0)
     var qaText by mutableStateOf("")
+    /** P2PCaptions.jsx: the last two speakers' lines; ccHide = this person hid them */
+    var ccLines by mutableStateOf<List<Triple<String, String, String>>>(emptyList())
+    var ccHide by mutableStateOf(false)
+    /** Slides.jsx: presenting (slide n of count), 0 = not presenting */
+    var deckN by mutableStateOf(0); var deckCount by mutableStateOf(0)
     val zoom = Zoom()
 }
 
@@ -82,6 +87,7 @@ class CallActions(
     val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {}, val mini: () -> Unit = {}, val sendReport: (String, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     val pickFile: () -> Unit = {}, val getFile: (com.olexweb.meet.app.call.Files.Item) -> Unit = {}, val stopFile: (String) -> Unit = {}, val unshare: (String) -> Unit = {},
     val openFile: (com.olexweb.meet.app.call.Files.Item) -> Unit = {}, val saveFile: (com.olexweb.meet.app.call.Files.Item) -> Unit = {},
+    val slides: () -> Unit = {}, val slideGo: (Int) -> Unit = {}, val slidesStop: () -> Unit = {}, val captions: () -> Unit = {},
     val proPay: () -> Unit = {}, val proCheck: () -> Unit = {}, val proMonthly: () -> Unit = {},
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
     val soon: (String) -> Unit = {},
@@ -263,6 +269,13 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 }
             }
             if (panel != "chat") pollCard(s, boss, false)
+            // P2PCaptions.jsx: phones see everyone's captions; their own speech isn't captioned here, as on the website
+            val ccOn = all.any { (it.host || it.co) && it.cc }
+            if (ccOn && !s.ccHide) h("div", "mt-cc", attrs = mapOf("role" to "log", "aria-live" to "polite", "aria-label" to "Live captions")) {
+                if (s.ccLines.isNotEmpty()) for ((_, name, text) in s.ccLines.reversed()) h("p") { h("b") { t(name) }; t(" " + text) }
+                else h("p", "mt-cc-hint") { t("Live captions are on. Speech is turned into text on each speaker\u2019s own device, so the call stays private.") }
+                if (canSpeak && me.mic) h("p", "mt-cc-hint") { t("Your speech can\u2019t be captioned on this device. Use Chrome on a computer for that. You still see everyone else\u2019s.") }
+            }
         }
         if (panel != null) h("aside", "mt-panel", attrs = mapOf("aria-label" to if (panel == "chat") "Chat" else if (panel == "qa") "Questions" else "People")) {
             h("div", "mt-panel-h") { h("h2") { t(if (panel == "chat") "Chat" else if (panel == "qa") "Questions" else "People (${all.size})") }; h("button", "mt-x", attrs = mapOf("aria-label" to "Close"), click = { a.panel(null) }) { i("mt.close", "") } }
@@ -342,7 +355,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 fun E.pro() { if (!s.pro) h("b", "mt-pro") { t("PRO") } }
                 fun E.item(icon: String, text: String, cls: String = "", role: String = "menuitem", checked: Boolean? = null, go: () -> Unit, pro: Boolean = false) =
                     h("button", cls, attrs = mapOf("role" to role) + (checked?.let { mapOf("aria-checked" to it.toString()) } ?: emptyMap()), click = { a.pop(null); go() }) { i(icon, ""); t(text); if (pro) pro() }
-                if (canSpeak && (boss || s.pro)) item("mt.share", "Present slides (PDF)", go = { a.soon("Presenting slides") }, pro = true)
+                if (canSpeak && (boss || s.pro || s.deckCount > 0)) item("mt.share", if (s.deckCount > 0) "Stop presenting" else "Present slides (PDF)", go = { if (s.deckCount > 0) a.slidesStop() else if (!s.pro) s.proAsk = "Presenting slides" else a.slides() }, pro = s.deckCount == 0)
                 if (canSpeak) item("mt.share", if (s.sharingMe) "Stop sharing" else "Share screen", "mt-narrow", go = a.share)
                 item("mt.leaf", "Data saver" + if (s.saver) ": on" else "", "mt-narrow", "menuitemcheckbox", s.saver, a.saver)
                 item("mt.link", "Invite on WhatsApp", go = a.invite)
@@ -357,7 +370,9 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 }
                 if (s.speakers == "invited") item("mt.chat", "Questions", go = { a.panel("qa") })
                 if (host && audioFirst) item("mt.cam", "Switch to video", go = a.video, pro = !s.videoSwitch)
-                if (boss) item("mt.chat", "Live captions", role = "menuitemcheckbox", checked = false, go = { a.soon("Live captions") }, pro = true)
+                val ccMine = all.firstOrNull { it.me }?.cc == true
+                if (boss) h("button", attrs = mapOf("role" to "menuitemcheckbox", "aria-checked" to ccMine.toString()), click = { a.pop(null); a.captions() }) { i("mt.chat", ""); t("Live captions"); if (ccMine) t(": on") else pro() }
+                if (all.any { (it.host || it.co) && it.cc }) item("mt.chat", if (s.ccHide) "Show captions" else "Hide captions", role = "menuitemcheckbox", checked = !s.ccHide, go = { s.ccHide = !s.ccHide })
                 if (!host) item("mt.close", "Report this meeting", go = a.report)
             }
         }
@@ -402,6 +417,14 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             }
             h("div", "mt-col") { h("button", "mt-btn", click = { a.security(false) }) { t("Close") } }
         }
+    }
+    // Slides.jsx SlideBar
+    if (s.deckCount > 0) h("div", "sl-bar", attrs = mapOf("role" to "toolbar", "aria-label" to "Your slides")) {
+        val n = s.deckN
+        h("button", "mt-btn", attrs = mapOf("type" to "button", "aria-label" to "Previous slide") + (if (n <= 1) mapOf("disabled" to "") else emptyMap()), click = if (n <= 1) null else ({ a.slideGo(n - 1) })) { t("\u2039") }
+        h("span", attrs = mapOf("aria-live" to "polite")) { t("Slide $n of ${s.deckCount}") }
+        h("button", "mt-btn mt-go", attrs = mapOf("type" to "button", "aria-label" to "Next slide") + (if (n >= s.deckCount) mapOf("disabled" to "") else emptyMap()), click = if (n >= s.deckCount) null else ({ a.slideGo(n + 1) })) { t("\u203a") }
+        h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = a.slidesStop) { t("Stop") }
     }
     // Live.jsx PollMaker
     if (s.pollMake) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "lv-h"), click = { s.pollMake = false }) {
