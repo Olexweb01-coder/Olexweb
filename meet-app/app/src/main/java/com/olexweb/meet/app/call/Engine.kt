@@ -118,6 +118,7 @@ class Engine(
         var tx: MutableList<RtpTransceiver>? = null; var dc: DataChannel? = null; val dcq = ArrayList<JSONObject>(); var slots = false
         var rmap: Pair<List<String?>, List<String?>>? = null; var unneeded = 0L; val seals = ArrayList<Seal>()
         var relayed = false; var inn = 0L; var bytes = 0L
+        var fmap: Pair<List<String?>, List<String?>>? = null; var fsent = 0L
         fun dcOpen() = !dead && dc?.state() == DataChannel.State.OPEN
         fun up(): Boolean { if (dead) return false; val st = pc.connectionState(); val ice = pc.iceConnectionState(); return st == PeerConnection.PeerConnectionState.CONNECTED || ice == PeerConnection.IceConnectionState.CONNECTED || ice == PeerConnection.IceConnectionState.COMPLETED }
     }
@@ -329,7 +330,7 @@ class Engine(
                 if (boss && !p.authSent) { p.authSent = true; sendState(p) }
             }
         }
-        pickWatch(true); mapFwd()
+        pickWatch(true); forward(); mapFwd()
     }
     private fun hop(id: String): Person? { val h = Hub.nextHop(R, me, id); return if (h != null && h != id) people[h] else null }
     private fun linkUp(p: Person?) = p?.link?.dcOpen() == true
@@ -337,7 +338,73 @@ class Engine(
         val L = p.link ?: return; if (!L.offerer || L.slots || L.dead) return
         L.slots = true
         for (k in 0 until A + V) { val kind = if (k < A) MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO else MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO; L.tx!!.add(prepTx(L, L.pc.addTransceiver(kind, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)), p.id, false)) }
-        go { offer(p) }
+        go { offer(p) }; forward()
+    }
+    // ---------- carrying others (rules 2 can make this phone a carrier, like any computer) ----------
+    /** where what I have of O came from: their own link, the device that passed them on, or the way towards them */
+    private fun cameFrom(O: Person): String? { if (linkUp(O)) return O.id; fwd[O.id]?.via?.let { return it }; return hop(O.id)?.id }
+    /** do I pass what came from X on to my link T? Never back where it came from; between the devices at the top (linked
+     *  to each other anyway) only what came up from below me */
+    private fun passTo(T: String, X: String?): Boolean { if (X == null || X == T) return false; if (Hub.isCore(R, me) && Hub.isCore(R, T)) return R.parent[X] == me; return true }
+    private fun live(t: MediaStreamTrack?) = t != null && runCatching { t.state() == MediaStreamTrack.State.LIVE }.getOrDefault(false)
+    private fun srcAudio(O: Person?): AudioTrack? {
+        if (O == null) return null
+        if (linkUp(O)) { val tr = O.link?.tx?.getOrNull(0)?.receiver?.track() as? AudioTrack; return if (live(tr)) tr else null }
+        return fwd[O.id]?.mic
+    }
+    private fun srcVideo(item: String): VideoTrack? {
+        val id = item.substringBefore(':'); val s = item.contains(':'); val O = people[id] ?: return null
+        if (linkUp(O)) { val tr = if (s) O.screen else O.cam; return if (live(tr)) tr else null }
+        val f = fwd[id] ?: return null; return if (s) f.screen else f.cam
+    }
+    /** what goes into the extra lanes of each of my links, when this phone carries others */
+    private fun forward() {
+        if (closed) return
+        val t = now()
+        for (T in people.values.toList()) {
+            val L = T.link; val tx = L?.tx; if (L == null || L.dead || tx == null || tx.size < 3 + A + V) continue
+            var voices: List<String> = emptyList(); var pics: List<String> = emptyList()
+            if (R.on) {
+                val from = people.values.filter { O -> O.id != T.id && passTo(T.id, cameFrom(O)) }
+                voices = from.filter { it.st.mic && srcAudio(it) != null }.sortedWith { a, b -> val d = (speaking[b.id] ?: 0L).compareTo(speaking[a.id] ?: 0L); if (d != 0) d else a.j.compareTo(b.j) }.map { it.id }
+                val ok = from.map { it.id }.toSet()
+                pics = T.fwdWant.filter { it.substringBefore(':') in ok && srcVideo(it) != null }.sortedBy { if (it.endsWith(":s")) 0 else 1 }
+            }
+            val old = L.fmap ?: (emptyList<String?>() to emptyList())
+            val a = Hub.place(old.first, voices, A); val v = Hub.place(old.second, pics, V)
+            for (k in 0 until A) { val tr = a[k]?.let { srcAudio(people[it]) }; val s = tx[3 + k].sender; if (s.track() !== tr) runCatching { s.setTrack(tr, false) } }
+            for (k in 0 until V) {
+                val tr = v[k]?.let { srcVideo(it) }; val s = tx[3 + A + k].sender
+                if (s.track() !== tr) { runCatching { s.setTrack(tr, false) }; tuneFwd(s, v[k]?.endsWith(":s") == true) }
+            }
+            if (a != old.first || v != old.second || L.fsent == 0L || t - L.fsent > 10_000) {
+                L.fmap = a to v; L.fsent = t
+                ctl(T, JSONObject().put("t", "slots").put("a", JSONArray(a.map { it ?: JSONObject.NULL })).put("v", JSONArray(v.map { it ?: JSONObject.NULL })))
+            }
+        }
+    }
+    /** a lane that passes on a shared screen: sharp and quick; a camera: small */
+    private fun tuneFwd(s: org.webrtc.RtpSender, screen: Boolean) = runCatching {
+        val q = s.parameters; val e = q.encodings.firstOrNull() ?: return@runCatching
+        e.maxBitrateBps = if (screen) 1_000_000 else 220_000; e.maxFramerate = if (screen) 15 else 20
+        if (screen) q.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+        s.parameters = q
+    }
+    /** a carrier passes on what one of its links said to everyone: from one it carries to all my other links, from anyone
+     *  else to those I carry only (so nothing goes round in circles) */
+    private fun passOn(X: String, O: String, m: JSONObject) {
+        if (m.optString("t") !in RELAYED) return
+        if (!R.on) return
+        if (m.optString("t") == "d" && isBoss(people[O])) return     // a host's poll goes sealed to everyone already
+        for (T in people.values.toList()) {
+            if (T.id == X || T.id == O || !linkUp(T)) continue
+            if (passTo(T.id, X)) ctl(T, JSONObject().put("t", "via").put("f", O).put("m", m))
+        }
+    }
+    /** a carrier tells a new link what everyone it passes on is doing, so a phone sees the whole call at once */
+    private fun replay(T: Person) {
+        if (!R.on) return
+        for (O in people.values) { val st = O.lastState ?: continue; if (O.id != T.id && passTo(T.id, cameFrom(O))) ctl(T, JSONObject().put("t", "via").put("f", O.id).put("m", st)) }
     }
     /** what comes passed on to this phone, by person (from the lane maps the hub sends) */
     private fun mapFwd() {
@@ -422,7 +489,7 @@ class Engine(
             override fun onStateChange() = go {
                 if (L.dead) return@go
                 when (dc.state()) {
-                    DataChannel.State.OPEN -> { sendState(p); pickWatch(true); val q = ArrayList(L.dcq); L.dcq.clear(); for (x in q) ctl(p, x); changed(); emit("peer-ready", p.id) }
+                    DataChannel.State.OPEN -> { sendState(p); replay(p); pickWatch(true); forward(); val q = ArrayList(L.dcq); L.dcq.clear(); for (x in q) ctl(p, x); changed(); emit("peer-ready", p.id) }
                     DataChannel.State.CLOSED -> if (p.link === L && p.away != 0L) depart(p.id)
                     else -> {}
                 }
@@ -494,7 +561,7 @@ class Engine(
                     val add = all.drop(had).mapIndexed { k, tx -> val i = had + k; tx.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV; prepTx(L, tx, p.id, i == 2) }
                     L.tx = ((L.tx ?: mutableListOf()) + add).toMutableList()
                     L.slots = L.tx!!.size >= 3 + A + V
-                    if (had == 0) fillLanes(p)
+                    if (had == 0) fillLanes(p) else forward()
                 }
                 for (c in L.cands.toList()) L.pc.addIceCandidate(c); L.cands.clear()
                 val a = create(L.pc, false) ?: return
@@ -557,6 +624,7 @@ class Engine(
             if (L.offerer && bad > 20_000) makeLink(p, true)
         }
         for (p in people.values) { val L = p.link; if (L != null && !L.dead && L.pc.connectionState() == PeerConnection.PeerConnectionState.CONNECTED) { L.everUp = true; p.everUp = true } }
+        if (R.on) forward()
         checkStuck(t)
         changed()
     }
@@ -704,7 +772,7 @@ class Engine(
                     if (relayed) { relay.unsent += d; relay.total += d }
                     L.relayed = relayed; L.bytes = n
                     if (state.screen && p.wantsMyScreen) fitScreen(p, room)
-                    if (moved) pickWatch()
+                    if (moved) { pickWatch(); if (R.on) forward() }
                 }
             }
         }
@@ -767,6 +835,7 @@ class Engine(
         if (t == "scmd") return
         if (via && t !in RELAYED) return
         val fromHost = !via && p.host; val fromBoss = !via && isBoss(p); val overMe = fromHost || !boss
+        if (direct && !truthy(m.opt("one"))) passOn(p.id, p.id, m)       // a carrier passes it on to those not linked with them
         when (t) {
             "bye" -> depart(p.id, "gone")
             "state" -> {
@@ -776,6 +845,7 @@ class Engine(
                     rec = if (fromBoss) (if (m.opt("rec") == "paused") "paused" else if (truthy(m.opt("rec"))) "on" else "") else if (via) was.rec else "",
                     notes = if (fromBoss) truthy(m.opt("notes")) else if (via) was.notes else false, cc = if (fromBoss) truthy(m.opt("cc")) else if (via) was.cc else false)
                 if (direct) p.lastState = m
+                else if (via) p.lastState = JSONObject(m.toString()).apply { for (k in listOf("rec", "notes", "cc", "co", "cams", "video")) remove(k) }
                 if (fromBoss && was.rec != p.st.rec) emit("rec", JSONObject().put("who", if (p.host) "The host" else "${p.n ?: "A co-host"} (co-host)").put("rec", p.st.rec).put("was", was.rec))
                 if (fromHost) fromHostState(m)
                 if (p.st.ask && !was.ask && boss) emit("cam-ask", p.n ?: "Someone")
@@ -802,7 +872,13 @@ class Engine(
         val way = hop(f)
         if (f != X.id && (way?.id ?: Hub.nextHop(R, me, f)) != X.id) return
         val to = v.opt("to") as? String
-        if (to != null && to != me) return            // a phone never passes things on
+        if (to != null && to != me) {                  // for someone else: onwards (a few steps at most)
+            val T = people[to]; val h = v.optInt("h", 0)
+            if (T != null && linkUp(T) && T !== X) ctl(T, JSONObject().put("t", "via").put("f", f).put("to", to).put("m", m))
+            else if (h < 10) { val fw = hop(to); if (fw != null && fw !== X && linkUp(fw)) ctl(fw, JSONObject().put("t", "via").put("f", f).put("to", to).put("m", m).put("h", h + 1)) }
+            return
+        }
+        if (to == null) passOn(X.id, f, m)
         onCtl(O, m, via = true)
     }
     private fun onHubCtl(p: Person, m: JSONObject) {
@@ -811,7 +887,7 @@ class Engine(
             fun ids(x: JSONArray?, n: Int) = List(n) { k -> (x?.opt(k) as? String)?.take(80) }
             L.rmap = ids(m.optJSONArray("a"), A) to ids(m.optJSONArray("v"), V); mapFwd()
         } else {
-            val w = m.optJSONArray("w"); p.fwdWant = if (w == null) emptyList() else (0 until w.length()).mapNotNull { w.opt(it) as? String }.filter { people.containsKey(it.split(':')[0]) }.take(12)
+            val w = m.optJSONArray("w"); p.fwdWant = if (w == null) emptyList() else (0 until w.length()).mapNotNull { w.opt(it) as? String }.filter { people.containsKey(it.split(':')[0]) }.take(12).let { w2 -> if (w2 != p.fwdWant) { p.fwdWant = w2; pickWatch(true); forward() }; p.fwdWant }
         }
     }
 
