@@ -222,7 +222,7 @@ class Meeting : ComponentActivity() {
 
     // read here, outside the measured part, so every change redraws the page
     private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err }
-    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen ; c.blur }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen ; c.blur ; c.br; c.inRoom; c.brMake; c.brN; c.brMins; c.brBusy }
 
     private suspend fun load() {
         val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
@@ -353,6 +353,7 @@ class Meeting : ComponentActivity() {
         c.pro = info.opt("pro") != false; c.videoSwitch = info.optBoolean("videoSwitch")
         c.toolsNew = prefs.getString("meet-tools-seen", null) != "1"
         c.saver = rs.saver; c.noise = rs.noise; c.blur = rs.blur
+        c.inRoom = nextRoom; nextRoom = 0; c.br = info.optJSONObject("breakout"); brSeen = c.br?.optLong("v") ?: 0L; brEnding = false
         monthCarried = 0L; c.monthBytes = month(0)
         cs = c; live = this
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -371,7 +372,7 @@ class Meeting : ComponentActivity() {
         e.start(rs.mic, rs.cam)
         if (info.optBoolean("back")) lifecycleScope.launch { delay(300); toast(c, "You\u2019re back in the main room.") }
         watchNetwork(e)
-        lifecycleScope.launch { while (cs === c) { e.snapshot { s -> runOnUiThread { if (cs === c) fill(c, s) } }; c.now = System.currentTimeMillis(); delay(500) } }
+        lifecycleScope.launch { while (cs === c) { e.snapshot { s -> runOnUiThread { if (cs === c) fill(c, s) } }; c.now = System.currentTimeMillis(); brTick(c); delay(500) } }
     }
 
     /** the call's state onto the screen, twice a second */
@@ -424,8 +425,8 @@ class Meeting : ComponentActivity() {
             "host-gone" -> toast(c, "The host hasn\u2019t come back yet. The meeting carries on.")
             "mic-lost" -> toast(c, "Your phone stopped the microphone. Tap Unmute to talk again.")
             "error" -> toast(c, if (d == "cam") "Your camera couldn\u2019t start. Close other apps using it, then try again." else "Your microphone couldn\u2019t start. Close other apps using it, then try again.")
-            "breakout" -> {}   // breakout rooms come with the host tools
-            "closed" -> ended(c, d as? String ?: "left")
+            "breakout" -> brArrived(c, d as? JSONObject)
+            "closed" -> if (d == "ended" && c.inRoom != 0 && moving == null) moveTo(c, 0, true) else ended(c, d as? String ?: "left")   // a small room closed: back to the main room (or the ended page)
         }
     }
     private fun toast(c: CallState, text: String) {
@@ -442,7 +443,7 @@ class Meeting : ComponentActivity() {
         if (cs !== c) return
         notesWho = if (c.host) null else engine?.let { it.me to it.info.optString("seat") }
         if (recorder != null || noter != null) {   // a recording is saved first (held 10 minutes when the host only left)
-            val hold = why == "left" || why == "elsewhere"
+            val hold = (why == "left" || why == "elsewhere") && moving == null
             stopAll(c, hold) { notes -> rs.notesReady = (notes || hadNotes) && canNotes(c); rs.boss = c.boss; rs.held = com.olexweb.meet.app.call.RecHold.heldFor(c.code)?.until ?: 0L }
         } else { rs.notesReady = hadNotes && canNotes(c); rs.boss = c.boss; rs.held = com.olexweb.meet.app.call.RecHold.heldFor(c.code)?.until ?: 0L }
         com.olexweb.meet.app.call.Tap.micOn = false
@@ -451,6 +452,11 @@ class Meeting : ComponentActivity() {
         cs = null; engine = null; live = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CallService.stop(this); unwatchNetwork()
+        val mv = moving; moving = null
+        if (mv != null && why != "removed" && why != "elsewhere") {   // breakout rooms: the same screen, another room
+            rs.mic = mv.mic; rs.cam = mv.cam; nextRoom = mv.k
+            val d = dev; if (d != null) { startCall(mv.next, d, mv.name); return }
+        }
         when (why) {
             "moved" -> { rs.phase = "joining"; join(false) }
             "full" -> { rs.phase = "lobby"; rs.error = "This call is full (5,000 people)." }
@@ -532,6 +538,9 @@ class Meeting : ComponentActivity() {
             share = { c.pop = null; toggleShare(c) },
             full = { full(c, !c.zoom.full) },
             mini = { c.pop = null; openMini() },
+            moveTo = { k -> moveTo(c, k) }, brStart = { breakout(c) }, brEnd = { breakoutEnd(c) },
+            brMins = { val opts = listOf(5, 10, 15, 20, 30, 45, 60)
+                android.app.AlertDialog.Builder(this).setSingleChoiceItems(opts.map { "$it minutes" }.toTypedArray(), opts.indexOf(c.brMins)) { dlg, i -> c.brMins = opts[i]; dlg.dismiss() }.show() },
             muPick = { runCatching { musicPick.launch(arrayOf("audio/*")) } },
             muToggle = { val M = com.olexweb.meet.app.call.Music
                 if (c.muPlaying) { M.pause(); c.muPlaying = false } else if (c.muList.isNotEmpty()) { if (!M.on) { musicOn(c); musicPlay(c) } else if (M.playing || c.muI >= c.muList.size) musicPlay(c) else { M.resume(); c.muPlaying = true } } },
@@ -663,6 +672,64 @@ class Meeting : ComponentActivity() {
                 val f = java.io.File(cacheDir, "dl.txt"); f.writeText(text)
                 val ok = runCatching { com.olexweb.meet.app.call.Recorder.save(this, f, name, mime) }.isSuccess; f.delete()
                 say(if (ok) "Saved in Downloads: $name" else "That didn\u2019t save. Try again.") } })
+
+    // ---------- breakout rooms (P2PRoom moveTo, brRef, breakout, breakoutEnd) ----------
+    private class Move(val k: Int, val mic: Boolean, val cam: Boolean, val next: JSONObject, val name: String)
+    private var moving: Move? = null
+    private var nextRoom = 0
+    private var brSeen = 0L; private var brEnding = false
+    /** Olexweb gives a ticket for the other room; this call ends and the screen starts again in that room */
+    private fun moveTo(c: CallState, k: Int, fromEnded: Boolean = false) {
+        if (moving != null || (k == c.inRoom && !fromEnded)) return
+        val e = engine; val d = dev ?: return
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet", JSONObject().put("code", c.code).put("name", e?.name ?: rs.name).put("room", k).put("as", e?.me).put("seat", e?.info?.opt("seat")).put("key", d.pub).put("v", 2)) } }
+            val j = r.getOrNull()
+            if (j == null || j.optString("engine") != "p2p") {
+                if (fromEnded) { ended(c, "ended"); return@launch }   // the whole meeting ended
+                toast(c, (r.exceptionOrNull() as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: (if (j != null) j.optString("error").ifEmpty { null } else null) ?: "Couldn\u2019t move rooms. Try again."); return@launch
+            }
+            val info = e?.info ?: JSONObject()
+            val next = JSONObject(info.toString()); for (key in j.keys()) next.put(key, j.get(key))
+            next.put("speaker", j.opt("speaker") ?: info.opt("speaker")); next.put("cohosts", org.json.JSONArray(c.people.filter { it.co }.map { it.id }))
+            c.br?.let { next.put("breakout", it) } ?: next.remove("breakout"); next.put("back", k == 0 && c.inRoom != 0)
+            val me = c.people.firstOrNull { it.me }
+            moving = Move(k, me?.mic == true, me?.camOn == true, next, e?.name ?: rs.name)
+            if (fromEnded) ended(c, "room") else e?.leave("left")
+        }
+    }
+    private fun brArrived(c: CallState, b: JSONObject?) {
+        if (b == null) { val had = c.br != null; c.br = null; if (c.inRoom != 0 && moving == null) { toast(c, "Breakout rooms are closed. Back to the main room."); moveTo(c, 0) }; if (!had) return; return }
+        c.br = b
+        val v = b.optLong("v"); if (v == brSeen) return
+        brSeen = v
+        val k = b.optJSONObject("assign")?.optInt(engine?.me ?: "", 0) ?: 0
+        if (k != 0 && c.inRoom == 0) { toast(c, "Breakout rooms are open. Taking you to Room $k."); lifecycleScope.launch { delay(1500); if (cs === c) moveTo(c, k) } }
+    }
+    private fun breakout(c: CallState) {
+        c.brBusy = true
+        lifecycleScope.launch {
+            val body = JSONObject().put("code", c.code).put("action", "breakout").put("rooms", c.brN).put("minutes", c.brMins)
+            if (!c.host) engine?.let { body.put("as", it.me).put("seat", it.info.opt("seat")) }
+            val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", body) } }
+            c.brBusy = false
+            r.onSuccess { j -> val b = j.optJSONObject("breakout"); c.brMake = false; if (b != null) { brSeen = b.optLong("v"); c.br = b; engine?.sendBreakout(b) }; toast(c, "${j.optInt("people")} people are going into ${j.optInt("rooms")} rooms.") }
+                .onFailure { toast(c, (it as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "Breakout rooms couldn\u2019t open. Try again.") }
+        }
+    }
+    private fun breakoutEnd(c: CallState) = lifecycleScope.launch {
+        val body = JSONObject().put("code", c.code).put("action", "breakout-end")
+        if (!c.host) engine?.let { body.put("as", it.me).put("seat", it.info.opt("seat")) }
+        val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", body) } }
+        r.onSuccess { c.br = null; engine?.sendBreakout(null); if (c.inRoom != 0) moveTo(c, 0) }
+            .onFailure { toast(c, (it as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "Couldn\u2019t bring everyone back. Try again.") }
+    }
+    /** the host's phone closes the rooms when time's up; anyone still in a small room 20 s later goes back by themselves */
+    private fun brTick(c: CallState) {
+        val b = c.br ?: return; val left = b.optLong("until") - System.currentTimeMillis()
+        if (left < 0 && c.host && c.inRoom == 0 && !brEnding) { brEnding = true; breakoutEnd(c) }
+        else if (left < -20_000 && c.inRoom != 0) moveTo(c, 0)
+    }
 
     private fun hostDo(c: CallState, what: String, p: CallPerson) {
         val e = engine ?: return

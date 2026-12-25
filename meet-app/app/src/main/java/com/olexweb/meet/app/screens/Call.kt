@@ -87,6 +87,9 @@ class CallState(val code: String, val title: String, val link: String) {
     class Why(val title: String, val text: String, val steps: List<String> = emptyList(), val actions: List<Triple<String, Boolean, () -> Unit>> = emptyList())
     var why by mutableStateOf<Why?>(null)
     // Music.jsx MusicBox: 0 off, 1 the box is open, 2 playing with the box hidden
+    // breakout rooms (P2PRoom br, brMake, inRoom)
+    var br by mutableStateOf<org.json.JSONObject?>(null); var inRoom by mutableStateOf(0); var brMake by mutableStateOf(false)
+    var brN by mutableStateOf(2); var brMins by mutableStateOf(10); var brBusy by mutableStateOf(false)
     var music by mutableStateOf(0)
     var muList by mutableStateOf<List<Pair<Any, String>>>(emptyList()); var muI by mutableStateOf(0); var muPlaying by mutableStateOf(false)
     var muVol by mutableStateOf(35); var muDuck by mutableStateOf(true); var muListen by mutableStateOf(false)
@@ -108,6 +111,7 @@ class CallActions(
     val rec: () -> Unit = {}, val recPause: () -> Unit = {}, val recGo: (Boolean) -> Unit = {}, val aiNotes: () -> Unit = {}, val makeNotes: () -> Unit = {},
     val notesA: NotesActions = NotesActions(),
     val muPick: () -> Unit = {}, val muToggle: () -> Unit = {}, val muNext: () -> Unit = {}, val muVol: (Int) -> Unit = {}, val muDuck: (Boolean) -> Unit = {}, val muListen: (Boolean) -> Unit = {}, val muStop: () -> Unit = {},
+    val moveTo: (Int) -> Unit = {}, val brStart: () -> Unit = {}, val brEnd: () -> Unit = {}, val brMins: () -> Unit = {},
     val soon: (String) -> Unit = {},
 )
 
@@ -264,6 +268,18 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
         i("mt.weak", ""); t("Someone\u2019s connection is weak.")
         if (!s.saver) { t(" "); h("button", "mt-link", click = a.saver) { t("Turn on Data saver") }; t(" to keep voices clear.") } else t(" Voices come first.")
     }
+    val br = s.br
+    if (br != null || s.inRoom != 0) h("div", "mt-banner mt-brbar", attrs = mapOf("role" to "status")) {
+        h("span") {
+            h("b") { t(if (s.inRoom != 0) "Room ${s.inRoom}" else "Breakout rooms are open") }
+            if (br != null) { val left = br.optLong("until") - s.now; t(" \u00b7 ${maxOf(0, Math.floorDiv(left, 60000L))}:${maxOf(0, Math.floorDiv(left, 1000L) % 60).toString().padStart(2, '0')} left") }
+        }
+        if (boss && br != null) h("span", "mt-brrooms") {
+            if (s.inRoom != 0) h("button", "mt-link", click = { a.moveTo(0) }) { t("Main room") }
+            for (k in 1..br.optInt("n")) if (k != s.inRoom) h("button", "mt-link", click = { a.moveTo(k) }) { t("Room $k") }
+            if (host) h("button", "mt-link", click = a.brEnd) { t("Bring everyone back") }
+        }
+    }
     if (boss && s.notesReady) h("p", "mt-banner", attrs = mapOf("role" to "status")) {
         t("Your recording is ready for AI notes. "); h("button", "mt-link", click = a.makeNotes) { t("Make AI notes") }
         h("button", "mt-x mt-x-sm", attrs = mapOf("aria-label" to "Hide"), click = { s.notesReady = false }) { i("mt.close", "") }
@@ -397,7 +413,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 if (canSpeak) item("mt.wave", "Noise cancellation" + if (s.noise) ": on" else "", role = "menuitemcheckbox", checked = s.noise, go = a.noise)
                 if (camOk) item("mt.blur", "Blur background" + if (s.blur) ": on" else "", role = "menuitemcheckbox", checked = s.blur, go = a.blur)
                 if (boss) {
-                    item("mt.people", "Breakout rooms", go = { a.soon("Breakout rooms") }, pro = true)
+                    if (s.br == null && s.inRoom == 0) item("mt.people", "Breakout rooms", go = { if (!s.pro) s.proAsk = "Breakout rooms" else { s.brN = minOf(20, maxOf(2, Math.round((all.size - 1) / 4.0).toInt().takeIf { it > 0 } ?: 2)); s.brMins = 10; s.brMake = true } }, pro = true)
                     item("mt.wave", "Background music", go = { if (!s.pro && s.music == 0) s.proAsk = "Background music" else s.music = 1 }, pro = s.music == 0)
                     item("mt.chat", "Share a file", go = { a.panel("chat"); if (s.pro) a.pickFile() else s.proAsk = "Sharing files" }, pro = true)
                     item("mt.people", "Poll or quiz", go = { if (!s.pro) s.proAsk = "Polls and quizzes" else s.pollMake = true }, pro = true)
@@ -481,6 +497,24 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             h("div", "mt-col") {
                 h("button", "mt-btn mt-go", click = { if (s.live?.openPoll(s.pmQ, s.pmOpts, s.pmQuiz, s.pmAnswer) == true) { s.pollMake = false; s.pmQ = ""; s.pmOpts = listOf("", ""); s.pmQuiz = false; s.pmAnswer = 0 } }) { t("Start") }
                 h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = { s.pollMake = false }) { t("Cancel") }
+            }
+        }
+    }
+    // MeetRoom.jsx BreakoutMaker
+    if (s.brMake) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "br-h"), click = { s.brMake = false }) {
+        h("form", "mt-card mt-dialog lv-make", click = {}) {
+            val count = all.size - 1
+            h("h2", "mt-h2", attrs = mapOf("id" to "br-h")) { t("Breakout rooms") }
+            h("p", "mt-p") { t("Everyone except you and your co-hosts is shared out at random. They come back by themselves when time is up, or when you bring everyone back. You can visit any room.") }
+            h("label", "mt-lab", attrs = mapOf("for" to "br-n")) { t("Rooms") }
+            h("input", "mt-in", attrs = mapOf("id" to "br-n", "type" to "number", "min" to "2", "max" to "20", "value" to s.brN.toString())).field = Field(s.brN.toString(), "number", { v -> s.brN = v.filter { it.isDigit() }.take(3).toIntOrNull() ?: 0 }, null, "br-n")
+            h("small", "mt-hint") { t(if (count > 0) "About ${maxOf(1, Math.round(count.toDouble() / maxOf(2, s.brN)).toInt())} people in each room." else "Nobody else is here yet.") }
+            h("label", "mt-lab", attrs = mapOf("for" to "br-m")) { t("For how long") }
+            h("select", "mt-in", attrs = mapOf("id" to "br-m", "value" to "${s.brMins} minutes", "options" to listOf(5, 10, 15, 20, 30, 45, 60).joinToString("\n") { "$it minutes" }), click = a.brMins)
+            h("div", "mt-col") {
+                val off = s.brBusy || count < 1
+                h("button", "mt-btn mt-go", attrs = if (off) mapOf("disabled" to "") else emptyMap(), click = if (off) null else a.brStart) { t(if (s.brBusy) "Opening\u2026" else "Open the rooms") }
+                h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = { s.brMake = false }) { t("Cancel") }
             }
         }
     }
