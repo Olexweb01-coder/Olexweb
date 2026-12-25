@@ -40,6 +40,15 @@ object Keys {
         val spec = ECPublicKeySpec(ECPoint(BigInteger(1, b.copyOfRange(1, 33)), BigInteger(1, b.copyOfRange(33, 65))), params)
         return KeyFactory.getInstance("EC").generatePublic(spec) as ECPublicKey
     }
+    /** Olexweb's signature on a host's command for other cells of a big event (P-256, SHA-256, r||s as WebCrypto gives it) */
+    fun verifyCmd(rawPub: String, s: String, sig: String): Boolean = runCatching {
+        val rs = unb64u(sig); require(rs.size == 64)
+        fun der(x: ByteArray): ByteArray { var i = 0; while (i < x.size - 1 && x[i] == 0.toByte()) i++; val t = x.copyOfRange(i, x.size); return if (t[0] < 0) byteArrayOf(0) + t else t }
+        val r = der(rs.copyOfRange(0, 32)); val ss = der(rs.copyOfRange(32, 64))
+        val body = byteArrayOf(2, r.size.toByte()) + r + byteArrayOf(2, ss.size.toByte()) + ss
+        val d = byteArrayOf(0x30, body.size.toByte()) + body
+        java.security.Signature.getInstance("SHA256withECDSA").run { initVerify(pubKey(rawPub, params)); update(s.toByteArray()); verify(d) }
+    }.getOrDefault(false)
     private val params by lazy { (KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair().public as ECPublicKey).params }
     private fun pairKey(me: Device, theirPub: String, info: String): SecretKeySpec = me.pairs.getOrPut("$info|$theirPub") {
         if (me.pairs.size > 4000) me.pairs.clear()

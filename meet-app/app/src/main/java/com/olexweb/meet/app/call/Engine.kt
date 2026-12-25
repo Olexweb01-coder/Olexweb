@@ -49,6 +49,8 @@ import kotlin.coroutines.suspendCoroutine
 class Engine(
     private val api: Api, val info: JSONObject, private val dev: Keys.Device, val name: String, val code: String,
     private val phoneLike: Boolean = true, fxNoise: Boolean = true,
+    /** quiet: a big event's bridge room (Bridge.kt): no check-ins, never moves; lanes: always the extra lanes */
+    val quiet: Boolean = false, val lanes: Boolean = false,
     private val onEvent: (String, Any?) -> Unit,
 ) {
     companion object {
@@ -127,6 +129,7 @@ class Engine(
         var link: Link? = null; var st = St(); var lastState: JSONObject? = null
         var mic: AudioTrack? = null; var cam: VideoTrack? = null; var screen: VideoTrack? = null
         var wantsMyCam = false; var wantsMyScreen = true; var iWatch = false; val since = now(); var need = true; var fwdWant: List<String> = emptyList()
+        var remote = false; var seen = 0L
         var iStart = false; var away = 0L; var keyOk: Boolean? = null; var keyChanged = false
         var sentWant: Boolean? = null; var iWatchScreen: Boolean? = null; var wantSent: String? = null; var everUp = false; var level = 0.0; var authSent = false
         val j get() = card.optDouble("j", 0.0)
@@ -164,6 +167,16 @@ class Engine(
     private class Fwd(var mic: AudioTrack? = null, var cam: VideoTrack? = null, var screen: VideoTrack? = null, var via: String? = null, var link: Link? = null, var lane: Int = -1)
     private var fwd = HashMap<String, Fwd>()
     private val early = HashMap<String, MutableList<Pair<JSONObject, Long>>>()
+    // big events (Bridge.kt): people in other cells ("remote", reached through this cell's bridge), voices and pictures the
+    // bridge hands in (ext), what the bridge hands out (onOut), signed host commands already seen
+    class Ext(val mic: AudioTrack?, val cam: VideoTrack?, val screen: VideoTrack?, val level: Double = 0.0)
+    internal var ext = HashMap<String, Ext>(); internal var extNeed: Set<String>? = null
+    internal var onOut: ((String, JSONObject, String?) -> Unit)? = null; internal var onIn: ((String, JSONObject, String?, String) -> Unit)? = null
+    internal var leftFn: ((String) -> Unit)? = null
+    internal var bridgeId: String? = null; private var seenSig = LinkedHashSet<String>(); private var cellsSeen = 0
+    private var bridge: Bridge? = null
+    /** tracks lent by the cell to its bridge room (never stopped here) */
+    internal var lentMic: AudioTrack? = null; internal var lentCam: VideoTrack? = null; internal var lentScreen: VideoTrack? = null
     private var lastPick = 0L; private var startedAt = 0L; private var moving = false; private var stuckOk = 0L
     private var tries = 0; private var ws: Socket? = null; private var pongAt = 0L
     // the meeting key
@@ -199,6 +212,7 @@ class Engine(
         startedAt = now()
         if (micOn && state.speak) setMicNow(true)
         if (camOn && state.speak) setCamNow(true)
+        if (info.optJSONObject("event") != null && !quiet) bridge = Bridge(this)
         connectSignal()
         every(500) { levels() }
         every(1000) { watchLinks() }
@@ -217,6 +231,7 @@ class Engine(
         closed = true; endedWhy = why
         val links = people.values.toList()
         later(300) { for (p in links) dropLink(p) }
+        bridge?.stop(); bridge = null
         mic?.stop(); mic = null; cam?.stop(); cam = null; screenStop?.let { runCatching { it() } }; screenStop = null; screenTrack = null
         runCatching { ws?.close(1000, "Bye") }
         emit("closed", why)
@@ -306,8 +321,9 @@ class Engine(
     }
     private fun depart(id: String, why: String = "drop") {
         val p = people[id] ?: return
-        if (p.host) hostAway = if (why == "gone") null else (p.n ?: "The host") to now()
-        dropLink(p); people.remove(id); speaking.remove(id); fwd.remove(id)
+        if (p.host && !p.remote) hostAway = if (why == "gone") null else (p.n ?: "The host") to now()
+        dropLink(p); people.remove(id); speaking.remove(id); fwd.remove(id); ext.remove(id)
+        leftFn?.let { runCatching { it(id) } }
         if (pinned == id) pinned = null
         emit("left", p.n ?: "Guest"); keysChanged(); changed()
     }
@@ -318,22 +334,46 @@ class Engine(
         if (closed) return
         R = Hub.roles(cards())
         val t = now()
+        bridgeId = if (event) Hub.electBridge(cards()) else null
         for (p in people.values.toList()) {
-            p.need = Hub.linked(R, me, p.id)
+            p.need = !p.remote && Hub.linked(R, me, p.id)
             val L = p.link
             if (p.need) {
                 if (L != null) L.unneeded = 0
                 if (p.iStart && (L == null || L.dead)) makeLink(p, true)
-                else if (L != null && L.offerer && !L.slots && Hub.slotted(R, me, p.id)) addSlots(p)
+                else if (L != null && L.offerer && !L.slots && wideLink(p.id)) addSlots(p)
             } else {
                 if (L != null && L.unneeded == 0L) L.unneeded = t
-                if (boss && !p.authSent) { p.authSent = true; sendState(p) }
+                if (boss && !p.authSent && !p.remote) { p.authSent = true; sendState(p) }
             }
         }
         pickWatch(true); forward(); mapFwd()
     }
-    private fun hop(id: String): Person? { val h = Hub.nextHop(R, me, id); return if (h != null && h != id) people[h] else null }
-    private fun linkUp(p: Person?) = p?.link?.dcOpen() == true
+    private val event get() = info.optJSONObject("event") != null
+    // for Bridge.kt (each engine is only touched on its own thread: post hands work over)
+    internal fun post(fn: () -> Unit) { scope.launch { runCatching { fn() } } }
+    internal fun loop(ms: Long, fn: () -> Unit): Job = scope.launch { while (isActive) { delay(ms); runCatching { fn() } } }
+    internal fun twin(i: JSONObject, ev: (String, Any?) -> Unit) = Engine(api, i, dev, name, code, phoneLike, noise, quiet = true, lanes = true, onEvent = ev)
+    internal val micTrack get() = mic?.track
+    internal val screenOut get() = screenTrack
+    internal val cellCount get() = cells
+    internal fun speakingAt(id: String) = speaking[id] ?: 0L
+    internal fun heardAt(id: String, t: Long) { val was = speaking[id] ?: 0L; if (t > was) speaking[id] = t }
+    internal fun speakingNow(): Map<String, Long> = HashMap(speaking)
+    internal fun fwdList(): List<Pair<String, Ext>> = fwd.entries.filter { (id, _) -> people[id]?.let { it.remote || it.link == null } ?: true }.map { (id, f) -> id to Ext(f.mic, f.cam, f.screen) }
+    /** a link with a carrier (or a big event's bridge): extra lanes for what it passes on */
+    private fun wideLink(id: String) = lanes || Hub.slotted(R, me, id) || (event && (bridgeId == me || bridgeId == id))
+    internal val amBridge get() = bridgeId != null && bridgeId == me
+    private fun hop(id: String): Person? {
+        val p = people[id]
+        if (p != null && p.remote) {                    // someone in another cell: towards the bridge
+            if (amBridge) return null
+            val b = bridgeId?.let { people[it] } ?: return null; if (b.id == id) return null
+            return if (linkUp(b)) b else hop(b.id)
+        }
+        val h = Hub.nextHop(R, me, id); return if (h != null && h != id) people[h] else null
+    }
+    internal fun linkUp(p: Person?) = p?.link?.dcOpen() == true
     private fun addSlots(p: Person) {
         val L = p.link ?: return; if (!L.offerer || L.slots || L.dead) return
         L.slots = true
@@ -342,29 +382,31 @@ class Engine(
     }
     // ---------- carrying others (rules 2 can make this phone a carrier, like any computer) ----------
     /** where what I have of O came from: their own link, the device that passed them on, or the way towards them */
-    private fun cameFrom(O: Person): String? { if (linkUp(O)) return O.id; fwd[O.id]?.via?.let { return it }; return hop(O.id)?.id }
+    private fun cameFrom(O: Person): String? { if (linkUp(O)) return O.id; if (O.remote && ext.containsKey(O.id)) return "x"; fwd[O.id]?.via?.let { return it }; return hop(O.id)?.id }
     /** do I pass what came from X on to my link T? Never back where it came from; between the devices at the top (linked
      *  to each other anyway) only what came up from below me */
-    private fun passTo(T: String, X: String?): Boolean { if (X == null || X == T) return false; if (Hub.isCore(R, me) && Hub.isCore(R, T)) return R.parent[X] == me; return true }
+    private fun passTo(T: String, X: String?): Boolean { if (X == null || X == T) return false; if (X == "x") return true; if (Hub.isCore(R, me) && Hub.isCore(R, T)) return R.parent[X] == me; return true }
     private fun live(t: MediaStreamTrack?) = t != null && runCatching { t.state() == MediaStreamTrack.State.LIVE }.getOrDefault(false)
-    private fun srcAudio(O: Person?): AudioTrack? {
+    internal fun srcAudio(O: Person?): AudioTrack? {
         if (O == null) return null
+        if (O.remote) ext[O.id]?.let { e -> return if (live(e.mic)) e.mic else null }
         if (linkUp(O)) { val tr = O.link?.tx?.getOrNull(0)?.receiver?.track() as? AudioTrack; return if (live(tr)) tr else null }
         return fwd[O.id]?.mic
     }
-    private fun srcVideo(item: String): VideoTrack? {
+    internal fun srcVideo(item: String): VideoTrack? {
         val id = item.substringBefore(':'); val s = item.contains(':'); val O = people[id] ?: return null
+        if (O.remote) ext[id]?.let { e -> val tr = if (s) e.screen else e.cam; return if (live(tr)) tr else null }
         if (linkUp(O)) { val tr = if (s) O.screen else O.cam; return if (live(tr)) tr else null }
         val f = fwd[id] ?: return null; return if (s) f.screen else f.cam
     }
     /** what goes into the extra lanes of each of my links, when this phone carries others */
-    private fun forward() {
+    internal fun forward() {
         if (closed) return
-        val t = now()
+        val t = now(); val hub = R.on || lanes || ext.isNotEmpty()
         for (T in people.values.toList()) {
             val L = T.link; val tx = L?.tx; if (L == null || L.dead || tx == null || tx.size < 3 + A + V) continue
             var voices: List<String> = emptyList(); var pics: List<String> = emptyList()
-            if (R.on) {
+            if (hub) {
                 val from = people.values.filter { O -> O.id != T.id && passTo(T.id, cameFrom(O)) }
                 voices = from.filter { it.st.mic && srcAudio(it) != null }.sortedWith { a, b -> val d = (speaking[b.id] ?: 0L).compareTo(speaking[a.id] ?: 0L); if (d != 0) d else a.j.compareTo(b.j) }.map { it.id }
                 val ok = from.map { it.id }.toSet()
@@ -394,8 +436,9 @@ class Engine(
      *  else to those I carry only (so nothing goes round in circles) */
     private fun passOn(X: String, O: String, m: JSONObject) {
         if (m.optString("t") !in RELAYED) return
-        if (!R.on) return
-        if (m.optString("t") == "d" && isBoss(people[O])) return     // a host's poll goes sealed to everyone already
+        if (amBridge && X != "x") onOut?.let { it(O, m, null) }       // a big event: out to the other cells
+        if (!R.on && X != "x") return
+        if (m.optString("t") == "d" && isBoss(people[O]) && people[O]?.remote != true) return     // a host's poll goes sealed to everyone already
         for (T in people.values.toList()) {
             if (T.id == X || T.id == O || !linkUp(T)) continue
             if (passTo(T.id, X)) ctl(T, JSONObject().put("t", "via").put("f", O).put("m", m))
@@ -407,7 +450,7 @@ class Engine(
         for (O in people.values) { val st = O.lastState ?: continue; if (O.id != T.id && passTo(T.id, cameFrom(O))) ctl(T, JSONObject().put("t", "via").put("f", O.id).put("m", st)) }
     }
     /** what comes passed on to this phone, by person (from the lane maps the hub sends) */
-    private fun mapFwd() {
+    internal fun mapFwd() {
         val m = HashMap<String, Fwd>()
         for (X in people.values) {
             val L = X.link; if (L == null || L.dead) continue; val rm = L.rmap ?: continue; val tx = L.tx ?: continue
@@ -415,20 +458,26 @@ class Engine(
             rm.second.forEachIndexed { k, it -> val t = tx.getOrNull(3 + A + k); if (it != null && t != null) { val (id, s) = it.split(':').let { p -> p[0] to (p.getOrNull(1) != null) }; val e = m.getOrPut(id) { Fwd() }; if (s) e.screen = t.receiver.track() as? VideoTrack else e.cam = t.receiver.track() as? VideoTrack; if (e.via == null) e.via = X.id } }
         }
         fwd = m
-        for (p in people.values) { if (p.link != null && !p.link!!.dead) continue; val f = m[p.id]; p.mic = f?.mic; p.cam = f?.cam; p.screen = f?.screen }
+        for (p in people.values) {
+            if (p.link != null && !p.link!!.dead) continue
+            val e = if (p.remote) ext[p.id] else null
+            if (e != null) { p.mic = e.mic; p.cam = e.cam; p.screen = e.screen } else { val f = m[p.id]; p.mic = f?.mic; p.cam = f?.cam; p.screen = f?.screen }
+        }
         // a voice heard straight from the person is never played a second time through a hub
         for (X in people.values) { val L = X.link ?: continue; val tx = L.tx ?: continue; if (tx.size < 3 + A) continue
             for (k in 0 until A) { val id = L.rmap?.first?.getOrNull(k); (tx[3 + k].receiver.track() as? AudioTrack)?.setEnabled(id != null && !linkUp(people[id])) } }
         changed()
     }
+    private fun needed(): Set<String> { val need = HashSet(extNeed ?: emptySet()); for (T in people.values) need += T.fwdWant; return need }
     private fun askForward(keep: Set<String>) {
         val per = HashMap<String, MutableList<String>>()
         fun add(fw: String?, x: String) { if (fw == null) return; val l = per.getOrPut(fw) { ArrayList() }; if (x !in l) l += x }
+        val need = needed()                              // a carrier also asks for what its links asked for
         for (p in people.values) {
             if (linkUp(p)) continue
             val fw = hop(p.id)?.id
-            if (p.st.cam && p.id in keep) add(fw, p.id)
-            if (p.st.screen && !saver) add(fw, p.id + ":s")
+            if (p.st.cam && (p.id in keep || p.id in need)) add(fw, p.id)
+            if (p.st.screen && (!saver || (p.id + ":s") in need)) add(fw, p.id + ":s")
         }
         for (X in people.values) {
             if (!linkUp(X)) continue
@@ -500,7 +549,7 @@ class Engine(
             }
         })
         if (offerer) {
-            L.slots = Hub.slotted(R, me, p.id)
+            L.slots = wideLink(p.id)
             val au = MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO; val vi = MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO
             val kinds = listOf(au, vi, vi) + (if (L.slots) List(A) { au } + List(V) { vi } else emptyList())
             L.tx = kinds.mapIndexed { i, k -> prepTx(L, pc.addTransceiver(k, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)), p.id, i == 2) }.toMutableList()
@@ -608,6 +657,7 @@ class Engine(
         hostAway?.let { if (t - it.second > HOST_HOLD_MS) { hostAway = null; emit("host-gone") } }
         for (p in people.values.toList()) {
             val L = p.link
+            if (p.remote) { if (t - p.seen > 120_000 && !p.st.mic) dropRemote(p.id); continue }
             if (p.away != 0L && (t - p.away > 30_000 || (L != null && L.badSince != 0L && t - L.badSince > 4000) || (L == null && p.need))) { depart(p.id); continue }
             if (L == null) continue
             if (!p.need) { if (L.unneeded != 0L && t - L.unneeded > 4000) { dropLink(p); pickWatch(true) }; continue }
@@ -629,6 +679,7 @@ class Engine(
         changed()
     }
     private fun checkStuck(t: Long) {
+        if (quiet) return
         if (R.stuck && wsUp && !moving && !closed && t - (if (startedAt == 0L) t else startedAt) > 3000) return moveCall()
         if (moving || closed || !wsUp) { stuckOk = t; return }
         val okSince = if (stuckOk != 0L) stuckOk else if (startedAt != 0L) startedAt else t
@@ -660,12 +711,12 @@ class Engine(
     // ---------- lanes: voice, camera, screen ----------
     private fun fillLanes(p: Person) {
         val L = p.link ?: return; val tx = L.tx ?: return; if (tx.size < 3 || L.dead) return
-        tx[0].sender.setTrack(if (state.mic) mic?.track else null, false)
-        tx[1].sender.setTrack(if (state.cam && p.wantsMyCam && !saver) cam?.track else null, false)
-        tx[2].sender.setTrack(if (state.screen && p.wantsMyScreen) screenTrack else null, false)
+        tx[0].sender.setTrack(if (state.mic) lentMic ?: mic?.track else null, false)
+        tx[1].sender.setTrack(if (state.cam && p.wantsMyCam && !saver) lentCam ?: cam?.track else null, false)
+        tx[2].sender.setTrack(if (state.screen && p.wantsMyScreen) lentScreen ?: screenTrack else null, false)
         tuneVideo(p)
     }
-    private fun fillAll() { for (p in people.values) fillLanes(p) }
+    internal fun fillAll() { for (p in people.values) fillLanes(p) }
     private fun tuneVideo(p: Person) {
         val L = p.link ?: return; val tx = L.tx ?: return; if (L.dead) return
         val watchers = people.values.count { it.wantsMyCam }.coerceAtLeast(1)
@@ -783,7 +834,7 @@ class Engine(
     fun isSpeaking(id: String) = speaking[id]?.let { now() - it < 900 } == true
 
     /** whose camera this phone watches: the pinned person, then whoever spoke last, the host, then the rest; at most 4 */
-    private fun pickWatch(force: Boolean = false) {
+    internal fun pickWatch(force: Boolean = false) {
         if (force) lastPick = 0
         if (now() - lastPick < 1500) return
         lastPick = now()
@@ -791,21 +842,25 @@ class Engine(
         fun rank(p: Person): Double = (if (p.id == pinned) 1e15 else 0.0) + (speaking[p.id] ?: 0L).toDouble() + (if (p.host) 1e12 else 0.0) + (if (p.st.hand != 0L) 1e9 else 0.0)
         val max = if (saver) 0 else MAX_WATCH_PHONE
         val keep = cams.sortedByDescending { rank(it) }.take(max).map { it.id }.toSet()
+        val need = needed()                              // what those I carry (or the other cells) asked me to pass on
         for (p in people.values) {
             val want = p.id in keep; val screen = !saver || p.st.screen
             p.iWatch = want
             if (p.link == null) continue
-            if (want != p.sentWant || screen != p.iWatchScreen) { p.sentWant = want; p.iWatchScreen = screen; ctl(p, JSONObject().put("t", "want").put("cam", want).put("screen", screen)) }
+            val send = want || p.id in need; val sendScreen = screen || (p.id + ":s") in need
+            if (send != p.sentWant || sendScreen != p.iWatchScreen) { p.sentWant = send; p.iWatchScreen = sendScreen; ctl(p, JSONObject().put("t", "want").put("cam", send).put("screen", sendScreen)) }
         }
-        if (R.on) askForward(keep)
+        if (R.on || event) askForward(keep)
     }
 
     // ---------- the control channel ----------
-    private fun ctl(p: Person, o: JSONObject) {
+    internal fun ctl(p: Person, o: JSONObject) {
         val L = p.link; val t = o.optString("t")
         if (L == null || (!p.need && !linkUp(p))) {
             if (!p.need && t != "want" && t != "slots" && t != "want-fwd") {
-                if (boss && t in AUTH) sealCmd(p, o)
+                if (p.remote && boss && t in AUTH) { if (t != "state") signed(o, p.id) }   // another cell: Olexweb signs it
+                else if (p.remote && amBridge && onOut != null) { if (t !in RELAYED || t == "d") onOut?.invoke(me, o, p.id) }
+                else if (boss && t in AUTH) sealCmd(p, o)
                 else if (t !in RELAYED || t == "d") { val fw = hop(p.id); if (fw?.link != null) ctl(fw, JSONObject().put("t", "via").put("f", me).put("to", p.id).put("m", o)) }
             }
             if (L?.dc == null) return
@@ -813,11 +868,86 @@ class Engine(
         val dc = L.dc ?: return
         if (L.dcOpen()) runCatching { dc.send(DataChannel.Buffer(ByteBuffer.wrap(o.toString().toByteArray()), false)) } else if (L.dcq.size < 50) L.dcq += o
     }
-    private fun ctlAll(o: JSONObject) {
+    internal fun ctlAll(o: JSONObject) {
         for (p in people.values.toList()) {
             if (p.link != null && (p.need || linkUp(p))) ctl(p, o)
-            else if (!p.need && boss && o.optString("t") in AUTH) sealCmd(p, o)
+            else if (!p.need && !p.remote && boss && o.optString("t") in AUTH) sealCmd(p, o)
         }
+        if (event && cells > 1) {
+            if (boss && o.optString("t") in AUTH && o.optString("t") != "state") signed(o, null)   // the other cells: one signed copy for all
+            if (amBridge && o.optString("t") in RELAYED) onOut?.invoke(me, o, null)
+        }
+    }
+    // ---------- big events: other cells (Bridge.kt) ----------
+    private val cells get() = maxOf(info.optJSONObject("event")?.optInt("cells", 1) ?: 1, cellsSeen, 1)
+    private fun towardsBridge(): String? { val b = bridgeId?.let { people[it] } ?: return null; return if (linkUp(b)) b.id else hop(b.id)?.id }
+    /** someone in another cell: a card of their own (no key: they never link with anyone here), dropped when quiet a while */
+    internal fun remoteSeen(id: String?, name: String? = null): Person? {
+        if (id == null || id == me || !Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) return null
+        var p = people[id]
+        if (p != null && !p.remote) return p
+        if (p == null) {
+            if (people.values.count { it.remote } >= 2000) return null
+            p = Person(id, JSONObject().put("i", id).put("n", name ?: "Guest").put("j", 9007199254740991.0)).also { it.remote = true; it.need = false }
+            people[id] = p
+        }
+        if (!name.isNullOrEmpty()) p.card.put("n", name.take(60))
+        p.seen = now(); return p
+    }
+    internal fun dropRemote(id: String) { val p = people[id]; if (p != null && p.remote) { people.remove(id); speaking.remove(id); fwd.remove(id); ext.remove(id); changed() } }
+    /** something from another cell, handed in by this cell's bridge: shown here and passed on to the rest of the cell */
+    internal fun inject(O: String, m: JSONObject) {
+        val p = remoteSeen(O, if (m.optString("t") == "state") m.opt("n") as? String else null) ?: return
+        if (m.opt("to") is String) return
+        passOn("x", O, m)
+        if (m.optString("t") == "bye") { dropRemote(O); return }
+        onCtl(p, m, via = true)
+    }
+    internal fun inTo(O: String, to: String, m: JSONObject) {
+        val p = remoteSeen(O) ?: return; val T = people[to] ?: return; if (T.remote) return
+        if (to == me) return onCtl(p, m, via = true)
+        if (linkUp(T)) ctl(T, JSONObject().put("t", "via").put("f", O).put("to", to).put("m", m))
+        else { val fw = hop(to); if (fw != null && linkUp(fw)) ctl(fw, JSONObject().put("t", "via").put("f", O).put("to", to).put("m", m).put("h", 1)) }
+    }
+    /** a host's command for people in other cells: Olexweb signs it, it travels to everyone, only its target obeys */
+    private fun signed(o: JSONObject, to: String?) = go {
+        val body = JSONObject().put("code", code).put("as", me).put("seat", info.opt("seat")).put("sign", JSONObject().put("t", if (o.optString("t") == "state") "hs" else o.optString("t")).put("m", o).put("to", to ?: JSONObject.NULL))
+        val j = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/p2p", body) }.getOrNull() } ?: return@go
+        val sig = j.optString("sig"); val ss = j.optString("s")
+        if (sig.isNotEmpty() && ss.isNotEmpty()) ctlAll(JSONObject().put("t", "scmd").put("s", ss).put("sig", sig))
+    }
+    private var hsJob: Job? = null
+    private fun hostStateOut() {
+        if (!truthy(info.opt("host")) || !event || cells < 2) return
+        hsJob?.cancel(); hsJob = later(800) { signed(JSONObject().put("t", "state").put("co", JSONArray(co.toList())).put("cams", JSONArray(camSet.toList())).put("video", videoOn).put("rec", state.rec).put("notes", state.notes).put("cc", state.cc), null) }
+    }
+    private suspend fun gotSigned(m: JSONObject) {
+        val ev = info.optJSONObject("event") ?: return; val cmdKey = ev.optString("cmdKey").ifEmpty { return }
+        val ss = m.opt("s") as? String ?: return; val sig = m.opt("sig") as? String ?: return; if (ss.length > 4000) return
+        if (sig in seenSig) return
+        val ok = withContext(Dispatchers.Default) { Keys.verifyCmd(cmdKey, ss, sig) }
+        if (!ok) return
+        val b = runCatching { JSONObject(ss) }.getOrNull() ?: return
+        val bt = b.optDouble("t", Double.NaN)
+        if (b.optString("c") != code || !(Math.abs(now() - bt) < 120_000) || b.optJSONObject("x") == null || b.opt("f") !is String) return
+        seenSig += sig; if (seenSig.size > 500) seenSig = LinkedHashSet(seenSig.toList().takeLast(250))
+        val f = b.getString("f"); val from = people[f]
+        if (from != null && !from.remote) return                        // my own cell: sealed notes carry it already
+        val x0 = b.getJSONObject("x"); val to = x0.opt("to") as? String
+        if (to != null && to != me) return
+        val p = remoteSeen(f) ?: return
+        if (truthy(b.opt("host"))) p.card.put("h", 1)
+        val x = x0.optJSONObject("m") ?: JSONObject()
+        if (x0.optString("t") == "hs") {
+            if (truthy(b.opt("host"))) {
+                fromHostState(x)
+                p.st = p.st.copy(rec = if (x.has("rec")) (if (x.opt("rec") == "paused") "paused" else if (truthy(x.opt("rec"))) "on" else "") else p.st.rec,
+                    notes = if (x.has("notes")) truthy(x.opt("notes")) else p.st.notes, cc = if (x.has("cc")) truthy(x.opt("cc")) else p.st.cc)
+                changed()
+            }
+            return
+        }
+        onCtl(p, x, sealed = true)
     }
     private fun sendState(p: Person) { ctl(p, stateMsg()) }
     private fun stateMsg() = JSONObject().put("t", "state").put("mic", state.mic).put("cam", state.cam).put("screen", state.screen).put("hand", state.hand).put("speak", state.speak)
@@ -825,17 +955,18 @@ class Engine(
             if (boss) put("rec", state.rec).put("notes", state.notes).put("cc", state.cc)
             if (truthy(info.opt("host"))) put("co", JSONArray(co.toList())).put("cams", JSONArray(camSet.toList())).put("video", videoOn)
         }
-    private fun sendStateAll() { for (p in people.values.toList()) if (p.need || linkUp(p) || boss) sendState(p) }
+    internal fun sendStateAll() { for (p in people.values.toList()) if (p.need || linkUp(p) || (boss && !p.remote)) sendState(p); hostStateOut() }
 
-    private fun onCtl(p: Person, m: JSONObject, via: Boolean = false, sealed: Boolean = false) {
+    internal fun onCtl(p: Person, m: JSONObject, via: Boolean = false, sealed: Boolean = false) {
         val t = m.opt("t") as? String ?: return
         val direct = !via && !sealed
         if (t == "via") { if (direct) onVia(p, m); return }
         if (t == "slots" || t == "want-fwd") { if (direct) onHubCtl(p, m); return }
-        if (t == "scmd") return
+        if (t == "scmd") { if (direct) passOn(p.id, p.id, m); go { gotSigned(m) }; return }
         if (via && t !in RELAYED) return
         val fromHost = !via && p.host; val fromBoss = !via && isBoss(p); val overMe = fromHost || !boss
         if (direct && !truthy(m.opt("one"))) passOn(p.id, p.id, m)       // a carrier passes it on to those not linked with them
+        if (direct && t in RELAYED && !p.remote) onIn?.invoke(p.id, m, if (truthy(m.opt("one"))) me else null, p.id)   // a bridge room: another cell's bridge said it
         when (t) {
             "bye" -> depart(p.id, "gone")
             "state" -> {
@@ -868,13 +999,17 @@ class Engine(
     private fun onVia(X: Person, v: JSONObject) {
         val f = v.opt("f") as? String ?: return; val m = v.optJSONObject("m") ?: return
         if (f.length > 80 || f == me) return
-        val O = people[f] ?: return
+        var O = people[f]
+        if (O == null && onIn != null) { onIn?.invoke(f, m, v.opt("to") as? String, X.id); return }   // a bridge room: from another cell, for mine
+        if (O == null && event && X.id == towardsBridge()) O = remoteSeen(f)   // someone in another cell of a big event
+        if (O == null) return
         val way = hop(f)
         if (f != X.id && (way?.id ?: Hub.nextHop(R, me, f)) != X.id) return
         val to = v.opt("to") as? String
         if (to != null && to != me) {                  // for someone else: onwards (a few steps at most)
             val T = people[to]; val h = v.optInt("h", 0)
             if (T != null && linkUp(T) && T !== X) ctl(T, JSONObject().put("t", "via").put("f", f).put("to", to).put("m", m))
+            else if (amBridge && onOut != null && (T == null || T.remote)) onOut?.invoke(f, m, to)
             else if (h < 10) { val fw = hop(to); if (fw != null && fw !== X && linkUp(fw)) ctl(fw, JSONObject().put("t", "via").put("f", f).put("to", to).put("m", m).put("h", h + 1)) }
             return
         }
@@ -956,16 +1091,16 @@ class Engine(
         }
         changed()
     }
-    fun safety(): Pair<String, Int> = safetyCode(room, listOf(me to dev.pub) + people.values.map { it.id to it.key })
+    fun safety(): Pair<String, Int> = safetyCode(room, listOf(me to dev.pub) + people.values.filter { !it.remote }.map { it.id to it.key })
     /** the safety code, worked out on the call's own thread */
     fun safetyNow(back: (Pair<String, Int>) -> Unit) = go { back(safety()) }
 
     // ---------- the meeting key ----------
-    private fun view(): List<JSONObject> = listOf(JSONObject().put("i", me).put("j", myJ).put("h", if (truthy(info.opt("host"))) 1 else 0).put("k", dev.pub).put("m", JSONObject().put("c", cls))) + people.values.map { it.card }
+    private fun view(): List<JSONObject> = listOf(JSONObject().put("i", me).put("j", myJ).put("h", if (truthy(info.opt("host"))) 1 else 0).put("k", dev.pub).put("m", JSONObject().put("c", cls))) + people.values.filter { !it.remote }.map { it.card }
     private fun keysChanged() {
         val kp = Keys.keeper(view()) ?: return
         val was = seenKeeper; seenKeeper = kp.optString("i")
-        val ids = people.keys.toSet()
+        val ids = people.values.filter { !it.remote }.map { it.id }.toSet()
         val left = lastIds?.any { it !in ids } ?: false
         val joined = lastIds?.let { l -> ids.filter { it !in l } } ?: ids.toList()
         lastIds = ids
@@ -1022,6 +1157,8 @@ class Engine(
 
     // ---------- minutes, relay ----------
     private fun checkIn(leaving: Boolean = false) {
+        if (quiet) return
+        if (!leaving && truthy(info.opt("host")) && cells > 1) hostStateOut()   // newcomers in other cells learn the host's word
         val sent = relay.unsent.toLong()
         val renew = !leaving && relay.ok && relay.until - now() < 45 * 60_000
         val body = JSONObject().put("code", code).put("as", me).put("seat", info.opt("seat")).put("name", name)
@@ -1032,6 +1169,7 @@ class Engine(
             if (truthy(j.opt("ended")) && !leaving) return@launch leaveNow("ended")
             if (truthy(j.opt("moved")) && !leaving) return@launch movedOut(false)
             if (j.has("breakout") && !leaving) emit("breakout", j.opt("breakout"))
+            if (j.optInt("cells", 0) > 0) cellsSeen = j.optInt("cells")
             val r = j.opt("relay")
             if (r == false && relay.ok) useRelay(null) else if (r is JSONObject && r.optJSONArray("ice") != null) useRelay(r)
         }
