@@ -1,7 +1,7 @@
 // Pricing (Install 58g): Free, Pro for one meeting (Install 61) and Pro with the real prices from the admin, and what each includes.
 import Site, { Section, Head, Final, PageHero, startHref, at } from '@/components/meet/site/Site'
 import { siteBase, pageMeta } from '@/lib/meet/site'
-import { pricing, naira, FREE_PEOPLE, MAX_WITH_EXTRA } from '@/lib/meet/plans'
+import { pricingShown, naira, FREE_PEOPLE, MAX_WITH_EXTRA } from '@/lib/meet/plans'
 import { currentMeetUser } from '@/lib/meet/auth'
 import { PlanCards } from '@/components/meet/site/Plans'
 const signinTo = (base, next) => `${base || ''}/?next=${encodeURIComponent(next)}#signin`.replace(/^\/\?/, '/?')
@@ -19,7 +19,7 @@ const yes = (v) => (v === 1 ? <span className="yes" aria-label="Included">✓</s
 
 export default async function Pricing() {
   const base = siteBase('/pricing')
-  const pr = await pricing().catch(() => ({ on: false, prices: {} })), p = pr.prices || {}
+  const pr = await pricingShown().catch(() => ({ on: false, prices: {} })), p = pr.prices || {}
   const me = await currentMeetUser().catch(() => null)   // signed in: the plan buttons go straight to Billing
   return (<Site base={base} active="/pricing">
     <PageHero pill="Pricing" title="Free for real." accent="Pro when you grow." text={`Meet as long as you like with up to ${FREE_PEOPLE} people, free. Go Pro for recordings, your full history and more ways to earn.`} />

@@ -1,21 +1,21 @@
 // A host's public profile (only when they turned "Show me publicly" on): ratings, reviews, badges, upcoming meetings, follow.
 import { notFound } from 'next/navigation'
 import { currentMeetUser } from '@/lib/meet/auth'
-import { profile } from '@/lib/meet/community'
+import { profile, publicProfile } from '@/lib/meet/community'
 import { meetBase, mainOrigin } from '@/lib/site/meet'
 import Follow from '@/components/meet/Follow'
 import PubTop from '@/components/meet/PubTop'
 export const dynamic = 'force-dynamic'
 const home = () => (meetBase() ? '/' : '/meet')
 export async function generateMetadata({ params }) {
-  const p = await profile(params.handle).catch(() => null)
+  const p = await publicProfile(params.handle).catch(() => null)
   if (!p) return { title: 'Profile', robots: { index: false } }
   const d = `${p.name} hosts meetings on Olexweb Meet.${p.stats.rating ? ` Rated ${p.stats.rating.toFixed(1)} from ${p.stats.ratings} ratings.` : ''}${p.bio ? ' ' + p.bio : ''}`
   return { title: { absolute: `${p.name} | Olexweb Meet` }, description: d.slice(0, 200),
     openGraph: { type: 'profile', siteName: 'Olexweb Meet', title: p.name, description: d.slice(0, 200), images: [{ url: (meetBase() || mainOrigin()) + '/meet/og.png?v=2', width: 1200, height: 630 }] } }
 }
 export default async function HostProfile({ params }) {
-  const me = await currentMeetUser(), p = await profile(params.handle, me).catch(() => null)
+  const me = await currentMeetUser(), p = await (me ? profile(params.handle, me) : publicProfile(params.handle)).catch(() => null)
   if (!p) notFound()
   const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
   const time = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }) + ' (Lagos)'

@@ -1,6 +1,7 @@
 // Find a mentor (Install 58, restyled in 58g): hosts who take one-on-one bookings and chose to be listed. Every number
 // is counted by Olexweb Meet. Booking from here tells the host's booking page the client came from the directory.
 import { directory, NICHES } from '@/lib/meet/mentors'
+import { kept } from '@/lib/meet/quiet'
 import Site, { Section, PageHero, Final, at } from '@/components/meet/site/Site'
 import { I } from '@/components/meet/app/icons'
 import { siteBase, pageMeta } from '@/lib/meet/site'
@@ -10,7 +11,8 @@ const N = (n) => '₦' + Number(n).toLocaleString('en-NG')
 export default async function Mentors({ searchParams }) {
   const base = siteBase('/mentors')
   const sp = searchParams || {}, niche = NICHES.includes(sp.niche) ? sp.niche : '', search = typeof sp.q === 'string' ? sp.q.slice(0, 60) : ''
-  const d = await directory({ niche, search }).catch(() => ({ mentors: [], niches: NICHES }))
+  const ask = () => directory({ niche, search })
+  const d = await (search ? ask() : kept('mentors:' + niche, 6, ask)).catch(() => ({ mentors: [], niches: NICHES }))
   const here = at(base, '/mentors'), href = (n) => here + (n ? '?niche=' + encodeURIComponent(n) : '')
   return (<Site base={base} active="/mentors">
     <PageHero pill="Find a mentor" title="Learn from people" accent="who’ve done it." text="One-on-one sessions, private and encrypted. Ratings and numbers are counted by Olexweb Meet, not typed by the mentor.">

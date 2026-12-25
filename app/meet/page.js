@@ -6,7 +6,7 @@ import { myMeetings, meetBase, meetHost, mainOrigin } from '@/lib/site/meet'
 import { TITLE, DESCRIPTION, FAQ, homeUrl, structuredData } from '@/lib/meet/seo'
 import MeetHome from '@/components/meet/MeetHome'
 import { emailSignInReady } from '@/lib/meet/emailauth'
-import { pricing, planOf } from '@/lib/meet/plans'
+import { pricingShown, planOf } from '@/lib/meet/plans'
 import { spotlight } from '@/lib/meet/community'
 export const dynamic = 'force-dynamic'
 export async function generateMetadata() {
@@ -20,7 +20,7 @@ export default async function MeetHomePage({ searchParams }) {
   if (mh && here !== mh) redirect(meetBase() + '/')                       // the Meet app has its own address
   const user = await currentMeetUser()
   const [all, plans, plan, spot] = await Promise.all([                    // asked together, not one after another (opens faster)
-    user ? myMeetings(user).catch(() => []) : [], pricing().catch(() => ({ on: false, prices: {} })), user ? planOf(user).catch(() => ({ pro: false })) : null, spotlight().catch(() => null)])
+    user ? myMeetings(user).catch(() => []) : [], pricingShown().catch(() => ({ on: false, prices: {} })), user ? planOf(user).catch(() => ({ pro: false })) : null, spotlight().catch(() => null)])
   const free = user && plans.on && !plan.pro, past = all.filter((m) => m.endedAt)   // Free (pricing on): the last 3 ended meetings
   const meetings = free ? all.filter((m) => !m.endedAt || past.indexOf(m) < 3) : all, morePast = free ? Math.max(0, past.length - 3) : 0
   return (<>

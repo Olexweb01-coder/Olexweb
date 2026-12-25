@@ -5,6 +5,7 @@ import { Calc } from '@/components/meet/site/Bits'
 import { I } from '@/components/meet/app/icons'
 import { cachedBase, pageMeta } from '@/lib/meet/site'
 import { one } from '@/lib/meet/db'
+import { kept } from '@/lib/meet/quiet'
 import { AMBASSADOR, INVITE_PCT, INVITE_MONTHS, INVITES_FOR_SPOT, HOLD_DAYS } from '@/lib/meet/money'
 export const revalidate = 900   // Install 74: built once, kept in Vercel's cache, refreshed every 15 minutes
 export const generateMetadata = () => pageMeta('/earn', 'Earn', 'Get paid for what you teach on Olexweb Meet: tickets, course bundles, memberships, one-on-one sessions, certificates and invites. Every fee shown before you sell; paid to your bank every week.')
@@ -18,7 +19,7 @@ const WAYS = [
 ]
 export default async function Earn() {
   const base = cachedBase()
-  const s = await one('select ambassador_prize from meet_settings where id = 1').catch(() => null)
+  const s = await kept('prize', 6, () => one('select ambassador_prize from meet_settings where id = 1')).catch(() => null)
   const prize = s && s.ambassador_prize != null ? Number(s.ambassador_prize) : AMBASSADOR.prizeNaira
   return (<Site base={base} active="/earn">
     <header className="hero"><div className="glow" style={{ width: 520, height: 520, background: '#c9a44a', right: -160, top: -140, opacity: 0.28 }} /><div className="glow" style={{ width: 420, height: 420, background: '#2f7d3a', left: -160, top: 220 }} />

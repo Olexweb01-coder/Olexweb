@@ -3,6 +3,7 @@
 // No messaging: register, join, add to your calendar, or share the link with friends.
 import { publicMeetings, publicPeople, TOPICS, WHENS, PRICES } from '@/lib/meet/discover'
 import { leaderboard } from '@/lib/meet/community'
+import { kept } from '@/lib/meet/quiet'
 import Site, { Section, PageHero, Final, at } from '@/components/meet/site/Site'
 import { I } from '@/components/meet/app/icons'
 import { siteBase, pageMeta } from '@/lib/meet/site'
@@ -19,7 +20,9 @@ export default async function Community({ searchParams }) {
   const base = siteBase('/community'), sp = searchParams || {}
   const search = typeof sp.q === 'string' ? sp.q.slice(0, 60) : '', topic = TOPICS.includes(sp.topic) ? sp.topic : ''
   const w = pick(sp.when, WHENS), price = pick(sp.price, PRICES)
-  const [meetings, people, lb] = await Promise.all([publicMeetings({ search, when: w, price, topic }).catch(() => []), publicPeople({ search }).catch(() => []), search ? null : leaderboard(undefined, 5).catch(() => null)])
+  // remembered between visits unless it's a search; a meeting nobody started leaves the list an hour after its time, so the answer is good until then
+  const listed = () => publicMeetings({ search, when: w, price, topic }), gone = (l) => Math.min(...l.filter((m) => !m.live && m.startsAt).map((m) => Date.parse(m.startsAt) + 3600e3)) + 1000
+  const [meetings, people, lb] = await Promise.all([(search ? listed() : kept(`meetings:${w}:${price}:${topic}`, 1, listed, gone)).catch(() => []), (search ? publicPeople({ search }) : kept('people', 3, publicPeople)).catch(() => []), search ? null : kept('leaders:5', 3, () => leaderboard(undefined, 5)).catch(() => null)])
   const here = at(base, '/community'), filtered = !!(search || topic || w || price)
   const href = (o) => { const p = new URLSearchParams(Object.entries({ q: search, topic, when: w, price, ...o }).filter(([, v]) => v)); const s = p.toString(); return here + (s ? '?' + s : '') }
   const prof = (h) => at(base, '/h/' + h)

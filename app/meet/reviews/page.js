@@ -3,6 +3,7 @@
 import Site, { Section, Final, PageHero, at } from '@/components/meet/site/Site'
 import { cachedBase, pageMeta } from '@/lib/meet/site'
 import { shownReviews } from '@/lib/meet/reviews'
+import { kept } from '@/lib/meet/quiet'
 export const revalidate = 3600   // built once, kept in the cache; adding, editing or hiding a review refreshes it at once
 export const generateMetadata = () => pageMeta('/reviews', 'Reviews', 'What people say about Olexweb Meet: real reviews from people who meet, teach and host events on it, shared with their permission.')
 
@@ -21,7 +22,7 @@ const initials = (n) => String(n || '').trim().split(/\s+/).slice(0, 2).map((w) 
 
 export default async function Reviews() {
   const base = cachedBase()
-  const list = await shownReviews().catch(() => [])
+  const list = await kept('reviews', 6, shownReviews).catch(() => [])
   const rated = list.filter((r) => r.stars), avg = rated.length ? rated.reduce((s, r) => s + Number(r.stars), 0) / rated.length : 0
   return (<Site base={base} active="/reviews">
     <style>{CSS}</style>

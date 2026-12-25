@@ -1,5 +1,6 @@
 // The public leaderboard (Install 58d, restyled in 58g): this month's leaders on each board, and last month's winners.
 import { leaderboard, spotlight } from '@/lib/meet/community'
+import { kept } from '@/lib/meet/quiet'
 import Site, { Section, PageHero, Final } from '@/components/meet/site/Site'
 import { I } from '@/components/meet/app/icons'
 import { cachedBase, pageMeta } from '@/lib/meet/site'
@@ -9,7 +10,7 @@ const BOARDS = [['hours', 'Most hours', ' h'], ['biggest', 'Biggest meeting', ' 
 const month = (m) => new Date(m + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 export default async function Leaders() {
   const base = cachedBase()
-  const [lb, spot] = await Promise.all([leaderboard(undefined, 10).catch(() => null), spotlight().catch(() => null)])
+  const [lb, spot] = await Promise.all([kept('leaders:10', 3, () => leaderboard(undefined, 10)).catch(() => null), spotlight().catch(() => null)])
   return (<Site base={base} active="/leaders">
     <PageHero pill={lb ? month(lb.month) : 'This month'} title="Leaderboard" accent="" text="Top hosts this month. Winners on the 1st get 3 days of Pro and the spotlight. Only public profiles appear; every number is counted by Olexweb Meet." />
     <Section tight>
