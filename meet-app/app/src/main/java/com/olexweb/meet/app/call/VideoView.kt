@@ -20,6 +20,11 @@ class VideoView(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureList
     private val r = EglRenderer("meet-video")
     private var track: VideoTrack? = null
     private var ready = false
+    /** the picture's own size (after turning), when it changes: a shared screen is fitted to it */
+    var onSize: ((Int, Int) -> Unit)? = null
+    private var lastW = 0; private var lastH = 0
+    /** false: the whole picture is shown, sized by the box around it (object-fit: contain) */
+    var cover = true
 
     init { surfaceTextureListener = this; r.init(Rtc.egl.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer()) }
 
@@ -31,7 +36,11 @@ class VideoView(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureList
         t?.let { runCatching { it.addSink(this) } }
         if (t == null) r.clearImage()
     }
-    override fun onFrame(frame: VideoFrame) { if (ready) r.onFrame(frame) }
+    override fun onFrame(frame: VideoFrame) {
+        val w = frame.rotatedWidth; val h = frame.rotatedHeight
+        if (w != lastW || h != lastH) { lastW = w; lastH = h; post { onSize?.invoke(w, h) } }
+        if (ready) r.onFrame(frame)
+    }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { r.createEglSurface(st); aspect(w, h); ready = true }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = aspect(w, h)
@@ -41,7 +50,7 @@ class VideoView(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextureList
         return true
     }
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-    private fun aspect(w: Int, h: Int) { if (w > 0 && h > 0) r.setLayoutAspectRatio(w.toFloat() / h) }
+    private fun aspect(w: Int, h: Int) { if (w > 0 && h > 0) r.setLayoutAspectRatio(if (cover) w.toFloat() / h else 0f) }
 
     fun release() { show(null, false); ready = false; r.release() }
 }

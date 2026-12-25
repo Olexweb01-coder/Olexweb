@@ -54,6 +54,8 @@ class CallState(val code: String, val title: String, val link: String) {
     var speakers by mutableStateOf("everyone")
     var pro by mutableStateOf(false)
     var videoSwitch by mutableStateOf(false)
+    var sharingMe by mutableStateOf(false)
+    val zoom = Zoom()
 }
 
 class CallActions(
@@ -62,13 +64,48 @@ class CallActions(
     val stay: () -> Unit = {}, val security: (Boolean) -> Unit = {}, val noise: () -> Unit = {}, val copyLink: () -> Unit = {}, val home: () -> Unit = {},
     val invite: () -> Unit = {}, val hostDo: (String, CallPerson) -> Unit = { _, _ -> }, val muteAll: () -> Unit = {}, val askCam: () -> Unit = {},
     val text: (String) -> Unit = {}, val picker: () -> Unit = {}, val emoji: (String) -> Unit = {}, val data: () -> Unit = {}, val video: () -> Unit = {},
-    val report: () -> Unit = {}, val share: () -> Unit = {},
+    val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {},
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
     val soon: (String) -> Unit = {},
 )
 
 /** How the screen shows a picture from the call (set by the call screen's activity; the tests have none). */
-object Video { var draw: (@Composable (Any, Boolean, Modifier) -> Unit)? = null }
+object Video {
+    var draw: (@Composable (Any, Boolean, Modifier) -> Unit)? = null
+    /** a shared screen: the whole picture (object-fit: contain), zoomed by [Zoom] when someone else shares */
+    var share: (@Composable (Any, Zoom?, Modifier) -> Unit)? = null
+}
+
+/**
+ * ShareZoom.jsx: zoom into a shared screen to read small text or diagrams. Pinch or double-tap, drag to move around,
+ * and the - / Fit / + buttons; full screen too. Zooming makes the picture itself bigger (up to 5 times).
+ */
+class Zoom {
+    companion object { const val MAX = 5f; const val STEP = 1.5f }
+    var s by mutableStateOf(1f); var x by mutableStateOf(0f); var y by mutableStateOf(0f)
+    var full by mutableStateOf(false)
+    var hint by mutableStateOf(false)
+    // the box and the picture's own size inside it (no black bars), set by the picture as it's laid out
+    var W = 0f; var H = 0f; var cw = 0f; var ch = 0f
+    private var placed = false
+    fun shown() = (Math.round(s * 10) / 10f)
+    fun apply() {
+        s = s.coerceIn(1f, MAX)
+        val w = cw * s; val h = ch * s
+        if (s == 1f || !placed) { x = (W - w) / 2; y = (H - h) / 2; placed = s != 1f }
+        x = if (w <= W) (W - w) / 2 else x.coerceIn(W - w, 0f); y = if (h <= H) (H - h) / 2 else y.coerceIn(H - h, 0f)
+    }
+    /** zoom to [ns], keeping the point (px, py) inside the box where it is */
+    fun zoomAt(ns: Float, px0: Float? = null, py0: Float? = null) {
+        if (W <= 0f) return
+        val n = ns.coerceIn(1f, MAX)
+        if (s == 1f || !placed) { x = (W - cw) / 2; y = (H - ch) / 2; placed = true }
+        val px = px0 ?: (W / 2); val py = py0 ?: (H / 2)
+        x = px - ((px - x) * n) / s; y = py - ((py - y) * n) / s; s = n
+        apply()
+    }
+    fun pan(dx: Float, dy: Float) { if (s > 1f) { x += dx; y += dy; apply() } }
+}
 
 val REACTIONS = listOf("\uD83D\uDC4D", "\uD83D\uDC4F", "\uD83D\uDE02", "\u2764\uFE0F", "\uD83C\uDF89", "\uD83D\uDE2E")
 val EMOJI = listOf("😀", "😂", "🤣", "😊", "😍", "🥰", "😎", "🤩", "😉", "🙂", "🤔", "😮", "😅", "😢", "😭", "😡", "🥳", "😴", "🙏", "👍", "👎", "👏", "🙌", "👋",
@@ -76,6 +113,8 @@ val EMOJI = listOf("😀", "😂", "🤣", "😊", "😍", "🥰", "😎", "🤩
 private val ONLY_EMOJI = Regex("^(?:\\p{So}|\\p{Sk}|[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]|\\u200d|\\ufe0f|\\s)+$")
 private const val PHONE_TILES = 8
 
+/** 2.5 → "2.5", 2.0 → "2" (the website writes the number as JavaScript does) */
+fun fmtZ(v: Float): String = if (v == Math.floor(v.toDouble()).toFloat()) v.toInt().toString() else v.toString()
 fun clock(ms: Long): String { val s = maxOf(0L, ms / 1000); val h = s / 3600; val m = (s % 3600) / 60; val x = s % 60; return (if (h > 0) "$h:" + m.toString().padStart(2, '0') else "$m") + ":" + x.toString().padStart(2, '0') }
 fun fmtBytes(b: Long): String = when {
     b < 1024L * 1024 -> "${maxOf(0, Math.round(b / 1024.0))} KB"
@@ -179,9 +218,23 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
     h("div", "mt-body") {
         h("main", "mt-stage" + if (share != null) " mt-sharing" else "", attrs = mapOf("aria-label" to "People in the meeting")) {
             h("div", "mt-floats", attrs = mapOf("aria-hidden" to "true")) { for (f in s.floats) h("span", "mt-float", style = mapOf("left" to "${f.x}%")) { h("b") { t(f.e) }; h("small") { t(f.who) } } }
-            if (share != null) h("div", "mt-share" + if (share.me) "" else " mt-zoomable") {
-                vid(share.screen, false)
-                h("span", "mt-name") { t(if (share.me) "You are sharing your screen" else "${share.name} is sharing") }
+            if (share != null) {
+                val z = s.zoom; val zs = z.shown(); val zf = z.full; val zh = z.hint
+                h("div", "mt-share" + if (share.me) "" else " mt-zoomable", style = if (zf && !share.me) mapOf("position" to "fixed", "inset" to "0", "z-index" to "100", "border-radius" to "0", "border" to "0", "width" to "100vw", "height" to "100vh") else emptyMap()) {
+                    val tr = share.screen
+                    draw("video", "") { m -> val d = Video.share; if (d != null && tr != null) d(tr, if (share.me) null else z, m) }
+                    h("span", "mt-name") { t(if (share.me) "You are sharing your screen" else "${share.name.ifEmpty { "Someone" }} is sharing") }
+                    if (!share.me) {
+                        if (zh && zs == 1f) h("span", "mt-zhint") { t("Pinch, double-tap or scroll to zoom") }
+                        h("div", "mt-zbar", attrs = mapOf("role" to "group", "aria-label" to "Zoom the shared screen")) {
+                            fun off(b: Boolean) = if (b) mapOf("disabled" to "") else emptyMap()
+                            h("button", attrs = mapOf("type" to "button", "aria-label" to "Zoom out") + off(zs <= 1f), click = if (zs <= 1f) null else ({ z.zoomAt(z.s / Zoom.STEP) })) { t("\u2212") }
+                            h("button", "mt-zfit", attrs = mapOf("type" to "button", "aria-label" to "Fit the whole screen") + off(zs <= 1f), click = if (zs <= 1f) null else ({ z.zoomAt(1f) })) { t(if (zs > 1f) "${fmtZ(zs)}\u00d7" else "Fit") }
+                            h("button", attrs = mapOf("type" to "button", "aria-label" to "Zoom in") + off(zs >= Zoom.MAX), click = if (zs >= Zoom.MAX) null else ({ z.zoomAt(z.s * Zoom.STEP) })) { t("+") }
+                            h("button", attrs = mapOf("type" to "button", "aria-label" to if (zf) "Exit full screen" else "Full screen"), click = a.full) { t(if (zf) "\u2921" else "\u2922") }
+                        }
+                    }
+                }
             }
             val more = hidden > 0 || listeners.isNotEmpty()
             h("div", "mt-grid", attrs = mapOf("data-n" to minOf(tiles.size + (if (more) 1 else 0), PHONE_TILES).toString())) {
@@ -242,7 +295,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             h("button", "mt-c" + if (me.mic) "" else " mt-off", attrs = mapOf("aria-pressed" to me.mic.toString()), click = a.mic) { i(if (me.mic) "mt.mic" else "mt.micOff", ""); h("span") { t(if (me.mic) "Mute" else "Unmute") } }
             if (camOk) h("button", "mt-c" + if (me.camOn) "" else " mt-off", attrs = mapOf("aria-pressed" to me.camOn.toString()), click = a.cam) { i(if (me.camOn) "mt.cam" else "mt.camOff", ""); h("span") { t(if (me.camOn) "Stop video" else "Start video") } }
             else if (canAsk) h("button", "mt-c mt-wide mt-off" + if (me.ask) " mt-on" else "", attrs = mapOf("aria-pressed" to me.ask.toString()), click = a.askCam) { i("mt.camOff", ""); h("span") { t(if (me.ask) "Camera asked" else "Ask for camera") } }
-            h("button", "mt-c mt-wide", attrs = mapOf("aria-pressed" to "false"), click = a.share) { i("mt.share", ""); h("span") { t("Share screen") } }
+            h("button", "mt-c mt-wide" + (if (s.sharingMe) " mt-on" else ""), attrs = mapOf("aria-pressed" to s.sharingMe.toString()), click = a.share) { i("mt.share", ""); h("span") { t(if (s.sharingMe) "Stop sharing" else "Share screen") } }
         }
         if (boss) {
             h("button", "mt-c", attrs = mapOf("aria-pressed" to "false"), click = { a.soon("Recording") }) { i("mt.rec", ""); h("span") { t("Record") } }
@@ -272,7 +325,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 fun E.item(icon: String, text: String, cls: String = "", role: String = "menuitem", checked: Boolean? = null, go: () -> Unit, pro: Boolean = false) =
                     h("button", cls, attrs = mapOf("role" to role) + (checked?.let { mapOf("aria-checked" to it.toString()) } ?: emptyMap()), click = { a.pop(null); go() }) { i(icon, ""); t(text); if (pro) pro() }
                 if (canSpeak && (boss || s.pro)) item("mt.share", "Present slides (PDF)", go = { a.soon("Presenting slides") }, pro = true)
-                if (canSpeak) item("mt.share", "Share screen", "mt-narrow", go = a.share)
+                if (canSpeak) item("mt.share", if (s.sharingMe) "Stop sharing" else "Share screen", "mt-narrow", go = a.share)
                 item("mt.leaf", "Data saver" + if (s.saver) ": on" else "", "mt-narrow", "menuitemcheckbox", s.saver, a.saver)
                 item("mt.link", "Invite on WhatsApp", go = a.invite)
                 item("mt.mini", "Mini window", go = { a.soon("The mini window") })

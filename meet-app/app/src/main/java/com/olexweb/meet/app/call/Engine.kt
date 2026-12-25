@@ -114,6 +114,7 @@ class Engine(
     inner class Link(val pc: PeerConnection, val s: String, val offerer: Boolean) {
         val cands = ArrayList<IceCandidate>(); val out = JSONArray(); var outSoon = false
         var badSince = 0L; val made = now(); var restarts = 0; var dead = false; var everUp = false
+        var small = false; var fits = 0
         var tx: MutableList<RtpTransceiver>? = null; var dc: DataChannel? = null; val dcq = ArrayList<JSONObject>(); var slots = false
         var rmap: Pair<List<String?>, List<String?>>? = null; var unneeded = 0L; val seals = ArrayList<Seal>()
         var relayed = false; var inn = 0L; var bytes = 0L
@@ -147,6 +148,8 @@ class Engine(
     var myKeyOk: Boolean? = null; var bytesNow = 0L; private var bytesClosed = 0L
     val sealer = Sealer().also { it.me = me }
     private var mic: Rtc.Mic? = null; private var cam: Rtc.Cam? = null
+    /** what I share: the phone's screen, or slides (any track the app draws); [screenStop] lets go of it */
+    private var screenTrack: VideoTrack? = null; private var screenStop: (() -> Unit)? = null
     val myCam: VideoTrack? get() = cam?.track
     var dataFns = ArrayList<(String, Any?, JSONObject) -> Unit>(); var ccFns = ArrayList<(JSONObject) -> Unit>()
 
@@ -213,7 +216,7 @@ class Engine(
         closed = true; endedWhy = why
         val links = people.values.toList()
         later(300) { for (p in links) dropLink(p) }
-        mic?.stop(); mic = null; cam?.stop(); cam = null
+        mic?.stop(); mic = null; cam?.stop(); cam = null; screenStop?.let { runCatching { it() } }; screenStop = null; screenTrack = null
         runCatching { ws?.close(1000, "Bye") }
         emit("closed", why)
         later(1500) { scope.cancel(); thread.quitSafely() }
@@ -591,7 +594,7 @@ class Engine(
         val L = p.link ?: return; val tx = L.tx ?: return; if (tx.size < 3 || L.dead) return
         tx[0].sender.setTrack(if (state.mic) mic?.track else null, false)
         tx[1].sender.setTrack(if (state.cam && p.wantsMyCam && !saver) cam?.track else null, false)
-        tx[2].sender.setTrack(null, false)
+        tx[2].sender.setTrack(if (state.screen && p.wantsMyScreen) screenTrack else null, false)
         tuneVideo(p)
     }
     private fun fillAll() { for (p in people.values) fillLanes(p) }
@@ -604,7 +607,33 @@ class Engine(
             e.maxBitrateBps = bps; e.maxFramerate = if (watchers <= 5) 24 else 15; e.scaleResolutionDownBy = if (watchers <= 2) 1.0 else 1.5
             tx[1].sender.parameters = q
         }
+        // how much a shared screen may use on each link, by how many links it goes out on (engine.js screenRate)
+        val n = people.values.count { it.link != null && it.link?.dead != true && it.wantsMyScreen }
+        val (sb, sf) = if (n <= 2) 2_500_000 to 30 else if (n <= 4) 1_500_000 to 20 else if (n <= 8) 1_000_000 to 15 else 600_000 to 10
+        runCatching {
+            val q = tx[2].sender.parameters; val e = q.encodings.firstOrNull() ?: return
+            e.maxBitrateBps = sb; e.maxFramerate = sf; e.scaleResolutionDownBy = if (L.small) 1.5 else 1.0
+            q.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+            tx[2].sender.parameters = q
+        }
     }
+    // a very weak line to someone (under 450 kbps, seen twice): my shared screen goes to them a step smaller (still
+    // readable), so page changes aren't seconds late. Full size again once the line has clearly had room (engine.js fitScreen).
+    private fun fitScreen(p: Person, room: Double) {
+        val L = p.link ?: return; if (room <= 0) return
+        val flip = if (L.small) room > 800_000 else room < 450_000
+        L.fits = if (flip) L.fits + 1 else 0
+        if (L.fits >= (if (L.small) 3 else 2)) { L.small = !L.small; L.fits = 0; tuneVideo(p) }
+    }
+    /** shares a picture track (the phone's screen or slides) with everyone, or stops sharing; [stop] lets go of it afterwards */
+    fun setScreen(track: VideoTrack?, stop: (() -> Unit)? = null) = go {
+        val was = screenStop
+        screenTrack = track; screenStop = stop
+        state = state.copy(screen = track != null)
+        fillAll(); sendStateAll(); changed()
+        if (was != null && was !== stop) runCatching { was() }
+    }
+    val sharing get() = state.screen
     fun voiceKbps() = if (people.size + 1 <= 10) 28 else if (people.size + 1 <= 25) 20 else 16
     private fun gotTrack(p: Person, t: RtpTransceiver) {
         val L = p.link ?: return; if (L.dead) return
@@ -650,7 +679,7 @@ class Engine(
             val L = p.link ?: continue; if (L.dead) continue
             val mids = L.tx?.map { it.mid } ?: continue
             L.pc.getStats { rep ->
-                var lvl = 0.0; val slot = DoubleArray(A); var n = 0L; var inn = 0L; var relayed = false
+                var lvl = 0.0; val slot = DoubleArray(A); var n = 0L; var inn = 0L; var relayed = false; var room = 0.0
                 for (s in rep.statsMap.values) {
                     val m = s.members
                     if (s.type == "inbound-rtp" && m["kind"] == "audio") {
@@ -662,6 +691,7 @@ class Engine(
                         val pair = (m["selectedCandidatePairId"] as? String)?.let { rep.statsMap[it] }
                         val lc = (pair?.members?.get("localCandidateId") as? String)?.let { rep.statsMap[it] }; val rc = (pair?.members?.get("remoteCandidateId") as? String)?.let { rep.statsMap[it] }
                         if (lc?.members?.get("candidateType") == "relay" || rc?.members?.get("candidateType") == "relay") relayed = true
+                        (pair?.members?.get("availableOutgoingBitrate") as? Number)?.toDouble()?.let { room = it }
                     }
                 }
                 go {
@@ -673,6 +703,7 @@ class Engine(
                     val d = maxOf(0L, inn - L.inn); L.inn = inn
                     if (relayed) { relay.unsent += d; relay.total += d }
                     L.relayed = relayed; L.bytes = n
+                    if (state.screen && p.wantsMyScreen) fitScreen(p, room)
                     if (moved) pickWatch()
                 }
             }
@@ -947,7 +978,7 @@ class Engine(
                val cam: VideoTrack?, val camOn: Boolean, val screen: VideoTrack?, val link: String, val pic: String?, val keyOk: Boolean?, val keyChanged: Boolean, val level: Double)
     /** must be read on the call's own thread: [snapshot] hands it to the screen */
     private fun list(): List<Tile> {
-        val mine = Tile(me, true, name, truthy(info.opt("host")), me in co, myCamOk, state, if (state.cam) cam?.track else null, state.cam, null, "ok", info.optString("pic").ifEmpty { null }, myKeyOk, false, Rtc.myLevel)
+        val mine = Tile(me, true, name, truthy(info.opt("host")), me in co, myCamOk, state, if (state.cam) cam?.track else null, state.cam, if (state.screen) screenTrack else null, "ok", info.optString("pic").ifEmpty { null }, myKeyOk, false, Rtc.myLevel)
         val others = people.values.map { p ->
             val fw = if (!p.need) hop(p.id) else null; val L = p.link ?: fw?.link
             val st = if (L == null || L.dead) null else L.pc.connectionState()
@@ -957,10 +988,10 @@ class Engine(
         }
         return listOf(mine) + others
     }
-    class Snapshot(val tiles: List<Tile>, val wsUp: Boolean, val secured: Boolean, val hostAway: String?, val speaking: Set<String>, val pinned: String?, val bytes: Long, val boss: Boolean, val videoOn: Boolean, val saver: Boolean, val noise: Boolean)
+    class Snapshot(val tiles: List<Tile>, val wsUp: Boolean, val secured: Boolean, val hostAway: String?, val speaking: Set<String>, val pinned: String?, val bytes: Long, val boss: Boolean, val videoOn: Boolean, val saver: Boolean, val noise: Boolean, val sharing: Boolean = false)
     fun snapshot(back: (Snapshot) -> Unit) = go {
         val t = now()
-        val s = Snapshot(list(), wsUp, secured, hostAway?.first, speaking.filter { t - it.value < 900 }.keys.toSet(), pinned, bytesNow, boss, videoOn, saver, noise)
+        val s = Snapshot(list(), wsUp, secured, hostAway?.first, speaking.filter { t - it.value < 900 }.keys.toSet(), pinned, bytesNow, boss, videoOn, saver, noise, state.screen)
         back(s)
     }
 }

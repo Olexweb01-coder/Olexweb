@@ -21,6 +21,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.olexweb.meet.app.call.CallService
 import com.olexweb.meet.app.call.Engine
@@ -74,6 +82,22 @@ class Meeting : ComponentActivity() {
     private var monthCarried = 0L
     private var net: ConnectivityManager.NetworkCallback? = null
     private var askCb: ((Boolean) -> Unit)? = null
+    private var screen: Rtc.Screen? = null
+    private val shareAsk = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val c = cs; val e = engine; val data = r.data
+        if (c == null || e == null || r.resultCode != RESULT_OK || data == null) return@registerForActivityResult
+        CallService.screen(this, r.resultCode, data, ready = { sc -> runOnUiThread {
+            if (sc == null) { toast(c, "Your screen couldn’t be shared. Try again."); return@runOnUiThread }
+            screen = sc; e.setScreen(sc.track) { stopScreen() }
+        } }, ended = { runOnUiThread { if (screen != null) engine?.setScreen(null) } })
+    }
+    private fun stopScreen() { val sc = screen; screen = null; CallService.screenStopped(); sc?.let { runCatching { it.stop() } } }
+    private fun toggleShare(c: CallState) {
+        val e = engine ?: return
+        if (c.sharingMe) { e.setScreen(null); return }
+        val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+        runCatching { shareAsk.launch(pm.createScreenCaptureIntent()) }.onFailure { toast(c, "This phone can’t share its screen.") }
+    }
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> val f = askCb; askCb = null; f?.invoke(r.values.all { it }) }
 
     override fun onCreate(b: Bundle?) {
@@ -90,10 +114,11 @@ class Meeting : ComponentActivity() {
         rs = RoomState(code)
         rs.name = prefs.getString(SAVED_NAME, "") ?: ""
         Video.draw = { track, mirror, m -> AndroidView(factory = { VideoView(it) }, modifier = m, update = { it.show(track as? VideoTrack, mirror) }, onRelease = { it.release() }) }
+        Video.share = { track, zoom, m -> ShareVideo(track as? VideoTrack, zoom, m) }
         lifecycleScope.launch { load() }
         setContent {
             val c = cs
-            BackHandler(enabled = true) { if (c != null) { if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
+            BackHandler(enabled = true) { if (c != null) { if (c.zoom.full) full(c, false) else if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
             LaunchedEffect(Unit) { while (true) { delay(30_000); rs.now = System.currentTimeMillis() } }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val screen = Screen(maxWidth.value, maxHeight.value)
@@ -247,7 +272,7 @@ class Meeting : ComponentActivity() {
     private fun fill(c: CallState, s: Engine.Snapshot) {
         c.people = s.tiles.map { t -> CallPerson(t.id, t.me, t.name, t.host, t.co, t.camOk, t.st.mic, t.camOn, t.st.hand, t.st.speak, t.st.ask, t.link, t.pic ?: t.st.pic, t.keyOk, t.keyChanged, t.cam, t.screen) }
         c.speaking = s.speaking; c.wsUp = s.wsUp; c.secured = s.secured; c.hostAway = s.hostAway; c.boss = s.boss; c.videoOn = s.videoOn
-        c.saver = s.saver; c.noise = s.noise
+        c.saver = s.saver; c.noise = s.noise; c.sharingMe = s.sharing
         val mine = s.tiles.firstOrNull { it.me }
         c.myKeyOk = mine?.keyOk; c.keyBad = s.tiles.any { it.keyOk == false }
         c.canSpeakNow = (mine?.st?.speak == true) || s.boss
@@ -346,7 +371,8 @@ class Meeting : ComponentActivity() {
                 val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", "video")) }.isSuccess }
                 if (ok) { e?.setVideoOn(); toast(c, "Video is on. Everyone can turn on their camera now.") } else toast(c, "That didn\u2019t work. Try again.") }; c.pop = null },
             report = { c.pop = null; toast(c, "Reporting from the app comes in the next test version.") },
-            share = { c.pop = null; toast(c, "Sharing your screen comes in the next test version of the app.") },
+            share = { c.pop = null; toggleShare(c) },
+            full = { full(c, !c.zoom.full) },
             soon = { what -> c.pop = null; toast(c, "$what comes in the next test version of the app.") },
         )
     }
@@ -369,6 +395,15 @@ class Meeting : ComponentActivity() {
                 e.setCohost(p.id, make); toast(c, if (make) "${p.name.ifEmpty { "They" }} is a co-host now." else "${p.name.ifEmpty { "They" }} is no longer a co-host.")
             }
         }
+    }
+
+    /** full screen for someone's shared screen: the system bars hide, like the browser's full screen */
+    private fun full(c: CallState, on: Boolean) {
+        c.zoom.full = on
+        val ctl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        if (on) { ctl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; ctl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+        else ctl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        c.zoom.zoomAt(1f)
     }
 
     // ---------- the phone ----------
@@ -400,3 +435,34 @@ class Meeting : ComponentActivity() {
         super.onDestroy()
     }
 }
+
+/** a shared screen, whole (contain), with pinch, drag and double-tap zoom when [zoom] is given (ShareZoom.jsx) */
+@androidx.compose.runtime.Composable
+private fun ShareVideo(track: VideoTrack?, zoom: com.olexweb.meet.app.screens.Zoom?, m: Modifier) {
+    var vw by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var vh by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // the hint shows once on this device, for 6 seconds
+    if (zoom != null) androidx.compose.runtime.LaunchedEffect(Unit) {
+        val p = ctx.getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE)
+        if (p.getString("meet-zoom-hint", null) != "1") { zoom.hint = true; delay(6000); zoom.hint = false; p.edit().putString("meet-zoom-hint", "1").apply() }
+    }
+    BoxWithConstraints(m.fillMaxSize().then(if (zoom == null) Modifier else Modifier.androidx_pointer(zoom))) {
+        val d = androidx.compose.ui.platform.LocalDensity.current.density
+        val W = constraints.maxWidth.toFloat(); val H = constraints.maxHeight.toFloat()
+        val f = if (vw > 0 && vh > 0) minOf(W / vw, H / vh) else 1f
+        val cw = if (vw > 0) vw * f else W; val ch = if (vh > 0) vh * f else H
+        val s = zoom?.s ?: 1f
+        if (zoom != null) { zoom.W = W; zoom.H = H; zoom.cw = cw; zoom.ch = ch }
+        val x = if (zoom != null && s > 1f) zoom.x else (W - cw) / 2
+        val y = if (zoom != null && s > 1f) zoom.y else (H - ch) / 2
+        AndroidView(factory = { VideoView(it).apply { cover = false; onSize = { w, h -> vw = w; vh = h } } },
+            modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset(x.toInt(), y.toInt()) }.size(((cw * s) / d).dp, ((ch * s) / d).dp),
+            update = { it.show(track, false) }, onRelease = { it.release() })
+    }
+}
+
+/** pinch to zoom, drag to move around, double-tap to zoom in there or back to fit */
+private fun Modifier.androidx_pointer(zoom: com.olexweb.meet.app.screens.Zoom): Modifier = this
+    .pointerInput(zoom) { detectTapGestures(onDoubleTap = { o -> zoom.zoomAt(if (zoom.s > 1f) 1f else 2.5f, o.x, o.y) }) }
+    .pointerInput(zoom) { detectTransformGestures { c, pan, z, _ -> if (z != 1f) zoom.zoomAt(zoom.s * z, c.x, c.y); zoom.pan(pan.x, pan.y) } }

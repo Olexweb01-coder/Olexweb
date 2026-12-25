@@ -38,6 +38,17 @@ class CallService : Service() {
             runCatching { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) }
         }
         fun stop(c: Context) { runCatching { c.stopService(Intent(c, CallService::class.java)) } }
+        /** sharing the screen: Android lets screen capture start only inside a service that says so, after the person agreed */
+        fun screen(c: Context, code: Int, data: Intent, ready: (Rtc.Screen?) -> Unit, ended: () -> Unit) {
+            onScreen = ready; onScreenEnd = ended
+            val i = Intent(c, CallService::class.java).putExtra("screenCode", code).putExtra("screenData", data)
+            runCatching { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) }.onFailure { ready(null) }
+        }
+        private var onScreen: ((Rtc.Screen?) -> Unit)? = null
+        private var onScreenEnd: (() -> Unit)? = null
+        @Volatile private var sharing = false
+        private var lastCam = false
+        fun screenStopped() { sharing = false }
         fun isPersonal(t: Int) = t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
             t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == AudioDeviceInfo.TYPE_USB_HEADSET || (Build.VERSION.SDK_INT >= 31 && t == AudioDeviceInfo.TYPE_BLE_HEADSET)
     }
@@ -54,17 +65,27 @@ class CallService : Service() {
         intent?.getStringExtra("title")?.let { lastTitle = it }
         val title = lastTitle?.ifEmpty { null } ?: "Olexweb Meet"
         val n = notification(title)
-        val cam = intent?.getBooleanExtra("cam", false) == true
+        if (intent?.hasExtra("cam") == true) lastCam = intent.getBooleanExtra("cam", false)
+        val cam = lastCam
+        @Suppress("DEPRECATION") val shot = intent?.takeIf { it.hasExtra("screenData") }?.getParcelableExtra<Intent>("screenData")
+        if (shot != null) sharing = true
         runCatching {
             if (Build.VERSION.SDK_INT >= 30) {
                 val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 val camOk = cam && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or (if (camOk) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0)
+                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (mic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or (if (camOk) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0) or
+                    (if (sharing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
                 startForeground(ID, n, type)
-            } else if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (sharing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0))
             else startForeground(ID, n)
         }.onFailure { runCatching { startForeground(ID, n) } }
         if (!started) { started = true; hold(); route() }
+        if (shot != null) {   // after startForeground, as Android requires
+            val ready = onScreen; onScreen = null; val end = onScreenEnd
+            val sc = runCatching { Rtc.Screen(shot) { sharing = false; end?.invoke() } }.getOrNull()
+            if (sc == null) sharing = false
+            ready?.invoke(sc)
+        }
         return START_NOT_STICKY
     }
 

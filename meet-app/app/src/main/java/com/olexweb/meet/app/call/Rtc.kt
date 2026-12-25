@@ -64,4 +64,63 @@ object Rtc {
         fun flip() = runCatching { capturer.switchCamera(null) }
         fun stop() { runCatching { capturer.stopCapture() }; runCatching { capturer.dispose() }; runCatching { track.dispose() }; runCatching { source.dispose() }; runCatching { helper.dispose() } }
     }
+
+    /**
+     * The phone's whole screen (Android's own screen sharing, after the person says yes). Sized to fit 1920x1080 like the
+     * website's shared screens, at up to 30 frames a second; made for detail (text stays sharp).
+     */
+    class Screen(data: android.content.Intent, onEnd: () -> Unit) {
+        private val capturer = org.webrtc.ScreenCapturerAndroid(data, object : android.media.projection.MediaProjection.Callback() { override fun onStop() { onEnd() } })
+        private val helper = SurfaceTextureHelper.create("meet-screen", egl.eglBaseContext)
+        private val source: VideoSource = factory.createVideoSource(true)
+        val track: VideoTrack
+        init {
+            val m = app.resources.displayMetrics
+            val k = minOf(1f, 1920f / maxOf(m.widthPixels, m.heightPixels).toFloat(), 1080f / minOf(m.widthPixels, m.heightPixels).toFloat())
+            capturer.initialize(helper, app, source.capturerObserver)
+            capturer.startCapture(((m.widthPixels * k).toInt() / 2) * 2, ((m.heightPixels * k).toInt() / 2) * 2, 30)
+            track = factory.createVideoTrack("screen", source)
+        }
+        fun stop() { runCatching { capturer.stopCapture() }; runCatching { capturer.dispose() }; runCatching { track.dispose() }; runCatching { source.dispose() }; runCatching { helper.dispose() } }
+    }
+
+    /** Pictures drawn by the app itself (slides): each page is sent as frames, a few a second, like the website's canvas. */
+    class Frames(val w: Int, val h: Int) {
+        private val source: VideoSource = factory.createVideoSource(true)
+        val track: VideoTrack = factory.createVideoTrack("slides", source)
+        private val helper = SurfaceTextureHelper.create("meet-slides", egl.eglBaseContext)
+        @Volatile private var frame: org.webrtc.VideoFrame? = null
+        private val timer = java.util.Timer("meet-slides", true)
+        init {
+            source.capturerObserver.onCapturerStarted(true)
+            timer.scheduleAtFixedRate(object : java.util.TimerTask() { override fun run() { frame?.let { f -> f.retain(); source.capturerObserver.onFrameCaptured(org.webrtc.VideoFrame(f.buffer, 0, System.nanoTime())); f.release() } } }, 0, 200)
+        }
+        /** shows this picture until the next one (letterboxed on black to the slides' size) */
+        fun show(b: android.graphics.Bitmap) {
+            val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(out); c.drawColor(android.graphics.Color.BLACK)
+            val k = minOf(w.toFloat() / b.width, h.toFloat() / b.height); val dw = b.width * k; val dh = b.height * k
+            c.drawBitmap(b, null, android.graphics.RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            val i420 = toI420(out); out.recycle()
+            val old = frame; frame = org.webrtc.VideoFrame(i420, 0, System.nanoTime()); old?.release()
+        }
+        fun stop() { timer.cancel(); frame?.release(); frame = null; runCatching { source.capturerObserver.onCapturerStopped() }; runCatching { track.dispose() }; runCatching { source.dispose() }; runCatching { helper.dispose() } }
+    }
+
+    /** a picture as the call library's own frame format (I420), worked out on the phone (BT.601, like the encoders expect) */
+    fun toI420(b: android.graphics.Bitmap): org.webrtc.VideoFrame.Buffer {
+        val w = b.width and 1.inv(); val h = b.height and 1.inv()
+        val px = IntArray(w * h); b.getPixels(px, 0, b.width, 0, 0, w, h)
+        val buf = org.webrtc.JavaI420Buffer.allocate(w, h)
+        val y = buf.dataY; val u = buf.dataU; val v = buf.dataV; val sy = buf.strideY; val su = buf.strideU; val sv = buf.strideV
+        for (j in 0 until h) for (i in 0 until w) {
+            val c = px[j * w + i]; val r = (c shr 16) and 255; val g = (c shr 8) and 255; val bl = c and 255
+            y.put(j * sy + i, (((66 * r + 129 * g + 25 * bl + 128) shr 8) + 16).toByte())
+            if (j % 2 == 0 && i % 2 == 0) {
+                u.put((j / 2) * su + i / 2, (((-38 * r - 74 * g + 112 * bl + 128) shr 8) + 128).toByte())
+                v.put((j / 2) * sv + i / 2, (((112 * r - 94 * g - 18 * bl + 128) shr 8) + 128).toByte())
+            }
+        }
+        return buf
+    }
 }
