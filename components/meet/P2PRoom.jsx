@@ -114,7 +114,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       else if (t === 'key-warning') toast(`Warning: ${d}’s security key isn’t one Olexweb vouched for. Tap the lock at the top for the safety check before sharing anything private.`)
       else if (t === 'key-changed') toast(`${d}’s security key changed (they may have rejoined). Compare the safety code again.`)
       else if (t === 'peer-ready') { liveRef.current.onJoin(d); filesRef.current.onJoin(d) }
-      else if (t === 'moving') toast('Someone can’t connect directly. Moving this call to Olexweb’s servers…')
+      else if (t === 'alone') toast('This network is blocking the call. Meet keeps trying. Switching between Wi-Fi and mobile data usually fixes it.')
       else if (t === 'audio-blocked') setBlocked(true)
       else if (t === 'host-back') toast(`${d} (the host) is back.`)
       else if (t === 'host-gone') toast('The host hasn’t come back yet. The meeting carries on.')
@@ -359,7 +359,7 @@ export default function P2PRoom({ info, dev, name, code, title, mic, cam, ui, on
       const r = await fetch('/api/meet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ code, name, room: k, as: info.identity, seat: info.seat, key: dev && dev.pub }) })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || j.engine !== 'p2p') throw new Error(j.error || 'Couldn’t move rooms. Try again.')
-      movingRef.current = { k, mic: call.state.mic, cam: call.state.cam, next: { ...info, ...j, room: j.room, speaker: j.speaker || info.speaker, cohosts: [...call.co], breakout: brNow.current, back: !k && !!inRoom } }
+      movingRef.current = { k, mic: call.state.mic, cam: call.state.cam, next: { ...info, ...j, room: j.room, speaker: j.speaker || info.speaker, cohosts: [...call.co], breakout: fromEnded && !k ? null : brNow.current, back: !k && !!inRoom } }
       if (fromEnded) { const mv = movingRef.current; stopAll().catch(() => false).then((notes) => onDone('room', { ...call.state, mic: mv.mic, cam: mv.cam, notes: !!notes || hadNotes.current, next: mv.next, room: k })) }
       else call.leave('left')
     } catch (e) {

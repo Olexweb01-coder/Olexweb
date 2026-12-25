@@ -10,16 +10,19 @@
 //   the host's word: commands the host's device had Olexweb sign (the bridge can't make one up; engine.js signed).
 // The bridge opens what it receives (it is a member of both calls, with both keys) and seals it again for the other
 // side, so nothing travels unsealed. People in other cells show up as "remote" people: no key, no link, reached through
-// the bridge. If the bridge leaves, the cell picks the next one within seconds and it joins the bridge room.
+// the bridge.
+// The next in line for the job waits in the bridge room too, linked but passing nothing (its details there say w: 1). When
+// the bridge leaves or stops answering, it takes over at once (takeOver) and the cell hardly notices.
 import { P2PCall } from './engine.js'
+import { carriers } from './hub.js'
 
 const ACTIVE = (st) => !!(st && (st.mic || st.cam || st.screen || st.hand))
 
 export class Bridge {
   constructor(cell) {
-    this.cell = cell; this.x = null; this.origin = new Map(); this.active = new Set(); this.peers = new Set(); this.wantSent = new Map()
+    this.cell = cell; this.x = null; this.origin = new Map(); this.active = new Set(); this.peers = new Map(); this.wantSent = new Map(); this.on = false; this.lost = new Map()
     cell.onOut = (O, m, to) => this.out(O, m, to)
-    this.timer = setInterval(() => this.tick(), 700)
+    this.timer = setInterval(() => { const c = this.cell; this.n = (this.n || 0) + 1; if (this.n % 2 === 0 || (c.bridgeOver && c.amBridge !== this.on)) this.tick(); else if (this.waiting) this.watch() }, 300)
   }
   stop() { clearInterval(this.timer); this.close() }
   close() {
@@ -33,22 +36,49 @@ export class Bridge {
   tick() {
     const c = this.cell
     if (c.closed) return this.stop()
-    const ev = c.info.event, want = !!(ev && ev.bridge && c.amBridge && c.cells > 1 && c.wsUp)
+    const ev = c.info.event, line = carriers(c.view()).map((x) => x.i), next = line.find((i) => i !== c.bridgeId && i !== c.deadBridge && c.people.size > 2)
+    const wait = !c.amBridge && next === c.me && !!c.people.get(c.bridgeId), want = !!(ev && ev.bridge && (c.amBridge || wait) && c.cells > 1 && c.wsUp)
+    this.waiting = wait; if (wait) this.watch()
     if (want && !this.x) this.open()
     else if (!want && this.x && !c.amBridge) this.close()
-    if (this.x) this.sync()
+    if (this.x && this.on !== c.amBridge) this.turn(c.amBridge)
+    if (this.x && this.on) this.sync()
+  }
+  // start (or stop) being the bridge
+  turn(on) {
+    const x = this.x; this.on = on; this.peers.clear(); this.active.clear()
+    if (!on) { for (const k of ['mic', 'cam', 'screen']) { x.local[k] = null; x.state[k] = false } x.fillAll(); x.sendStateAll(); this.cell.ext.clear(); this.cell.extNeed = null; this.cell.mapFwd() }
+    const makeMeta = P2PCall.prototype.makeMeta.bind(x)
+    x.makeMeta = () => (this.on ? makeMeta() : { ...makeMeta(), w: 1 })
+    x.newMeta()
+    if (on) { for (const p of x.people.values()) x.ctl(p, { t: 'awake' }); x.reroute() }   // straight to the others: they start sending now
+  }
+  // the bridge isn't answering (asked 3 times a second, no answer for 0.9 s), and my own
+  // line is fine: take over, and tell the cell
+  watch() {
+    const c = this.cell; if (c.closed || c.amBridge) return
+    const B = c.people.get(c.bridgeId), L = B && B.link, t = Date.now()
+    if (!B || !L || !c.linkUp(B)) { if (!B || t - (this.missed || t) < 2500) { this.missed = this.missed || t; return } } else {
+      this.missed = 0
+      if (!L.asked || t - L.asked > 280) { L.asked = t; if (!L.askFrom || L.beat >= L.askFrom || t - (this.looked || 0) > 1000) L.askFrom = t; c.say(L, { t: 'hq' }) }
+      this.looked = t
+      if (L.beat >= L.askFrom || t - L.askFrom < 900 || t - (c.stalled || 0) < 2000) return
+    }
+    if (![...c.people.values()].some((p) => p.id !== c.bridgeId && c.linkUp(p) && t - (p.link.beat || 0) < 1500) && !(c.pongAt > t - 6000)) { for (const p of c.people.values()) if (c.linkUp(p)) c.say(p.link, { t: 'hq' }); return }
+    this.missed = 0; c.tell(c.bridgeId); c.newBridge(c.bridgeId, c.me); this.tick()
   }
   open() {
     const c = this.cell, ev = c.info.event
     const info = { signal: c.info.signal, room: ev.bridge.room, ticket: ev.bridge.ticket, identity: c.me, seat: c.info.seat, host: false, speaker: true, relay: c.info.relay, video: true, cohosts: [] }
     const x = this.x = new P2PCall({ info, dev: c.dev, name: c.name, code: c.code, quiet: true, lanes: true, onUpdate: () => {}, onEvent: (t, d) => { if (t === 'left' && d && d.id) this.bridgeLeft(d.id) } })
     x.onIn = (O, m, to, via) => this.in(O, m, to, via)
+    this.on = null; this.turn(c.amBridge)
     x.start({ mic: false }).catch(() => {})
   }
 
   // ---------- my cell → the other cells ----------
   out(O, m, to) {
-    const x = this.x; if (!x || !m || typeof m !== 'object') return
+    const x = this.x; if (!x || !this.on || !m || typeof m !== 'object') return
     const links = [...x.people.values()].filter((p) => !p.remote && x.linkUp(p))
     if (to) { for (const X of links) x.ctl(X, { t: 'via', f: O, to, m }); return }
     if (m.t === 'state') {                                              // only people doing something (and when they stop)
@@ -65,16 +95,21 @@ export class Bridge {
   in(O, m, to, via) {
     if (!m || typeof m !== 'object' || O === this.cell.me) return
     this.origin.set(O, via)
+    if (!this.on) return                                                // only waiting: the bridge hands it in
     if (to) this.cell.inTo(O, to, m); else this.cell.inject(O, m)
   }
-  bridgeLeft(id) {                                                       // another cell's bridge left: its people come back with the next one
-    for (const [O, via] of this.origin) if (via === id) { this.origin.delete(O); this.cell.dropRemote(O) }
-    this.cell.dropRemote(id); this.peers.delete(id)
+  bridgeLeft(id) {                                                       // another cell's bridge left: its people come back with the next one; gone after 15 s without one
+    for (const [O, via] of this.origin) if (via === id) { this.origin.delete(O); this.lost.set(O, Date.now()) }
+    this.lost.set(id, Date.now()); this.peers.delete(id)
   }
 
-  // ---------- voices, pictures and wishes, every 0.7 s ----------
+  // ---------- voices, pictures and wishes, every 0.6 s ----------
   sync() {
     const c = this.cell, x = this.x
+    for (const [id, at] of this.lost) if (this.origin.has(id) || (x.people.has(id) && !x.people.get(id).remote)) this.lost.delete(id); else if (Date.now() - at > 15_000) { this.lost.delete(id); c.dropRemote(id) }
+    // who in my cell is doing something: also those who began before this device was the bridge
+    for (const O of c.people.values()) if (!O.remote && O.lastState && ACTIVE(O.st) && !this.active.has(O.id)) this.out(O.id, O.lastState)
+    for (const id of this.active) if (!c.people.has(id)) this.active.delete(id)
     // my own microphone, camera and screen, straight to the other bridges
     const mine = { mic: c.state.mic ? c.out('mic') : null, cam: c.state.cam ? c.out('cam') : null, screen: c.state.screen ? c.local.screen : null }
     let mineChanged = false
@@ -94,14 +129,14 @@ export class Bridge {
     for (const p of [...x.people.values()]) if (p.remote && !keep.has(p.id)) x.dropRemote(p.id)
     // a bridge that just arrived hears who in my cell is doing something
     for (const X of x.people.values()) {
-      if (X.remote || !x.linkUp(X) || this.peers.has(X.id)) continue
-      this.peers.add(X.id)
+      if (X.remote || !x.linkUp(X) || this.peers.get(X.id) === X.link) continue
+      this.peers.set(X.id, X.link)
       for (const id of this.active) { const O = c.people.get(id); if (O && O.lastState) x.ctl(X, { t: 'via', f: id, m: { ...O.lastState, n: O.card.n || 'Guest' } }) }
     }
     // the other cells' voices and pictures, handed to my cell (the bridges themselves, and what they pass on)
     const ext = new Map()
     for (const B of x.people.values()) {
-      if (B.remote || !x.linkUp(B)) continue
+      if (B.remote || !x.linkUp(B) || (B.card.m && B.card.m.w)) continue    // (one that only waits is just a person of its cell)
       const tx = B.link.tx && B.link.tx[0]
       ext.set(B.id, { mic: B.mic || (tx && tx.receiver.track) || null, cam: B.cam || null, screen: B.screen || null, recv: tx ? tx.receiver : null })
       const p = c.remoteSeen(B.id, B.card.n); if (p) { p.st = { ...B.st }; this.origin.set(B.id, B.id) }

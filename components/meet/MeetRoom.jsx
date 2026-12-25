@@ -206,7 +206,7 @@ function MeetRoomCall({ code, title, speakers, price = 0, mode = 'video', videoO
       const againKey = 'olex-meet-again:' + code                            // this device's place in this meeting, to come back as the same person
       let again = null, hold = null; try { const a = JSON.parse(localStorage.getItem(againKey) || 'null'); if (a && Date.now() - a.t < 12 * 3600_000) { again = { as: a.as, seat: a.seat }; hold = a.hold || null } } catch {}
       const takeOver = takeOverRef.current; takeOverRef.current = false             // "Switch to this device": the other device leaves
-      const j = await post('/api/meet', { code, name: n, ...(asks ? { details: det } : {}), ...(pass ? { pass } : {}), ...(dev ? { key: dev.pub } : {}), ...(again ? { again } : {}), ...(hold ? { hold } : {}), ...(takeOver ? { takeOver: true } : {}) })
+      const j = await post('/api/meet', { code, name: n, ...(asks ? { details: det } : {}), ...(pass ? { pass } : {}), ...(dev ? { key: dev.pub, v: 2 } : {}), ...(again ? { again } : {}), ...(hold ? { hold } : {}), ...(takeOver ? { takeOver: true } : {}) })
       if (j.state === 'elsewhere') { setPhase('twice'); return }                   // already in on another device: switch or keep
       if (j.identity && j.seat) try { localStorage.setItem(againKey, JSON.stringify({ as: j.identity, seat: j.seat, hold: j.hold || null, t: Date.now() })) } catch {}
       if (j.state === 'register') { setNeedReg(true); setPhase('lobby'); setError(entryIn.trim() ? 'That entry code isn’t right for this meeting. Check it, or register below.' : 'Register to join. You’ll get your own entry code.'); return }

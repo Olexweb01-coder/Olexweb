@@ -14,6 +14,8 @@ let me = null, sendKid = null
 const meeting = new Map()            // kid → raw meeting key
 const derived = new Map()            // `${kid}:${person}` → Promise of the SFrame key
 let ctr = Math.floor(Math.random() * 2 ** 24) * 2 ** 24   // never repeats for this person and key
+const fresh = new Set()              // the lanes something arrived on (and could be opened)
+const miss = new Set()               // people whose sound came sealed with a key this device doesn't have
 const stats = { sealed: 0, opened: 0, dropped: 0, nokey: 0 }
 
 async function personKey(kid, who) {
@@ -51,28 +53,29 @@ function sender(kind) {
     },
   })
 }
-function receiver(kind, peer) {
+function receiver(kind, peer, lane) {
   return new TransformStream({
     async transform(frame, out) {
       const data = new Uint8Array(frame.data)
       let n = Math.min(clear(frame, kind), data.length)
-      const read = async () => { if (data.length <= n + 17) return null; try { return await open((kid) => personKey(Number(kid), peer), data.subarray(n), data.subarray(0, n)) } catch { return null } }
+      const read = async () => { if (data.length <= n + 17) return null; try { return await open((kid) => { if (!meeting.has(Number(kid))) miss.add(peer); return personKey(Number(kid), peer) }, data.subarray(n), data.subarray(0, n)) } catch { return null } }
       let plain = await read()
       // some browsers don't say which format a picture is in, so the other side may have left a different start readable
       if (!plain && kind === 'video') { const was = n; for (n of [0, frame.type === 'key' ? 10 : 3]) if (n !== was && (plain = await read())) break }
       if (!plain) { stats.dropped++; return }
       const buf = new Uint8Array(n + plain.length); buf.set(data.subarray(0, n), 0); buf.set(plain, n)
-      frame.data = buf.buffer; stats.opened++
+      frame.data = buf.buffer; stats.opened++; if (lane) fresh.add(lane)
       out.enqueue(frame)
     },
   })
 }
-const hook = (readable, writable, o) => readable.pipeThrough(o.side === 'send' ? sender(o.kind) : receiver(o.kind, o.peer)).pipeTo(writable).catch(() => {})
+const hook = (readable, writable, o) => readable.pipeThrough(o.side === 'send' ? sender(o.kind) : receiver(o.kind, o.peer, o.lane)).pipeTo(writable).catch(() => {})
 
 self.onrtctransform = (e) => { const t = e.transformer; hook(t.readable, t.writable, t.options || {}) }
 self.onmessage = (e) => {
   const m = e.data || {}
   if (m.t === 'me') me = m.id
+  else if (m.t === 'clock') setInterval(() => { self.postMessage({ t: 'tick', in: [...fresh], ...(miss.size ? { miss: [...miss] } : {}) }); fresh.clear(); miss.clear() }, m.ms)     // engine.js guard: which lanes got something since the last tick
   else if (m.t === 'key') { meeting.set(m.kid, unb64u(m.key)) }
   else if (m.t === 'send') sendKid = m.kid
   else if (m.t === 'forget') { meeting.delete(m.kid); for (const k of [...derived.keys()]) if (k.startsWith(m.kid + ':')) derived.delete(k) }

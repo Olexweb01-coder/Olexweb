@@ -32,6 +32,7 @@ const best = (who, list, ok) => list.map((h) => [h, score(who, h)]).sort((x, y) 
 //   (the host first) at the top, other computers carried level by level (each carries up to KIDS_C computers), phones
 //   carried by any computer with room, nearest the top first. stuck: nobody can carry (all phones): the call moves to LiveKit.
 export function roles(cards, L = LIMITS) {
+  if (newRules(cards)) return rolesBySpeed(cards, L)
   const { HUB_FROM, MESH_MAX, PER_HUB, CORE_MAX, KIDS_C, FAN } = L
   const R = { on: false, tree: false, stuck: false, core: new Set(), parent: new Map(), hubs: new Set() }
   const all = (cards || []).filter((c) => c && c.i)
@@ -106,8 +107,149 @@ export function place(current, wanted, n) {
 // A computer (not the host's, who is busy enough, unless it's the only one), the longest here; every device in the
 // cell picks the same one.
 export function electBridge(cards) {
+  if (newRules(cards)) { const c = carriers(cards)[0]; if (c) return c.i }
   const all = (cards || []).filter((c) => c && c.i).sort(byJ)
   const comps = all.filter(canCarry)
   const pick = comps.find((c) => !c.h) || comps[0] || all[0]
   return pick ? pick.i : null
 }
+
+// ---------- who carries whom, by measured speed (rules 2) ----------
+// Every device says how many others it can carry (meta: { c, v: 2, u, r }):
+//   u: 0 to 12, from its measured upload (engine.js slotsFor). Computers, and phones on Wi-Fi (3 at most). Anyone on
+//      mobile data, on Data saver or with a slow line says 0: carried by others, and helping only as r says.
+//   r: may pass on voices to 2 others, only when the call has no better way. 1: a phone on mobile data. 2: a device on Data
+//      saver, or a phone that has passed on its share. 3: a device on Data saver that has passed on its (small) share.
+// These rules are used when every device in the call has them; while one older page is in the call, everyone keeps the
+// older rules above, so all devices always agree. Whole-number arithmetic only: the Android app gets the same answers.
+export const SLOTS_MAX = 12, CORE_BY_SPEED = 6, STRETCH = 2
+export const newRules = (cards) => { let some = false; for (const c of cards || []) if (c && c.i && c.m) { if (!(c.m.v >= 2)) return false; some = true } return some }
+export function hid(x) { let h = 2166136261; for (let k = 0; k < x.length; k++) { h ^= x.charCodeAt(k); h = Math.imul(h, 16777619) } return h | 0 }
+function mix(a, b, k) {
+  let h = a ^ Math.imul(b, 0x9e3779b1) ^ Math.imul(k, 0x85ebca6b)
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16
+  return h >>> 0
+}
+// a carrier with twice the room is picked twice as often; when one comes or goes, mostly only its own devices move
+function pull(a, b, room) { let m = 0; for (let k = 0; k < room; k++) { const x = mix(a, b, k); if (x > m) m = x } return m }
+const slots = (c) => { const u = c && c.m && Number.isInteger(c.m.u) ? c.m.u : 0; return u < 2 ? 0 : Math.min(SLOTS_MAX, u) }
+const tier = (c) => (!c.m || c.m.c !== 'h' ? 3 : c.m.u >= 8 ? 0 : c.m.u >= 4 ? 1 : 2)
+const byTierAll = (a, b) => (slots(b) ? 1 : 0) - (slots(a) ? 1 : 0) || (slots(a) ? byTier(a, b) : byJ(a, b))
+const byTier = (a, b) => (a.h ? 1 : 0) - (b.h ? 1 : 0) || tier(a) - tier(b) || byJ(a, b)
+// everyone able to carry, best first: strong computers, then slower ones, then phones on Wi-Fi; the host last (the
+// host's upload is for the host's own voice and screen)
+export const carriers = (cards) => (cards || []).filter((c) => c && c.i && slots(c)).sort(byTier)
+
+// x: short names (hid) of up to 6 devices this one can't reach directly (engine.js): the two then never have to link
+const cant = (a, b, ids) => !!((Array.isArray(a.m && a.m.x) && a.m.x.includes(ids.get(b.i))) || (Array.isArray(b.m && b.m.x) && b.m.x.includes(ids.get(a.i))))
+// who helps first when a call is short of room: phones on mobile data, computers with a slow line, then phones on Data saver
+// (and phones that have already passed on their share), then those that have used their Data saver share too
+const handTurn = (c) => { const r = c.m ? c.m.r : 0; return r === 1 ? 0 : r === 2 ? 2 : r === 3 ? 3 : c.m && c.m.c === 'h' ? 1 : 9 }
+const HAND = 2                                                          // what a phone on mobile data carries when it has to
+function rolesBySpeed(cards, L) {
+  const R = { v: 2, on: false, tree: false, short: false, core: new Set(), parent: new Map(), hubs: new Set(), level: new Map(), room: new Map() }
+  const all = (cards || []).filter((c) => c && c.i).sort(byJ), n = all.length
+  const ids = new Map(all.map((c) => [c.i, hid(c.i)])), of = new Map(all.map((c) => [c.i, c])), kids = new Map()
+  const broken = all.some((c) => c.m && Array.isArray(c.m.x) && c.m.x.length)
+  const meets = (x, h) => !broken || !cant(of.get(x), of.get(h), ids)
+  const give = (x, p) => { R.parent.set(x, p); R.hubs.add(p); kids.set(p, (kids.get(p) || 0) + 1) }
+  const free = (h) => R.room.get(h) - (kids.get(h) || 0)
+  const pick = (x, list, ok) => { let b = null, m = -1; for (const h of list) { if (h === x || !ok(h) || !meets(x, h)) continue; const s = pull(ids.get(x), ids.get(h), R.room.get(h)); if (s > m) { m = s; b = h } } return b }
+  // everyone's full: whoever is the least over (kids / room, compared without fractions)
+  const least = (x, list) => { let a = null; for (const h of list) if (h !== x && meets(x, h) && (a == null || (kids.get(h) || 0) * R.room.get(a) < (kids.get(a) || 0) * R.room.get(h))) a = h; return a || list[0] }
+  // devices that should all link to each other, minus the ones that can't reach some of the others (they get a carrier)
+  const mesh = (list) => {
+    if (!broken) return [list, []]
+    const inn = [...list], out = []
+    for (;;) {
+      let w = -1, most = 0
+      for (let k = 0; k < inn.length; k++) { let bad = 0; for (const o of inn) if (o !== inn[k] && cant(inn[k], o, ids)) bad++; if (bad && bad >= most) { most = bad; w = k } }   // the one missing the most (the latest of equals)
+      if (w < 0) return [inn, out]
+      out.push(inn.splice(w, 1)[0])
+    }
+  }
+  const pool = carriers(all)
+
+  if (n < L.HUB_FROM) {
+    // a small call: everyone links to everyone. Two people who can't reach each other hear each other through a third.
+    if (n < 3 || !broken) return R
+    const [inn, out] = mesh(all.slice().sort((a, b) => byTierAll(a, b)))
+    if (!out.length) return R
+    R.on = true
+    for (const c of inn) { R.core.add(c.i); R.level.set(c.i, 0); R.room.set(c.i, slots(c) || HAND) }
+    const hs = inn.map((c) => c.i)
+    for (const c of out) { const p = pick(c.i, hs, (h) => free(h) > 0) || least(c.i, hs); give(c.i, p) }
+    return R
+  }
+
+  if (n <= L.MESH_MAX) {
+    // up to 50: computers link to each other directly, phones hang off the ones with a good line. When those are short of
+    // room, phones on Wi-Fi join in. Not enough even then: the tree below, whatever the size.
+    let phones = all.filter((c) => !canCarry(c))
+    if (!phones.length && !broken) return R
+    const [comps, out] = mesh(all.filter(canCarry))
+    phones = phones.concat(out).sort(byJ)
+    const list = comps.filter(slots).sort(byTier); let room = list.reduce((k, c) => k + Math.min(L.PER_HUB, slots(c)), 0)
+    if (!broken) for (const c of pool) if (!canCarry(c) && phones.length > room && comps.length < 12) { comps.push(c); list.push(c); phones = phones.filter((x) => x !== c); room += slots(c) }
+    // never just one: if it dropped, everyone it carries would wait for a new list. A phone stands by as the second.
+    if (list.length === 1 && phones.length > 1) for (let turn = 0, c; turn < 4 && list.length < 2; turn++) if ((c = phones.find((x) => !x.h && handTurn(x) === turn && meets(x.i, list[0].i))) || (turn === 1 && (c = comps.find((x) => !x.h && !slots(x))))) { if (!comps.includes(c)) comps.push(c); list.push(c); phones = phones.filter((x) => x !== c) }
+    if (list.length && phones.length <= room * STRETCH) {
+      R.on = true
+      for (const c of comps) { R.core.add(c.i); R.level.set(c.i, 0) }
+      for (const c of list) R.room.set(c.i, Math.min(L.PER_HUB, slots(c) || 1) * (phones.length > room ? STRETCH : 1))
+      const hs = list.map((c) => c.i)
+      for (const s of phones) give(s.i, pick(s.i, hs, (h) => free(h) > 0) || least(s.i, hs))
+      return R
+    }
+  }
+
+  // above 50: a tree. As many carriers as the call needs (counted in steps of 16 people, so it doesn't change with every
+  // arrival), best first: 6 at the top linked to each other, the rest carried level by level, everyone else spread over
+  // all of them by how much each can carry.
+  const need = Math.ceil(n / 16) * 16, total = pool.reduce((k, c) => k + slots(c), 0)
+  let use = pool, times = 1
+  if (total < need) {
+    times = STRETCH                                                     // short of room: each carries up to twice as many (pictures shrink first)
+    let room = total * STRETCH
+    if (room < need) {                                                  // still short (nearly everyone on mobile data): phones pass on voices to two others each, only as many as needed
+      R.short = true
+      use = pool.slice()
+      for (let turn = 0; turn < 4; turn++) for (const c of all) if (room < need + 2 && !slots(c) && !c.h && handTurn(c) === turn) { use.push(c); room += HAND }
+    }
+  } else { let k = 0, room = 0; const want = need + (need >> 3); while (k < pool.length && room < want) room += slots(pool[k++]); use = pool.slice(0, Math.max(k, Math.min(pool.length, CORE_BY_SPEED))) }
+  if (!use.length) use = all.filter((c) => !c.h).slice(0, 1 + (n >> 1))   // nobody offered: the longest here do it
+  R.on = true; R.tree = true
+  const strong = use.filter((c) => slots(c) > 2).length
+  const [top, lower] = mesh(use.slice(0, Math.min(CORE_BY_SPEED, L.CORE_MAX, use.length, Math.max(strong, 3))))
+  const order = [...top, ...lower, ...use.filter((c) => !top.includes(c) && !lower.includes(c))]
+  order.forEach((c, k) => {
+    let room = slots(c) ? slots(c) * times : HAND
+    if (c === use[0] && n > 300) room = 2                                // a big event's bridge (electBridge): it has the other groups to serve
+    else if (k < top.length) room = Math.max(2, room - 3)                 // the top: some of its upload goes to the others up there
+    R.room.set(c.i, room)
+  })
+  for (const c of top) { R.core.add(c.i); R.level.set(c.i, 0) }
+  const forC = (h) => (R.short ? R.room.get(h) : (R.room.get(h) + 1) >> 1)   // half of each one's room is for other carriers
+  let above = top.map((c) => c.i), k = top.length, lv = 0
+  while (k < order.length) {
+    lv++
+    const next = [], spots = above.reduce((m, h) => m + forC(h), 0)
+    for (const end = Math.min(order.length, k + spots); k < end; k++) {
+      const x = order[k].i, p = pick(x, above, (h) => (kids.get(h) || 0) < forC(h)) || least(x, above)
+      give(x, p); R.level.set(x, lv); next.push(x)
+    }
+    above = next
+  }
+  const hs = order.map((c) => c.i), tops = top.map((c) => c.i)
+  const rest = all.filter((c) => !R.level.has(c.i)).sort(hostFirst)       // the host first, straight under the top
+  for (const c of rest) give(c.i, (c.h && pick(c.i, tops, (h) => free(h) > 0)) || pick(c.i, hs, (h) => free(h) > 0) || least(c.i, hs))
+  return R
+}
+// who else could carry this device, best first: only carriers nearer the top than it is, so a detour can never go in a circle
+export function backups(R, x) {
+  if (!R || R.v !== 2 || !R.on || !R.parent.has(x)) return []
+  const mine = R.level.has(x) ? R.level.get(x) : Infinity, a = hid(x), p = R.parent.get(x)
+  return [...R.room.keys()].filter((h) => h !== x && h !== p && R.level.get(h) < mine && !up(R, h).includes(x)).map((h) => [h, pull(a, hid(h), R.room.get(h))]).sort((c, d) => d[1] - c[1] || (c[0] < d[0] ? -1 : 1)).map(([h]) => h)
+}
+// a device's carrier stopped working and another took it on: both use this until the list changes who carries it
+export const canTake = (R, x, h) => backups(R, x).includes(h)
