@@ -11,3 +11,8 @@ target_compile_definitions(meetmp3 PRIVATE STDC_HEADERS HAVE_STDINT_H HAVE_LIMIT
 target_include_directories(meetmp3 PRIVATE lame)
 target_compile_options(meetmp3 PRIVATE -O2 -w -fvisibility=hidden)
 target_link_libraries(meetmp3 m)
+
+# background blur: Meet's selfie model (assets/seg.bin) and the soft background, on the phone
+add_library(meetblur SHARED seg.c)
+target_compile_options(meetblur PRIVATE -O3 -fvisibility=hidden)
+target_link_libraries(meetblur m)

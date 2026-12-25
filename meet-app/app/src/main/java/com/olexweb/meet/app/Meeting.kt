@@ -201,6 +201,7 @@ class Meeting : ComponentActivity() {
         theme = prefs.getString("meet-theme", null)?.takeIf { it == "light" || it == "dark" } ?: "dark"
         rs = RoomState(code)
         rs.name = prefs.getString(SAVED_NAME, "") ?: ""
+        fx().let { rs.noise = it.optBoolean("noise", true); rs.blur = it.optBoolean("blur", false) }
         Video.draw = { track, mirror, m -> AndroidView(factory = { VideoView(it) }, modifier = m, update = { it.show(track as? VideoTrack, mirror) }, onRelease = { it.release() }) }
         Video.share = { track, zoom, m -> ShareVideo(track as? VideoTrack, zoom, m) }
         lifecycleScope.launch { load() }
@@ -221,7 +222,7 @@ class Meeting : ComponentActivity() {
 
     // read here, outside the measured part, so every change redraws the page
     private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err }
-    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen ; c.blur }
 
     private suspend fun load() {
         val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
@@ -238,6 +239,9 @@ class Meeting : ComponentActivity() {
     }
 
     // ---------- the page before the call ----------
+    /** effects.js saved / remember: each person's noise and blur choice, kept on this phone */
+    private fun fx() = prefs.getString("olexweb-meet-effects", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    private fun rememberFx(k: String, v: Boolean) = prefs.edit().putString("olexweb-meet-effects", fx().put(k, v).toString()).apply()
     private fun roomActions() = RoomActions(
         back = { finish() },
         home = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() },
@@ -245,8 +249,8 @@ class Meeting : ComponentActivity() {
         mic = { rs.mic = !rs.mic },
         cam = { preview(!rs.cam) },
         saver = { rs.saver = !rs.saver; if (rs.saver && rs.cam) preview(false) },
-        noise = { rs.noise = !rs.noise },
-        blur = { rs.blur = !rs.blur },
+        noise = { rs.noise = !rs.noise; rememberFx("noise", rs.noise) },
+        blur = { rs.blur = !rs.blur; rememberFx("blur", rs.blur) },
         name = { rs.name = it },
         join = { join(false) },
         takeOver = { join(true) },
@@ -348,7 +352,7 @@ class Meeting : ComponentActivity() {
         c.host = info.optBoolean("host"); c.speakers = rs.info?.optString("speakers") ?: "everyone"
         c.pro = info.opt("pro") != false; c.videoSwitch = info.optBoolean("videoSwitch")
         c.toolsNew = prefs.getString("meet-tools-seen", null) != "1"
-        c.saver = rs.saver; c.noise = rs.noise
+        c.saver = rs.saver; c.noise = rs.noise; c.blur = rs.blur
         monthCarried = 0L; c.monthBytes = month(0)
         cs = c; live = this
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -363,6 +367,7 @@ class Meeting : ComponentActivity() {
         c.live = com.olexweb.meet.app.call.Live(e, n) { m -> toast(c, m) }.also { it.boss = info.optBoolean("host") || (info.optJSONArray("cohosts")?.toString()?.contains("\"" + info.optString("identity") + "\"") == true); it.start() }
         c.proPrice = info.optString("proPrice"); c.monthPrice = info.optString("monthPrice")
         if (rs.saver) e.setSaver(true)
+        if (rs.blur) e.setBlur(true)
         e.start(rs.mic, rs.cam)
         if (info.optBoolean("back")) lifecycleScope.launch { delay(300); toast(c, "You\u2019re back in the main room.") }
         watchNetwork(e)
@@ -474,7 +479,9 @@ class Meeting : ComponentActivity() {
                 if (ok) stopAll(c, false) { e?.leave("ended") } else toast(c, "Couldn\u2019t end the meeting. Try again.") } },
             stay = { c.leaving = false },
             security = { on -> c.security = on; if (on && e != null) { e.checkKeysSoon(); e.safetyNow { v -> runOnUiThread { c.safety = v } } } },
-            noise = { val v = !c.noise; c.noise = v; e?.setNoise(v); c.pop = null; toast(c, if (v) "Noise cancellation is on." else "Noise cancellation is off.") },
+            noise = { val v = !c.noise; c.noise = v; e?.setNoise(v); rememberFx("noise", v); c.pop = null; toast(c, if (v) "Noise cancellation is on." else "Noise cancellation is off.") },
+            blur = { val v = !c.blur; c.blur = v; e?.setBlur(v); rememberFx("blur", v); c.pop = null
+                toast(c, if (v) (if (me()?.camOn == true) "Background blur is on." else "Background blur will be on when your camera starts.") else "Background blur is off.") },
             copyLink = { copy(c.link); toast(c, "Link copied.") },
             home = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) },
             invite = { c.pop = null; open("https://wa.me/?text=" + Uri.encode("Join my Olexweb Meet call: " + c.link)) },

@@ -48,6 +48,7 @@ class CallState(val code: String, val title: String, val link: String) {
     var safety by mutableStateOf<Pair<String, Int>?>(null)
     var saver by mutableStateOf(false)
     var noise by mutableStateOf(true)
+    var blur by mutableStateOf(false)
     var toolsNew by mutableStateOf(false)
     var text by mutableStateOf("")
     var picker by mutableStateOf(false)
@@ -95,7 +96,7 @@ class CallState(val code: String, val title: String, val link: String) {
 class CallActions(
     val mic: () -> Unit = {}, val cam: () -> Unit = {}, val hand: () -> Unit = {}, val react: (String) -> Unit = {}, val send: () -> Unit = {},
     val panel: (String?) -> Unit = {}, val pop: (String?) -> Unit = {}, val saver: () -> Unit = {}, val leave: () -> Unit = {}, val end: () -> Unit = {},
-    val stay: () -> Unit = {}, val security: (Boolean) -> Unit = {}, val noise: () -> Unit = {}, val copyLink: () -> Unit = {}, val home: () -> Unit = {},
+    val stay: () -> Unit = {}, val security: (Boolean) -> Unit = {}, val noise: () -> Unit = {}, val blur: () -> Unit = {}, val copyLink: () -> Unit = {}, val home: () -> Unit = {},
     val invite: () -> Unit = {}, val hostDo: (String, CallPerson) -> Unit = { _, _ -> }, val muteAll: () -> Unit = {}, val askCam: () -> Unit = {},
     val text: (String) -> Unit = {}, val picker: () -> Unit = {}, val emoji: (String) -> Unit = {}, val data: () -> Unit = {}, val video: () -> Unit = {},
     val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {}, val mini: () -> Unit = {}, val sendReport: (String, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
@@ -394,7 +395,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 item("mt.link", "Invite on WhatsApp", go = a.invite)
                 item("mt.mini", "Mini window", go = a.mini)
                 if (canSpeak) item("mt.wave", "Noise cancellation" + if (s.noise) ": on" else "", role = "menuitemcheckbox", checked = s.noise, go = a.noise)
-                if (camOk) item("mt.blur", "Blur background", role = "menuitemcheckbox", checked = false, go = { a.soon("Background blur") })
+                if (camOk) item("mt.blur", "Blur background" + if (s.blur) ": on" else "", role = "menuitemcheckbox", checked = s.blur, go = a.blur)
                 if (boss) {
                     item("mt.people", "Breakout rooms", go = { a.soon("Breakout rooms") }, pro = true)
                     item("mt.wave", "Background music", go = { if (!s.pro && s.music == 0) s.proAsk = "Background music" else s.music = 1 }, pro = s.music == 0)

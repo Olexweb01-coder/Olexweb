@@ -59,7 +59,10 @@ object Rtc {
         private val helper = SurfaceTextureHelper.create("meet-cam", egl.eglBaseContext)
         private val source: VideoSource = factory.createVideoSource(false)
         val track: VideoTrack
+        /** background blur (effects.js), between the camera and the call */
+        val blur = Blur.Processor()
         init {
+            source.setVideoProcessor(blur)
             capturer.initialize(helper, app, source.capturerObserver)
             capturer.startCapture(640, 360, 24)
             track = factory.createVideoTrack("cam", source)

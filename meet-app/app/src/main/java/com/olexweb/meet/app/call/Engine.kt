@@ -807,8 +807,11 @@ class Engine(
     }
     private val soundOn get() = state.mic || music
     fun setCam(on: Boolean) = go { setCamNow(on) }
+    /** background blur (Blur.kt): kept for whenever the camera is on */
+    @Volatile var blur = false; private set
+    fun setBlur(on: Boolean) = go { blur = on; cam?.blur?.on = on; changed() }
     private fun setCamNow(on: Boolean) {
-        if (on && cam == null) cam = runCatching { Rtc.Cam() }.getOrElse { emit("error", "cam"); return }
+        if (on && cam == null) cam = runCatching { Rtc.Cam().also { it.blur.on = blur } }.getOrElse { emit("error", "cam"); return }
         state = state.copy(cam = on)
         if (!on) { cam?.stop(); cam = null }
         fillAll(); sendStateAll(); changed()
