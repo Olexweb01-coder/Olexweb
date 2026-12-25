@@ -171,7 +171,7 @@ class Meeting : ComponentActivity() {
 
     // read here, outside the measured part, so every change redraws the page
     private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview }
-    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa }
 
     private suspend fun load() {
         val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
@@ -302,6 +302,7 @@ class Meeting : ComponentActivity() {
         val e = Engine(api, info, d, n, rs.code, phoneLike = true, fxNoise = rs.noise) { t, x -> runOnUiThread { onEvent(c, t, x) } }
         engine = e
         files = com.olexweb.meet.app.call.Files(this, e) { l -> runOnUiThread { if (cs === c) c.files = l } }.also { it.start() }
+        c.live = com.olexweb.meet.app.call.Live(e, n) { m -> toast(c, m) }.also { it.boss = info.optBoolean("host") || (info.optJSONArray("cohosts")?.toString()?.contains("\"" + info.optString("identity") + "\"") == true); it.start() }
         c.proPrice = info.optString("proPrice"); c.monthPrice = info.optString("monthPrice")
         if (rs.saver) e.setSaver(true)
         e.start(rs.mic, rs.cam)
@@ -321,9 +322,11 @@ class Meeting : ComponentActivity() {
         val before = c.bytes ?: 0L
         if (s.bytes > before) { c.monthBytes = month(s.bytes - before) }
         c.bytes = s.bytes
+        c.live?.let { lv -> lv.boss = s.boss; val pn = lv.poll?.takeIf { !it.own && !it.closed }?.id; if (pn != null && pn != pollSeen) { pollSeen = pn; if (c.panel != "chat") c.unread += 1 } }
         val sig = "${mine?.st?.mic}${mine?.camOn}"; if (sig != miniSig) { miniSig = sig; setMiniParams() }
     }
     private var miniSig = ""
+    private var pollSeen: String? = null
     /** this month's data on this device (DataMeter.jsx: kept on the device only) */
     private fun month(add: Long): Long {
         val m = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
@@ -337,7 +340,7 @@ class Meeting : ComponentActivity() {
         when (t) {
             "chat" -> { val m = d as? JSONObject ?: return; c.messages = (c.messages + Msg(System.nanoTime(), m.optString("who"), m.optString("name"), m.optString("text"))).takeLast(200); if (c.panel != "chat") c.unread++ }
             "react" -> { val m = d as? JSONObject ?: return; float(c, m.optString("e"), m.optString("who")) }
-            "peer-ready" -> (d as? String)?.let { files?.onJoin(it) }
+            "peer-ready" -> (d as? String)?.let { files?.onJoin(it); c.live?.onJoin(it) }
             "muted-by-host" -> toast(c, "The host muted your microphone.")
             "may-speak" -> toast(c, "The host let you speak. Turn on your microphone when you\u2019re ready.")
             "stop-speak" -> toast(c, "The host stopped you speaking.")
@@ -370,7 +373,7 @@ class Meeting : ComponentActivity() {
     /** the call is over for this phone: back to the meeting's page, with why (P2PRoom onDone) */
     private fun ended(c: CallState, why: String) {
         if (cs !== c) return
-        files?.close(); files = null
+        files?.close(); files = null; c.live?.close()
         cs = null; engine = null; live = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CallService.stop(this); unwatchNetwork()

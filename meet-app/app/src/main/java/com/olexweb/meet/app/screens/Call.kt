@@ -65,6 +65,11 @@ class CallState(val code: String, val title: String, val link: String) {
     var proStep by mutableStateOf("")
     var proPrice by mutableStateOf("")
     var monthPrice by mutableStateOf("")
+    var live: com.olexweb.meet.app.call.Live? = null
+    // PollMaker
+    var pollMake by mutableStateOf(false)
+    var pmQ by mutableStateOf(""); var pmOpts by mutableStateOf(listOf("", "")); var pmQuiz by mutableStateOf(false); var pmAnswer by mutableStateOf(0)
+    var qaText by mutableStateOf("")
     val zoom = Zoom()
 }
 
@@ -257,10 +262,13 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                     if (listeners.isNotEmpty()) h("span") { t("${listeners.size} listening") }
                 }
             }
+            if (panel != "chat") pollCard(s, boss, false)
         }
-        if (panel != null) h("aside", "mt-panel", attrs = mapOf("aria-label" to if (panel == "chat") "Chat" else "People")) {
-            h("div", "mt-panel-h") { h("h2") { t(if (panel == "chat") "Chat" else "People (${all.size})") }; h("button", "mt-x", attrs = mapOf("aria-label" to "Close"), click = { a.panel(null) }) { i("mt.close", "") } }
-            if (panel == "chat") {
+        if (panel != null) h("aside", "mt-panel", attrs = mapOf("aria-label" to if (panel == "chat") "Chat" else if (panel == "qa") "Questions" else "People")) {
+            h("div", "mt-panel-h") { h("h2") { t(if (panel == "chat") "Chat" else if (panel == "qa") "Questions" else "People (${all.size})") }; h("button", "mt-x", attrs = mapOf("aria-label" to "Close"), click = { a.panel(null) }) { i("mt.close", "") } }
+            if (panel == "qa") qaPanel(s, boss, me.id)
+            else if (panel == "chat") {
+                pollCard(s, boss, true)
                 if (s.files.isNotEmpty() || boss) filesBox(s, a, boss)
                 chat(s, a, me.id)
             }
@@ -345,9 +353,9 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                     item("mt.people", "Breakout rooms", go = { a.soon("Breakout rooms") }, pro = true)
                     item("mt.wave", "Background music", go = { a.soon("Background music") }, pro = true)
                     item("mt.chat", "Share a file", go = { a.panel("chat"); if (s.pro) a.pickFile() else s.proAsk = "Sharing files" }, pro = true)
-                    item("mt.people", "Poll or quiz", go = { a.soon("Polls and quizzes") }, pro = true)
+                    item("mt.people", "Poll or quiz", go = { if (!s.pro) s.proAsk = "Polls and quizzes" else s.pollMake = true }, pro = true)
                 }
-                if (s.speakers == "invited") item("mt.chat", "Questions", go = { a.soon("Questions") })
+                if (s.speakers == "invited") item("mt.chat", "Questions", go = { a.panel("qa") })
                 if (host && audioFirst) item("mt.cam", "Switch to video", go = a.video, pro = !s.videoSwitch)
                 if (boss) item("mt.chat", "Live captions", role = "menuitemcheckbox", checked = false, go = { a.soon("Live captions") }, pro = true)
                 if (!host) item("mt.close", "Report this meeting", go = a.report)
@@ -393,6 +401,30 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 } }
             }
             h("div", "mt-col") { h("button", "mt-btn", click = { a.security(false) }) { t("Close") } }
+        }
+    }
+    // Live.jsx PollMaker
+    if (s.pollMake) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "lv-h"), click = { s.pollMake = false }) {
+        h("form", "mt-card mt-dialog lv-make", click = {}) {
+            h("h2", "mt-h2", attrs = mapOf("id" to "lv-h")) { t(if (s.pmQuiz) "Start a quiz" else "Start a poll") }
+            h("div", "mt-seg", attrs = mapOf("role" to "group", "aria-label" to "Poll or quiz")) {
+                h("button", attrs = mapOf("type" to "button", "aria-pressed" to (!s.pmQuiz).toString()), click = { s.pmQuiz = false }) { t("Poll") }
+                h("button", attrs = mapOf("type" to "button", "aria-pressed" to s.pmQuiz.toString()), click = { s.pmQuiz = true }) { t("Quiz") }
+            }
+            h("input", "mt-in", attrs = mapOf("maxlength" to "200", "placeholder" to "Your question")).field = Field(s.pmQ, "text", { s.pmQ = it.take(200) }, null, "pm-q", true)
+            s.pmOpts.forEachIndexed { i, o ->
+                h("div", "lv-row") {
+                    if (s.pmQuiz) h("input", attrs = mapOf("type" to "radio", "name" to "lv-ans", "aria-label" to "Correct answer ${i + 1}") + (if (s.pmAnswer == i) mapOf("checked" to "") else emptyMap()), click = { s.pmAnswer = i })
+                    h("input", "mt-in", attrs = mapOf("maxlength" to "80", "placeholder" to "Answer ${i + 1}")).field = Field(o, "text", { v -> s.pmOpts = s.pmOpts.mapIndexed { j, x -> if (j == i) v.take(80) else x } }, null, "pm-o$i", false)
+                    if (s.pmOpts.size > 2) h("button", "mt-x", attrs = mapOf("type" to "button", "aria-label" to "Remove"), click = { s.pmOpts = s.pmOpts.filterIndexed { j, _ -> j != i }; if (s.pmAnswer >= s.pmOpts.size) s.pmAnswer = 0 }) { t("\u00d7") }
+                }
+            }
+            if (s.pmOpts.size < 6) h("button", "mt-link", attrs = mapOf("type" to "button"), click = { s.pmOpts = s.pmOpts + "" }) { t("+ Add an answer") }
+            if (s.pmQuiz) h("p", "mt-hint") { t("Tick the right answer. When you close it, everyone sees it and who got it right first.") }
+            h("div", "mt-col") {
+                h("button", "mt-btn mt-go", click = { if (s.live?.openPoll(s.pmQ, s.pmOpts, s.pmQuiz, s.pmAnswer) == true) { s.pollMake = false; s.pmQ = ""; s.pmOpts = listOf("", ""); s.pmQuiz = false; s.pmAnswer = 0 } }) { t("Start") }
+                h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = { s.pollMake = false }) { t("Cancel") }
+            }
         }
     }
     // ProSheet.jsx
@@ -460,4 +492,49 @@ private fun E.filesBox(s: CallState, a: CallActions, boss: Boolean) = h("div", "
             }
         }
     } else h("p", "mt-hint fs-hint") { t("Share documents, PDFs, pictures or videos. They go straight from your device to each person who downloads them, and are gone when the meeting ends.") }
+}
+
+/** Live.jsx PollCard: on the stage for everyone (inChat: the same card pinned at the top of the chat) */
+private fun E.pollCard(s: CallState, boss: Boolean, inChat: Boolean) {
+    val live = s.live ?: return; val p = live.poll ?: return
+    val total = p.counts.sum(); val show = p.closed || p.mine != null || boss
+    h("div", "lv-poll" + if (inChat) " lv-inchat" else "", attrs = mapOf("role" to if (inChat) "region" else "dialog", "aria-label" to if (p.quiz) "Quiz" else "Poll")) {
+        h("div", "lv-ph") { h("b") { t((if (p.quiz) "Quiz" else "Poll") + if (p.closed) " \u00b7 closed" else "") }; if (boss || p.closed) h("button", "mt-x", attrs = mapOf("aria-label" to "Hide"), click = { live.poll = null }) { t("\u00d7") } }
+        h("p", "lv-q") { t(p.q) }
+        h("div", "lv-opts") {
+            p.opts.forEachIndexed { i, o ->
+                val pct = if (total > 0) Math.round(p.counts.getOrElse(i) { 0 } * 100.0 / total).toInt() else 0; val right = p.closed && p.quiz && p.answer == i
+                val off = p.closed || p.mine != null
+                h("button", "lv-opt" + (if (p.mine == i) " mine" else "") + if (right) " right" else "", attrs = mapOf("type" to "button") + (if (off) mapOf("disabled" to "") else emptyMap()), click = if (off) null else ({ live.vote(i) })) {
+                    if (show) h("i", style = mapOf("width" to "$pct%")) {}
+                    h("span") { t(o) }
+                    if (show) h("small") { t("$pct%") }
+                }
+            }
+        }
+        h("small", "lv-foot") { t("$total vote" + (if (total == 1) "" else "s") + if (p.closed && p.winners.isNotEmpty()) " \u00b7 First right: " + p.winners.joinToString(", ") else "") }
+        if (boss && p.own && !p.closed) h("button", "mt-btn mt-sm", click = { live.closePoll() }) { t(if (p.quiz) "Close and show the answer" else "Close the poll") }
+    }
+}
+
+/** Live.jsx QAPanel: ask, vote questions up, the host marks them answered */
+private fun E.qaPanel(s: CallState, boss: Boolean, myId: String) = h("div", "lv-qa") {
+    val live = s.live
+    val list = (live?.qa ?: emptyList()).sortedWith(compareBy<com.olexweb.meet.app.call.Live.Q> { if (it.done) 1 else 0 }.thenByDescending { it.up.size })
+    h("form", "lv-ask") {
+        val go = { live?.ask(s.qaText); s.qaText = "" }
+        h("input", "mt-in", attrs = mapOf("maxlength" to "300", "placeholder" to "Ask the speaker a question")).field = Field(s.qaText, "text", { s.qaText = it.take(300) }, { go() }, "qa-ask", false)
+        val off = s.qaText.isBlank()
+        h("button", "mt-btn mt-sm mt-go", attrs = if (off) mapOf("disabled" to "") else emptyMap(), click = if (off) null else ({ go() })) { t("Ask") }
+    }
+    if (list.isNotEmpty()) h("ul") {
+        for (x in list) h("li", if (x.done) "done" else "") {
+            h("div") { h("b") { t(x.by) }; h("p") { t(x.text) } }
+            h("div", "lv-qacts") {
+                val voted = myId in x.up || x.who == myId
+                h("button", "lv-up" + if (myId in x.up) " on" else "", attrs = mapOf("aria-label" to "Vote this question up") + (if (voted) mapOf("disabled" to "") else emptyMap()), click = if (voted) null else ({ live?.up(x.id) })) { t("\u25b2 ${x.up.size}") }
+                if (boss && !x.done) h("button", "mt-link", click = { live?.done(x.id) }) { t("Answered") } else if (x.done) h("small") { t("Answered") }
+            }
+        }
+    } else h("p", "mt-hint") { t("No questions yet. Ask one: the most voted rise to the top.") }
 }
