@@ -126,6 +126,11 @@ class Shots {
     @Test fun callPeople() = callShot("call-people", 25) { it.panel = "people" }
     @Test fun callChat() = callShot("call-chat", 26) { it.panel = "chat"; it.messages = listOf(com.olexweb.meet.app.screens.Msg(1, "g_53357f1687", "Ada Obi", "Hello from Lagos"), com.olexweb.meet.app.screens.Msg(2, "h_f50991f37f", "You", "Hi Ada")) }
     @Test fun callTools() = callShot("call-tools", 27) { it.pop = "more" }
+    @Test fun callBreakout() = callShot("call-breakout", 24) { it.pro = true; it.brMake = true; it.brN = 2; it.brMins = 10 }
+    @Test fun callPoll() = callShot("call-poll", 25) { it.pro = true; it.pollMake = true }
+    @Test fun callMusic() = callShot("call-music", 27) { it.pro = true; it.music = 1 }
+    @Test fun callRec() = callShot("call-rec", 28, 16) { it.pro = true; it.askRec = true; it.audioStart = true }
+    @Test fun callBrbar() = callShot("call-brbar", 27, 13) { it.pro = true; it.people = it.people.take(1); it.br = JSONObject().put("v", 1).put("n", 2).put("until", it.now + 596_500L); it.toasts = listOf(1L to "1 people are going into 2 rooms.") }
     @Test fun callHand() = callShot("call-hand", 30, 16) { it.people = it.people.mapIndexed { k, p -> if (k == 1) com.olexweb.meet.app.screens.CallPerson(p.id, name = p.name, speak = true, hand = 1) else p } }
     @Test fun callLeave() = callShot("call-leave", 30, 16) { it.leaving = true; it.people = it.people.mapIndexed { k, p -> if (k == 1) com.olexweb.meet.app.screens.CallPerson(p.id, name = p.name, speak = true, hand = 1) else p } }
     @Test fun roomHost() = roomShot("room-host", "room-host")
