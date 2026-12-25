@@ -224,8 +224,28 @@ class Engine(
         every(30_000) { checkIn() }
         every(120_000) { checkKeys() }
     }
-    /** the phone changed network (Wi-Fi to mobile data, or back): every link restarts its route at once */
-    fun networkChanged() = go { restartAll() }
+    /**
+     * the phone changed network (Wi-Fi to mobile data, or back): every link restarts its route at once, and the line to
+     * the meeting point is checked: a line that went quiet with the old network is replaced straight away instead of
+     * waiting for it to time out
+     */
+    fun networkChanged() = go {
+        if (closed) return@go
+        restartAll()
+        val w = ws
+        if (w == null || !wsUp) { freshSignal(); return@go }
+        val asked = now(); runCatching { w.send("ping") }
+        later(4000) { if (ws === w && pongAt <= asked && !closed) freshSignal() }
+    }
+    private var pendingSig: Job? = null
+    /** a new line to the meeting point now (the old one, if any, is closed and ignored) */
+    private fun freshSignal() {
+        if (closed) return
+        pendingSig?.cancel(); pendingSig = null
+        val old = ws; ws = null; wsUp = false; tries = 0
+        old?.let { runCatching { it.close(4000, "New network") } }
+        connectSignal()
+    }
 
     fun leave(why: String = "left") = go { leaveNow(why) }
     private fun leaveNow(why: String) {
@@ -255,7 +275,7 @@ class Engine(
             when (c) { 4001 -> return leaveNow("elsewhere"); 4003 -> return leaveNow("removed"); 4004 -> return leaveNow("ended"); 4009 -> return leaveNow("full") }
             tries++
             if (!opened && tries >= 4) go { askOlexweb() }
-            later(minOf(8000L, 300L * (1L shl minOf(tries, 5)))) { connectSignal() }
+            pendingSig = later(minOf(8000L, 300L * (1L shl minOf(tries, 5)))) { pendingSig = null; if (ws === w || ws == null) connectSignal() }
         }
         ws = Socket(url,
             onOpen = { w -> go { opened = true; tries = 0; sendMeta(w); ping = scope.launch { while (isActive) { delay(25_000); w.send("ping") } } } },
