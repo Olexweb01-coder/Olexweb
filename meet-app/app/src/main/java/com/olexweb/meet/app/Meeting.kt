@@ -87,6 +87,35 @@ class Meeting : ComponentActivity() {
     private var saving: com.olexweb.meet.app.call.Files.Item? = null
     // Slides.jsx: present a PDF or pictures
     private var deck: com.olexweb.meet.app.call.Slides? = null
+    private val musicPick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> cs?.let { c -> musicAdd(c, l) } }
+    // ---------- background music (Music.jsx MusicBox) ----------
+    private fun musicAdd(c: CallState, l: List<Uri>) {
+        val a = l.mapNotNull { u ->
+            val name = runCatching { contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: (u.lastPathSegment ?: "Song")
+            val type = contentResolver.getType(u) ?: ""
+            if (type.startsWith("audio/") || Regex("\\.(mp3|m4a|aac|wav|ogg|opus)$", RegexOption.IGNORE_CASE).containsMatchIn(name)) (u as Any) to name else null
+        }.take(200)
+        if (a.isEmpty()) { if (l.isNotEmpty()) toast(c, "Choose music files, like MP3s."); return }
+        musicOn(c)
+        c.muList = a; c.muI = 0; musicPlay(c)
+    }
+    private fun musicOn(c: CallState) {
+        if (com.olexweb.meet.app.call.Music.on) return
+        com.olexweb.meet.app.call.Music.vol = c.muVol / 100f; com.olexweb.meet.app.call.Music.duck = c.muDuck; com.olexweb.meet.app.call.Music.listen = c.muListen
+        com.olexweb.meet.app.call.Music.start(ended = { runOnUiThread { if (cs === c) { c.muI += 1; musicPlay(c) } } },
+            failed = { runOnUiThread { if (cs === c) { c.muPlaying = false; toast(c, "That song couldn\u2019t play. Try an MP3.") } } })
+        engine?.setMusic(true)
+    }
+    /** the song at muI, or the end of the list: stop, back to the first */
+    private fun musicPlay(c: CallState) {
+        if (c.muList.isEmpty()) return
+        if (c.muI >= c.muList.size) { c.muPlaying = false; c.muI = 0; com.olexweb.meet.app.call.Music.pause(); return }
+        com.olexweb.meet.app.call.Music.play(this, c.muList[c.muI].first as Uri); c.muPlaying = true
+    }
+    private fun musicStop(c: CallState) {
+        com.olexweb.meet.app.call.Music.stop(); engine?.setMusic(false)
+        c.muList = emptyList(); c.muPlaying = false; c.muI = 0; c.music = 0
+    }
     private val slidePick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> if (l.isNotEmpty()) present(l) }
     private fun present(l: List<Uri>) {
         val c = cs ?: return; val e = engine ?: return
@@ -192,7 +221,7 @@ class Meeting : ComponentActivity() {
 
     // read here, outside the measured part, so every change redraws the page
     private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err }
-    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen }
 
     private suspend fun load() {
         val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
@@ -412,6 +441,7 @@ class Meeting : ComponentActivity() {
             stopAll(c, hold) { notes -> rs.notesReady = (notes || hadNotes) && canNotes(c); rs.boss = c.boss; rs.held = com.olexweb.meet.app.call.RecHold.heldFor(c.code)?.until ?: 0L }
         } else { rs.notesReady = hadNotes && canNotes(c); rs.boss = c.boss; rs.held = com.olexweb.meet.app.call.RecHold.heldFor(c.code)?.until ?: 0L }
         com.olexweb.meet.app.call.Tap.micOn = false
+        com.olexweb.meet.app.call.Music.stop()
         files?.close(); files = null; c.live?.close()
         cs = null; engine = null; live = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -495,6 +525,14 @@ class Meeting : ComponentActivity() {
             share = { c.pop = null; toggleShare(c) },
             full = { full(c, !c.zoom.full) },
             mini = { c.pop = null; openMini() },
+            muPick = { runCatching { musicPick.launch(arrayOf("audio/*")) } },
+            muToggle = { val M = com.olexweb.meet.app.call.Music
+                if (c.muPlaying) { M.pause(); c.muPlaying = false } else if (c.muList.isNotEmpty()) { if (!M.on) { musicOn(c); musicPlay(c) } else if (M.playing || c.muI >= c.muList.size) musicPlay(c) else { M.resume(); c.muPlaying = true } } },
+            muNext = { c.muI = (c.muI + 1) % maxOf(1, c.muList.size); musicPlay(c) },
+            muVol = { v -> c.muVol = v; com.olexweb.meet.app.call.Music.vol = v / 100f },
+            muDuck = { on -> c.muDuck = on; com.olexweb.meet.app.call.Music.duck = on },
+            muListen = { on -> c.muListen = on; com.olexweb.meet.app.call.Music.listen = on },
+            muStop = { musicStop(c) },
             rec = { if (c.rec != null) stopRec(c, false, false) else c.askRec = true },
             recPause = { pauseRec(c) },
             recGo = { audio -> startRec(c, audio) },

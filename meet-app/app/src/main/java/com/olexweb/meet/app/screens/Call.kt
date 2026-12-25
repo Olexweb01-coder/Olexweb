@@ -85,6 +85,10 @@ class CallState(val code: String, val title: String, val link: String) {
     /** WhyCard.jsx: why something can't work, and the way out */
     class Why(val title: String, val text: String, val steps: List<String> = emptyList(), val actions: List<Triple<String, Boolean, () -> Unit>> = emptyList())
     var why by mutableStateOf<Why?>(null)
+    // Music.jsx MusicBox: 0 off, 1 the box is open, 2 playing with the box hidden
+    var music by mutableStateOf(0)
+    var muList by mutableStateOf<List<Pair<Any, String>>>(emptyList()); var muI by mutableStateOf(0); var muPlaying by mutableStateOf(false)
+    var muVol by mutableStateOf(35); var muDuck by mutableStateOf(true); var muListen by mutableStateOf(false)
     val zoom = Zoom()
 }
 
@@ -102,6 +106,7 @@ class CallActions(
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
     val rec: () -> Unit = {}, val recPause: () -> Unit = {}, val recGo: (Boolean) -> Unit = {}, val aiNotes: () -> Unit = {}, val makeNotes: () -> Unit = {},
     val notesA: NotesActions = NotesActions(),
+    val muPick: () -> Unit = {}, val muToggle: () -> Unit = {}, val muNext: () -> Unit = {}, val muVol: (Int) -> Unit = {}, val muDuck: (Boolean) -> Unit = {}, val muListen: (Boolean) -> Unit = {}, val muStop: () -> Unit = {},
     val soon: (String) -> Unit = {},
 )
 
@@ -392,7 +397,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 if (camOk) item("mt.blur", "Blur background", role = "menuitemcheckbox", checked = false, go = { a.soon("Background blur") })
                 if (boss) {
                     item("mt.people", "Breakout rooms", go = { a.soon("Breakout rooms") }, pro = true)
-                    item("mt.wave", "Background music", go = { a.soon("Background music") }, pro = true)
+                    item("mt.wave", "Background music", go = { if (!s.pro && s.music == 0) s.proAsk = "Background music" else s.music = 1 }, pro = s.music == 0)
                     item("mt.chat", "Share a file", go = { a.panel("chat"); if (s.pro) a.pickFile() else s.proAsk = "Sharing files" }, pro = true)
                     item("mt.people", "Poll or quiz", go = { if (!s.pro) s.proAsk = "Polls and quizzes" else s.pollMake = true }, pro = true)
                 }
@@ -540,6 +545,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             }
         }
     }
+    if (s.music != 0 && boss) musicBox(s, a)
     s.notes?.let { notesPanel(it, a.notesA) }
     s.why?.let { w -> whyCard(w) { s.why = null } }
     h("div", "mt-toasts", attrs = mapOf("aria-live" to "polite")) { for ((_, text) in s.toasts) h("p", "mt-toast") { t(text) } }
@@ -639,3 +645,36 @@ fun E.whyCard(w: CallState.Why, close: () -> Unit) =
             h("button", attrs = mapOf("type" to "button"), click = close, style = mapOf("display" to "block", "width" to "100%", "margin-top" to "4px", "font-family" to "inherit", "background" to "none", "border" to "0", "color" to "#a9b3a4", "font-size" to "15px", "padding" to "12px", "cursor" to "pointer")) { t(if (w.actions.isNotEmpty()) "Not now" else "OK") }
         }
     }
+
+/** Music.jsx MusicBox: a playlist from the phone, play and pause, next, volume, and the two switches */
+private fun E.musicBox(s: CallState, a: CallActions) {
+    val now = s.muList.getOrNull(s.muI)?.second?.replace(Regex("\\.[a-zA-Z0-9]+$"), "") ?: ""
+    val hide = { if (now.isEmpty()) a.muStop() else s.music = 2 }   // nothing chosen yet: closing ends it
+    if (s.music != 1) {
+        if (now.isNotEmpty()) h("button", "mu-pill", attrs = mapOf("type" to "button", "aria-label" to "Background music: $now"), click = { s.music = 1 }) {
+            h("span", attrs = mapOf("aria-hidden" to "true")) { t("\u266A") }; h("span", "mu-pill-t") { t(if (s.muPlaying) now else "Paused") } }
+        return
+    }
+    h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "mu-h"), click = hide) {
+        h("div", "mt-card mt-dialog mu-box", click = {}) {
+            h("h2", "mt-h2", attrs = mapOf("id" to "mu-h")) { t("Background music") }
+            if (now.isNotEmpty()) h("p", "mu-now") { h("span", attrs = mapOf("aria-hidden" to "true")) { t("\u266A") }; t(" "); h("b") { t(now) }; if (s.muList.size > 1) h("small") { t(" \u00b7 ${s.muI + 1} of ${s.muList.size}") } }
+            else h("p", "mt-hint") { t("Play songs from your device under the meeting. Everyone hears them with your voice, and they get quieter while you talk. Spotify, Apple Music and other streaming apps can\u2019t be played into meetings (their rules don\u2019t allow it).") }
+            h("div", "mt-col") {
+                h("button", "mt-btn mt-go", attrs = mapOf("type" to "button"), click = a.muPick) { t(if (s.muList.isNotEmpty()) "Choose other songs" else "Choose songs (MP3)") }
+                h("input", attrs = mapOf("type" to "file", "accept" to "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus", "multiple" to "", "hidden" to ""))
+            }
+            if (now.isNotEmpty()) {
+                h("div", "mu-ctl") {
+                    h("button", "mt-btn", attrs = mapOf("type" to "button", "aria-label" to if (s.muPlaying) "Pause" else "Play"), click = a.muToggle) { t(if (s.muPlaying) "\u275A\u275A" else "\u25B6") }
+                    if (s.muList.size > 1) h("button", "mt-btn", attrs = mapOf("type" to "button", "aria-label" to "Next song"), click = a.muNext) { t("\u23ED") }
+                    h("label", "mu-vol") { h("span") { t("Volume") }; h("input", attrs = mapOf("type" to "range", "min" to "0", "max" to "100", "value" to s.muVol.toString(), "aria-label" to "Music volume")).field = Field(s.muVol.toString(), "range", { v -> v.toIntOrNull()?.let { a.muVol(it) } }, null, "muvol") }
+                }
+                h("label", "mu-sw", click = { a.muDuck(!s.muDuck) }) { h("input", attrs = mapOf("type" to "checkbox") + if (s.muDuck) mapOf("checked" to "") else emptyMap()); h("span") { t("Lower the music while I talk") } }
+                h("label", "mu-sw", click = { a.muListen(!s.muListen) }) { h("input", attrs = mapOf("type" to "checkbox") + if (s.muListen) mapOf("checked" to "") else emptyMap()); h("span") { t("Let me hear it too (use headphones)") } }
+                h("div", "mt-col") { h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = a.muStop) { t("Stop the music") } }
+            }
+            h("div", "mt-col") { h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = hide) { t(if (now.isNotEmpty()) "Hide" else "Close") } }
+        }
+    }
+}

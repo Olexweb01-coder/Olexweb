@@ -91,7 +91,7 @@ internal class Bridge(private val cell: Engine) {
     private fun sync() {
         val b = x ?: return; val c = cell
         // both engines are read on their own threads: the cell's side is gathered here, then handed over
-        val mine = Triple(if (c.state.mic) c.micTrack else null, if (c.state.cam) c.myCam else null, if (c.state.screen) c.screenOut else null)
+        val mine = Triple(if (c.state.mic || c.music) c.micTrack else null, if (c.state.cam) c.myCam else null, if (c.state.screen) c.screenOut else null)
         val hand = c.state.hand
         val cellActive = c.people.values.filter { !it.remote && active(it.st) }.map { O ->
             Quad(O.id, O.n, O.st, Engine.Ext(c.srcAudio(O), c.srcVideo(O.id), c.srcVideo(O.id + ":s"))) to c.speakingAt(O.id)

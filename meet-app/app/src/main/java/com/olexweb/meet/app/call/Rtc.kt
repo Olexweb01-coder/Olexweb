@@ -33,6 +33,7 @@ object Rtc {
                 val t = System.currentTimeMillis(); val lvl = peak / 32768.0
                 if (lvl > myLevel || t - lastLevelAt > 250) { myLevel = lvl; lastLevelAt = t }
             }
+            .setAudioBufferCallback { buf, fmt, ch, rate, bytes, ts -> Music.mixInto(buf, fmt, ch, rate, bytes); ts }   // background music under my voice
             .setPlaybackSamplesReadyCallback { s -> Tap.play(s.data, s.sampleRate, s.channelCount) }   // everyone else's voices, mixed, for recordings
             .createAudioDeviceModule()
         PeerConnectionFactory.builder().setAudioDeviceModule(adm)

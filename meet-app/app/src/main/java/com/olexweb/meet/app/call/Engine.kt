@@ -736,7 +736,7 @@ class Engine(
     // ---------- lanes: voice, camera, screen ----------
     private fun fillLanes(p: Person) {
         val L = p.link ?: return; val tx = L.tx ?: return; if (tx.size < 3 || L.dead) return
-        tx[0].sender.setTrack(if (state.mic) lentMic ?: mic?.track else null, false)
+        tx[0].sender.setTrack(if (soundOn) lentMic ?: mic?.track else null, false)
         tx[1].sender.setTrack(if (state.cam && p.wantsMyCam && !saver) lentCam ?: cam?.track else null, false)
         tx[2].sender.setTrack(if (state.screen && p.wantsMyScreen) lentScreen ?: screenTrack else null, false)
         tuneVideo(p)
@@ -793,9 +793,19 @@ class Engine(
         if (on && !state.speak) return
         if (on && mic == null) mic = runCatching { Rtc.Mic(noise) }.getOrElse { emit("error", "mic"); return }
         state = state.copy(mic = on)
-        if (!on) { mic?.stop(); mic = null }
+        Music.voice = on
+        if (!on && !music) { mic?.stop(); mic = null }
         fillAll(); sendStateAll(); changed()
     }
+    /** background music (Music.kt): mixed into my voice lane on this phone, so it adds no extra data; others see my sound on */
+    @Volatile var music = false; private set
+    fun setMusic(on: Boolean) = go {
+        if (on && mic == null) mic = runCatching { Rtc.Mic(noise) }.getOrElse { emit("error", "mic"); return@go }
+        music = on; Music.voice = state.mic
+        if (!on && !state.mic) { mic?.stop(); mic = null }
+        fillAll(); sendStateAll(); changed()
+    }
+    private val soundOn get() = state.mic || music
     fun setCam(on: Boolean) = go { setCamNow(on) }
     private fun setCamNow(on: Boolean) {
         if (on && cam == null) cam = runCatching { Rtc.Cam() }.getOrElse { emit("error", "cam"); return }
@@ -852,7 +862,7 @@ class Engine(
                 }
             }
         }
-        if (state.mic && Rtc.myLevel > 0.06) speaking[me] = now()
+        if (soundOn && Rtc.myLevel > 0.06) speaking[me] = now()
         if (statsN % 8 == 0) { val total = bytesClosed + people.values.sumOf { it.link?.bytes ?: 0 }; bytesNow = maxOf(bytesNow, total); emit("bytes", bytesNow) }
         emit("levels")
     }
@@ -975,7 +985,7 @@ class Engine(
         onCtl(p, x, sealed = true)
     }
     private fun sendState(p: Person) { ctl(p, stateMsg()) }
-    private fun stateMsg() = JSONObject().put("t", "state").put("mic", state.mic).put("cam", state.cam).put("screen", state.screen).put("hand", state.hand).put("speak", state.speak)
+    private fun stateMsg() = JSONObject().put("t", "state").put("mic", soundOn).put("cam", state.cam).put("screen", state.screen).put("hand", state.hand).put("speak", state.speak)
         .put("pic", info.optString("pic").ifEmpty { null } ?: JSONObject.NULL).put("ask", state.ask).apply {
             if (boss) put("rec", state.rec).put("notes", state.notes).put("cc", state.cc)
             if (truthy(info.opt("host"))) put("co", JSONArray(co.toList())).put("cams", JSONArray(camSet.toList())).put("video", videoOn)
