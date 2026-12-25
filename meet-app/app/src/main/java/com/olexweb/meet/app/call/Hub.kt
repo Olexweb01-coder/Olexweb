@@ -108,6 +108,12 @@ object Hub {
     private fun tier(c: Card) = if (!c.m || c.c != "h") 3 else { val u = c.u; if (u != null && u >= 8) 0 else if (u != null && u >= 4) 1 else 2 }
     private val byTier = Comparator<Card> { a, b -> val d = (if (a.h) 1 else 0) - (if (b.h) 1 else 0); if (d != 0) d else { val t = tier(a) - tier(b); if (t != 0) t else byJ.compare(a, b) } }
     private val byTierAll = Comparator<Card> { a, b -> val d = (if (slots(b) > 0) 1 else 0) - (if (slots(a) > 0) 1 else 0); if (d != 0) d else if (slots(a) > 0) byTier.compare(a, b) else byJ.compare(a, b) }
+    /**
+     * who helps first when a call is short of room (r in meta: 1 phone on mobile data, 2 Data saver or a phone that has
+     * passed on its share, 3 Data saver past its small share, 0 can't now): phones on mobile data, computers with a slow
+     * line, then Data saver phones, then those that used their Data saver share too
+     */
+    private fun handTurn(c: Card): Int = if (!c.m) 9 else when (c.r) { 1 -> 0; 2 -> 2; 3 -> 3; else -> if (c.c == "h") 1 else 9 }
     /** everyone able to carry, best first: strong computers, slower ones, phones on Wi-Fi; the host last */
     fun carriers(cards: List<Card>) = cards.filter { it.i.isNotEmpty() && slots(it) > 0 }.sortedWith(byTier)
 
@@ -161,10 +167,16 @@ object Hub {
             phones = (phones + out).sortedWith(byJ)
             val list = comps.filter { slots(it) > 0 }.sortedWith(byTier).toMutableList(); var room = list.sumOf { minOf(PER_HUB, slots(it)) }
             if (!broken) for (c in pool) if (!canCarry(c) && phones.size > room && comps.size < 12) { comps += c; list += c; phones = phones.filter { it !== c }; room += slots(c) }
+            // never just one: if it dropped, everyone it carries would wait for a new list. A phone stands by as the second.
+            if (list.size == 1 && phones.size > 1) for (turn in 0 until 4) {
+                if (list.size >= 2) break
+                val c = phones.firstOrNull { !it.h && handTurn(it) == turn && meets(it.i, list[0].i) } ?: (if (turn == 1) comps.firstOrNull { !it.h && slots(it) == 0 } else null) ?: continue
+                if (c !in comps) comps += c; list += c; phones = phones.filter { it !== c }
+            }
             if (list.isNotEmpty() && phones.size <= room * STRETCH) {
                 val S = Roles(true, false, false, R.core, R.parent, R.hubs, 2, false, R.level, R.room)
                 for (c in comps) { S.core += c.i; S.level[c.i] = 0 }
-                for (c in list) S.room[c.i] = minOf(PER_HUB, slots(c)) * (if (phones.size > room) STRETCH else 1)
+                for (c in list) S.room[c.i] = minOf(PER_HUB, slots(c).takeIf { it > 0 } ?: 1) * (if (phones.size > room) STRETCH else 1)
                 val hs = list.map { it.i }
                 for (p in phones) give(p.i, pick(p.i, hs) { free(it) > 0 } ?: least(p.i, hs))
                 return S
@@ -179,7 +191,7 @@ object Hub {
             if (room < need) {
                 short = true
                 val u = pool.toMutableList()
-                for (step in listOf(1, 0)) for (c in all) if (room < need + 2 && slots(c) == 0 && !c.h && c.m && (if (step == 1) c.r == 1 else c.r != 1 && c.c == "h")) { u += c; room += HAND }
+                for (turn in 0 until 4) for (c in all) if (room < need + 2 && slots(c) == 0 && !c.h && handTurn(c) == turn) { u += c; room += HAND }
                 use = u
             }
         } else { var k = 0; var room = 0; val want = need + (need shr 3); while (k < pool.size && room < want) room += slots(pool[k++]); use = pool.subList(0, maxOf(k, minOf(pool.size, CORE_BY_SPEED))) }
