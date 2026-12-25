@@ -13,6 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 object Fonts {
     /** Mona Sans and Hubot Sans share one set of line metrics (hhea and OS/2: 1090 up, 320 down, per 1000). */
     const val ASC = 1.09f; const val DESC = 0.32f; const val CONTENT = ASC + DESC
+    /** the height of a small x (Hubot and Mona: 515 and 517 of 1000), for vertical-align: middle */
+    const val XH = 0.515f
     private var assets: AssetManager? = null
     private val families = HashMap<String, FontFamily>()
     fun init(a: AssetManager) { assets = a; families.clear() }

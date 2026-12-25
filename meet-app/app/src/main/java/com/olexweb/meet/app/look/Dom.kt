@@ -202,6 +202,15 @@ object Dom {
             val d = k.st["display"] ?: S.defaultDisplay(k.e.tag)
             if (k.e.tag == "#text" || k.e.icon != null || k.e.custom != null || k.e.tag in setOf("input", "select", "textarea", "button", "img") || d != "inline") k
             else S(k.e, k.node, Style(k.st.values + mapOf("display" to "block"), k.st.parent), k.kids, k.after, k.before, k.path) }
+        // a textarea between blocks sits alone on a line, its bottom edge as its baseline (it scrolls): the line's own room under the baseline shows below it
+        if (e.tag != "#text" && disp != "flex" && disp != "inline-flex" && disp != "grid" && disp != "inline-grid" && kids.any { it.e.tag == "textarea" && it.display == "inline-block" && !it.fixed && !it.absolute }) {
+            val anonNode = Node("#anon", emptySet(), emptyMap(), node)
+            val anonSt = Css.of(anonNode, sc, st)
+            kidsOut = kidsOut.map { k -> if (k.e.tag != "textarea" || k.display != "inline-block" || k.fixed || k.absolute) k else {
+                val fs = anonSt.fontSize(); val lh = anonSt.lineHeight(); val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
+                val under = lh - asc - kotlin.math.floor((lh - asc - desc) / 2)
+                S(E("#anon"), anonNode, Style(anonSt.values + mapOf("padding-bottom" to "${under}px"), anonSt.parent), listOf(k), null, null, "") } }
+        }
         if (e.tag != "#text" && disp != "flex" && disp != "inline-flex" && disp != "grid" && disp != "inline-grid" && kids.any { it.inlineLevel && !it.fixed && !it.absolute } && kids.any { !it.inlineLevel && !it.fixed && !it.absolute }) {
             val out = mutableListOf<S>(); val run = mutableListOf<S>()
             val anonNode = Node("#anon", emptySet(), emptyMap(), node)
@@ -634,7 +643,8 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
                         val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
                         val own = (ks.px("padding-top") ?: 0f) + (ks.px("border-top-width") ?: 0f) + asc + kotlin.math.floor((lh - asc - desc) / 2)
                         val va = ks["vertical-align"]?.let { Style.len(it, fs, 0f) } ?: 0f
-                        if (k.e.icon != null) p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - p.height - va * density).roundToInt())
+                        if (k.e.icon == null && ks["vertical-align"] == "middle") p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - (Fonts.XH / 2f * st.fontSize()) * density - p.height / 2f).roundToInt())   // its middle on the baseline plus half an x
+                        else if (k.e.icon != null) p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - p.height - va * density).roundToInt())
                         else p.place((x + ks.box("margin")[3] * density).roundToInt(), (base - (own + va) * density).roundToInt()) }
                 }
             }

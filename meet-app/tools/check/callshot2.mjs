@@ -17,7 +17,8 @@ const host = await open('Olaitan A', true)
 const guest = await open('Ada Obi', false)
 await new Promise((r) => setTimeout(r, 9000))
 const click = (p, t) => p.evaluate((t) => { const b = [...document.querySelectorAll('button')].find((x) => (x.textContent.trim().replace(/PRO$/, '') === t || x.getAttribute('aria-label') === t || [...x.children].some((s) => s.tagName === 'SPAN' && s.textContent.trim() === t)) && x.offsetParent); if (b) b.click(); return !!b }, t)
-const shot = async (name) => {
+const shot = async (name, pg = host) => {
+  const host = pg
   await new Promise((r) => setTimeout(r, 700))
   await host.p.evaluate(() => { document.querySelectorAll('*').forEach((e) => { e.style.animation = 'none'; e.style.transition = 'none' }) })
   const out = await host.p.evaluate(() => {
@@ -41,4 +42,6 @@ if (want('call-poll')) { await menu('Poll or quiz'); await shot('call-poll'); aw
 if (want('call-music')) { await menu('Background music'); await shot('call-music'); await esc() }
 if (want('call-rec')) { await click(host.p, 'Record'); await shot('call-rec'); await click(host.p, 'Not now') }
 if (want('call-brbar')) { await menu('Breakout rooms'); await new Promise((r) => setTimeout(r, 500)); await click(host.p, 'Open the rooms'); await new Promise((r) => setTimeout(r, 2500)); await shot('call-brbar') }
+if (want('call-pro')) { await menu('Breakout rooms'); await shot('call-pro'); await esc() }
+if (want('call-report')) { await click(guest.p, 'Meeting tools'); await new Promise((r) => setTimeout(r, 500)); await click(guest.p, 'Report this meeting'); await shot('call-report', guest) }
 await host.b.close(); await guest.b.close()

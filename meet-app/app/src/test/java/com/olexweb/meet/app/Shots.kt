@@ -126,6 +126,9 @@ class Shots {
     @Test fun callPeople() = callShot("call-people", 25) { it.panel = "people" }
     @Test fun callChat() = callShot("call-chat", 26) { it.panel = "chat"; it.messages = listOf(com.olexweb.meet.app.screens.Msg(1, "g_53357f1687", "Ada Obi", "Hello from Lagos"), com.olexweb.meet.app.screens.Msg(2, "h_f50991f37f", "You", "Hi Ada")) }
     @Test fun callTools() = callShot("call-tools", 27) { it.pop = "more" }
+    @Test fun callPro() = callShot("call-pro", 24, 13) { it.pro = false; it.proAsk = "Breakout rooms"; it.proPrice = "1,000"; it.monthPrice = "4,500" }
+    @Test fun callReport() = callShot("call-report", 17, 13) { it.host = false; it.boss = false; it.reporting = true; it.videoOn = true
+        it.people = listOf(com.olexweb.meet.app.screens.CallPerson("g_53357f1687", me = true, name = "Ada Obi", camOk = false, speak = true), com.olexweb.meet.app.screens.CallPerson("h_f50991f37f", name = "Olaitan A", host = true, speak = true, pic = it.people[0].pic)) }
     @Test fun callBreakout() = callShot("call-breakout", 24) { it.pro = true; it.brMake = true; it.brN = 2; it.brMins = 10 }
     @Test fun callPoll() = callShot("call-poll", 25) { it.pro = true; it.pollMake = true }
     @Test fun callMusic() = callShot("call-music", 27) { it.pro = true; it.music = 1 }
