@@ -27,6 +27,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
@@ -83,6 +89,14 @@ class Meeting : ComponentActivity() {
     private var net: ConnectivityManager.NetworkCallback? = null
     private var askCb: ((Boolean) -> Unit)? = null
     private var screen: Rtc.Screen? = null
+    private var mini by androidx.compose.runtime.mutableStateOf(false)
+    private val miniActions = object : android.content.BroadcastReceiver() {
+        override fun onReceive(ctx: Context, i: Intent) {
+            val c = cs ?: return; val a = callActions(c)
+            when (i.getStringExtra("do")) { "mic" -> a.mic(); "cam" -> a.cam(); "leave" -> { a.leave(); runCatching { moveTaskToBack(false) } } }
+            lifecycleScope.launch { delay(400); setMiniParams() }
+        }
+    }
     private val shareAsk = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val c = cs; val e = engine; val data = r.data
         if (c == null || e == null || r.resultCode != RESULT_OK || data == null) return@registerForActivityResult
@@ -116,8 +130,10 @@ class Meeting : ComponentActivity() {
         Video.draw = { track, mirror, m -> AndroidView(factory = { VideoView(it) }, modifier = m, update = { it.show(track as? VideoTrack, mirror) }, onRelease = { it.release() }) }
         Video.share = { track, zoom, m -> ShareVideo(track as? VideoTrack, zoom, m) }
         lifecycleScope.launch { load() }
+        androidx.core.content.ContextCompat.registerReceiver(this, miniActions, android.content.IntentFilter("com.olexweb.meet.app.MINI"), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent {
             val c = cs
+            if (mini && c != null) { MiniView(c); return@setContent }
             BackHandler(enabled = true) { if (c != null) { if (c.zoom.full) full(c, false) else if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
             LaunchedEffect(Unit) { while (true) { delay(30_000); rs.now = System.currentTimeMillis() } }
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -279,7 +295,9 @@ class Meeting : ComponentActivity() {
         val before = c.bytes ?: 0L
         if (s.bytes > before) { c.monthBytes = month(s.bytes - before) }
         c.bytes = s.bytes
+        val sig = "${mine?.st?.mic}${mine?.camOn}"; if (sig != miniSig) { miniSig = sig; setMiniParams() }
     }
+    private var miniSig = ""
     /** this month's data on this device (DataMeter.jsx: kept on the device only) */
     private fun month(add: Long): Long {
         val m = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date())
@@ -373,6 +391,7 @@ class Meeting : ComponentActivity() {
             report = { c.pop = null; toast(c, "Reporting from the app comes in the next test version.") },
             share = { c.pop = null; toggleShare(c) },
             full = { full(c, !c.zoom.full) },
+            mini = { c.pop = null; openMini() },
             soon = { what -> c.pop = null; toast(c, "$what comes in the next test version of the app.") },
         )
     }
@@ -396,6 +415,23 @@ class Meeting : ComponentActivity() {
             }
         }
     }
+
+    // ---------- the mini window (pip.js: the speaker's picture in a small floating window, with the call's buttons) ----------
+    private fun miniParams(): android.app.PictureInPictureParams? {
+        if (android.os.Build.VERSION.SDK_INT < 26) return null
+        val c = cs; val me = c?.people?.firstOrNull { it.me }
+        fun act(id: String, icon: Int, label: String, n: Int) = android.app.RemoteAction(android.graphics.drawable.Icon.createWithResource(this, icon), label, label,
+            android.app.PendingIntent.getBroadcast(this, n, Intent("com.olexweb.meet.app.MINI").setPackage(packageName).putExtra("do", id), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT))
+        val b = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9))
+        if (c != null) b.setActions(listOf(act("mic", R.drawable.ic_call, if (me?.mic == true) "Mute" else "Unmute", 1), act("cam", R.drawable.ic_cam, if (me?.camOn == true) "Camera off" else "Camera on", 2), act("leave", R.drawable.ic_leave, "Leave", 3)))
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(c != null).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+    private fun setMiniParams() { if (android.os.Build.VERSION.SDK_INT >= 26) miniParams()?.let { runCatching { setPictureInPictureParams(it) } } }
+    private fun openMini() { if (android.os.Build.VERSION.SDK_INT >= 26 && cs != null) miniParams()?.let { p -> runCatching { enterPictureInPictureMode(p) }.onFailure { cs?.let { toast(it, "This phone can\u2019t open a mini window.") } } } }
+    // Chrome's automatic picture-in-picture for calls: switching away during a call opens the mini window by itself
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); if (android.os.Build.VERSION.SDK_INT in 26..30 && cs != null) openMini() }
+    override fun onPictureInPictureModeChanged(on: Boolean, cfg: android.content.res.Configuration) { super.onPictureInPictureModeChanged(on, cfg); mini = on }
 
     /** full screen for someone's shared screen: the system bars hide, like the browser's full screen */
     private fun full(c: CallState, on: Boolean) {
@@ -432,6 +468,7 @@ class Meeting : ComponentActivity() {
         stopPreview()
         if (cs != null) { engine?.leave("left"); cs = null; engine = null; CallService.stop(this); unwatchNetwork() }
         if (live === this) live = null
+        runCatching { unregisterReceiver(miniActions) }
         super.onDestroy()
     }
 }
@@ -466,3 +503,31 @@ private fun ShareVideo(track: VideoTrack?, zoom: com.olexweb.meet.app.screens.Zo
 private fun Modifier.androidx_pointer(zoom: com.olexweb.meet.app.screens.Zoom): Modifier = this
     .pointerInput(zoom) { detectTapGestures(onDoubleTap = { o -> zoom.zoomAt(if (zoom.s > 1f) 1f else 2.5f, o.x, o.y) }) }
     .pointerInput(zoom) { detectTransformGestures { c, pan, z, _ -> if (z != 1f) zoom.zoomAt(zoom.s * z, c.x, c.y); zoom.pan(pan.x, pan.y) } }
+
+/**
+ * The mini window's picture (pip.js showVideo, drawn on its 640x360 canvas): the person talking now, else someone
+ * sharing or with their camera on, else whoever is here; their video fills it, or the first letter of their name in
+ * a green circle; their name on a dark strip along the bottom.
+ */
+@androidx.compose.runtime.Composable
+private fun MiniView(c: CallState) {
+    val all = c.people; val others = all.drop(1)
+    val talking = others.firstOrNull { it.id in c.speaking }
+    val p = talking ?: others.firstOrNull { it.screen != null || it.video != null } ?: others.firstOrNull() ?: all.firstOrNull()
+    val track = (p?.screen ?: p?.video) as? VideoTrack
+    val name = if (p?.me == true) "You" else p?.name?.ifEmpty { null } ?: "Guest"
+    BoxWithConstraints(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF151815))) {
+        val k = maxWidth.value / 640f
+        if (track != null) AndroidView(factory = { VideoView(it) }, modifier = Modifier.fillMaxSize(), update = { it.show(track, false) }, onRelease = { it.release() })
+        else androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val s = size.width / 640f
+            drawCircle(androidx.compose.ui.graphics.Color(0xFF1F2A1C), 62 * s, androidx.compose.ui.geometry.Offset(320 * s, 165 * s))
+            drawContext.canvas.nativeCanvas.drawText(name.trim().take(1).uppercase(), 320 * s, 168 * s + 58 * s * 0.35f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF8FE36A.toInt(); textSize = 58 * s; textAlign = android.graphics.Paint.Align.CENTER; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 800, false) })
+        }
+        androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth().height((48 * k).dp).background(androidx.compose.ui.graphics.Color(0xB30A0B0A))) {
+            androidx.compose.foundation.text.BasicText(name, Modifier.align(androidx.compose.ui.Alignment.CenterStart).padding(start = (18 * k).dp),
+                style = androidx.compose.ui.text.TextStyle(color = androidx.compose.ui.graphics.Color(0xFFF2EFE9), fontSize = (24 * k).sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), maxLines = 1)
+        }
+    }
+}

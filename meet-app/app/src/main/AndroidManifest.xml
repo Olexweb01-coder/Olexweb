@@ -31,7 +31,7 @@
 
             </intent-filter>
         </activity>
-        <activity android:name=".Meeting" android:exported="false" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask"
+        <activity android:name=".Meeting" android:exported="false" android:supportsPictureInPicture="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
         <service android:name=".call.CallService" android:exported="false" android:foregroundServiceType="microphone|camera|mediaPlayback|mediaProjection" />
     </application>

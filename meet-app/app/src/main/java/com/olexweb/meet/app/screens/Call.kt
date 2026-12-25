@@ -64,7 +64,7 @@ class CallActions(
     val stay: () -> Unit = {}, val security: (Boolean) -> Unit = {}, val noise: () -> Unit = {}, val copyLink: () -> Unit = {}, val home: () -> Unit = {},
     val invite: () -> Unit = {}, val hostDo: (String, CallPerson) -> Unit = { _, _ -> }, val muteAll: () -> Unit = {}, val askCam: () -> Unit = {},
     val text: (String) -> Unit = {}, val picker: () -> Unit = {}, val emoji: (String) -> Unit = {}, val data: () -> Unit = {}, val video: () -> Unit = {},
-    val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {},
+    val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {}, val mini: () -> Unit = {},
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
     val soon: (String) -> Unit = {},
 )
@@ -328,7 +328,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 if (canSpeak) item("mt.share", if (s.sharingMe) "Stop sharing" else "Share screen", "mt-narrow", go = a.share)
                 item("mt.leaf", "Data saver" + if (s.saver) ": on" else "", "mt-narrow", "menuitemcheckbox", s.saver, a.saver)
                 item("mt.link", "Invite on WhatsApp", go = a.invite)
-                item("mt.mini", "Mini window", go = { a.soon("The mini window") })
+                item("mt.mini", "Mini window", go = a.mini)
                 if (canSpeak) item("mt.wave", "Noise cancellation" + if (s.noise) ": on" else "", role = "menuitemcheckbox", checked = s.noise, go = a.noise)
                 if (camOk) item("mt.blur", "Blur background", role = "menuitemcheckbox", checked = false, go = { a.soon("Background blur") })
                 if (boss) {
