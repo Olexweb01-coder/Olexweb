@@ -10,8 +10,9 @@ const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 const lagosTime = (iso) => { const d = new Date(new Date(iso).getTime() + 3600e3); return `${d.getUTCHours() % 12 || 12}${d.getUTCHours() < 12 ? ' AM' : ' PM'} Lagos` }
 const WHY = {
   'not-set-up': 'the meeting point isn’t set up yet (MEET_SIGNAL_URL and MEET_SIGNAL_SECRET on the server)',
-  'not-answering': 'the meeting point isn’t answering right now',
-  'free-budget': 'today’s free Cloudflare budget is over 80% used',
+  'not-answering': 'Cloudflare’s meeting point isn’t answering right now, so Meet’s own second meeting point introduces people',
+  'not-answering-only': 'every call does; Cloudflare’s meeting point isn’t answering right now, so new people may wait until it does',
+  'free-budget': 'today’s free Cloudflare budget is over 80% used, so Meet’s own second meeting point introduces people',
   ok: 'the meeting point is answering and the free budget has room',
 }
 
@@ -29,7 +30,7 @@ export default function AdminMeetP2P() {
     const r = await call({ action: 'p2p-engine', engine }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {}
     setBusy(false)
     if (!r || !r.ok) { toast(j.error || 'That didn’t save.'); return }
-    toast(engine === 'off' ? 'Peer to peer is off. New meetings use LiveKit.' : engine === 'everyone' ? 'Peer to peer is on for everyone. New meetings use it (LiveKit when it can’t).' : 'Peer to peer is on for the test group.'); load()
+    toast(engine === 'off' ? 'Peer to peer is off. New meetings use LiveKit.' : engine === 'everyone' ? 'Peer to peer is on for everyone. New meetings of every size use it.' : 'Peer to peer is on for the test group.'); load()
   }
   async function saveDay(day) {
     setBusy(true)
@@ -48,14 +49,14 @@ export default function AdminMeetP2P() {
   const b = d && d.budget, lvl = !b ? 'ok' : b.pct >= 80 ? 'stop' : b.pct >= 50 ? 'warn' : 'ok'
   return (<section className={'mg-box p2'} id="p2p">
     <h2>Peer-to-peer calls <span className="p2-tag">{d && d.engine === 'everyone' ? 'On for everyone' : 'Test group'}, up to 5,000 people</span></h2>
-    <p className="p2-dim">Calls run between people’s own devices, encrypted on the devices, with a free meeting point on Cloudflare introducing them. Only meetings <b>started by someone in the test group</b> use it; everyone else stays on LiveKit.</p>
+    <p className="p2-dim">Calls run between people’s own devices, encrypted on the devices, with a free meeting point on Cloudflare introducing them. In bigger calls, devices with good networks pass voices on to the others. {d && d.engine === 'testers' ? <>Only meetings <b>started by someone in the test group</b> use it.</> : null}</p>
     {err ? <p className="p2-dim">{err}</p> : !d ? <p className="p2-dim">Loading…</p> : <>
       <p className="p2-line"><span className={'p2-dot ' + (d.answering ? 'p2-ok' : d.configured ? 'p2-down' : '')} />Meeting point: <b>{d.answering ? 'Working' : d.configured ? 'Not answering' : 'Not set up yet'}</b>{d.version ? <span className="p2-dim"> · version {d.version}</span> : null}</p>
       <div className={'p2-stat p2-' + lvl}>
         <span>Cloudflare free budget today</span>
         <b>{b.pct}% <small>used</small></b>
         <div className="p2-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label="Free budget used today"><i style={{ width: Math.min(100, b.pct) + '%' }} /><em style={{ left: d.guard * 100 + '%' }} /></div>
-        <small>{num(b.joins)} joins today · about {num(b.joinsLeft)} more before the 80% line, where new meetings go to LiveKit. Resets {lagosTime(b.resetsAt)}. {b.real ? 'Uses Cloudflare’s own count.' : 'Estimated (Cloudflare’s own count shows once its optional read-only token is added).'} Free plan: it never bills, it only refuses.</small>
+        <small>{num(b.joins)} joins today · about {num(b.joinsLeft)} more before the 80% line, where new meetings use Meet’s own second meeting point. Resets {lagosTime(b.resetsAt)}. {b.real ? 'Uses Cloudflare’s own count.' : 'Estimated (Cloudflare’s own count shows once its optional read-only token is added).'} Free plan: it never bills, it only refuses.</small>
       </div>
       {d.relay ? (() => { const r = d.relay, gb = (x) => (x < 1e10 ? (x / 1e9).toFixed(2) : num(x / 1e9)), rl = r.pct >= 100 ? 'stop' : r.pct >= 70 ? 'warn' : 'ok'
         const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -72,15 +73,14 @@ export default function AdminMeetP2P() {
                 <input className="input" name="day" type="number" min={1} max={31} inputMode="numeric" defaultValue={per.from === 'admin' ? per.day : ''} placeholder={per.day ? String(per.day) : '—'} /></label>
               <button className="btn" disabled={busy}>Save</button>
             </form></>
-            : <small>Not set up yet. Calls still work on most networks; anyone who can’t connect is moved to LiveKit with everyone in their call.</small>}
+            : <small>Not set up yet. Calls still work on most networks; anyone who can’t link directly is reached through someone else in the call when that is possible.</small>}
         </div> })() : null}
-      {d.moves ? <p className="p2-dim">{num(d.moves)} test {d.moves === 1 ? 'call' : 'calls'} moved to LiveKit this month because someone couldn’t connect.</p> : null}
       <div className="p2-switch" role="group" aria-label="Peer-to-peer calls">
         <button className={'btn' + (d.engine === 'off' ? ' btn-green' : '')} aria-pressed={d.engine === 'off'} disabled={busy} onClick={() => setEngine('off')}>Off</button>
         <button className={'btn' + (d.engine === 'testers' ? ' btn-green' : '')} aria-pressed={d.engine === 'testers'} disabled={busy || !(d.testers || []).length} onClick={() => setEngine('testers')}>On for the test group</button>
         <button className={'btn' + (d.engine === 'everyone' ? ' btn-green' : '')} aria-pressed={d.engine === 'everyone'} disabled={busy} onClick={() => setEngine('everyone')}>On for everyone</button>
       </div>
-      {d.engine === 'everyone' ? <p className="p2-dim">On for everyone: every meeting starting now uses peer to peer while the free budget allows (LiveKit otherwise, and for any call where someone can’t connect). Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : d.engine === 'testers' ? <p className="p2-dim">On: meetings started by the test group use peer to peer. Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : !(d.testers || []).length ? <p className="p2-dim">Add the test group below first.</p> : null}
+      {d.engine === 'everyone' ? <p className="p2-dim">On for everyone: every meeting starting now, of any size, uses peer to peer and stays on it. Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : d.engine === 'testers' ? <p className="p2-dim">On: meetings started by the test group use peer to peer. Switching off sends new meetings back to LiveKit at once; calls already running finish as they are.</p> : !(d.testers || []).length ? <p className="p2-dim">Add the test group below first.</p> : null}
       <p className="p2-line">{d.engine === 'everyone' ? 'A meeting' : 'A test group meeting'} starting now would use: <b>{d.verdict.use === 'p2p' ? 'peer to peer' : 'LiveKit'}</b>, because {WHY[d.verdict.why] || d.verdict.why}.</p>
       <details className="p2-test">
         <summary>Test group ({(d.testers || []).length})</summary>
