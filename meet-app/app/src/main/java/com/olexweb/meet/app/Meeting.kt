@@ -278,7 +278,7 @@ class Meeting : ComponentActivity() {
                 val d = withContext(Dispatchers.Default) { Keys.deviceKey() }
                 val againKey = "olex-meet-again:" + rs.code
                 val again = prefs.getString(againKey, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { System.currentTimeMillis() - it.optLong("t") < 12 * 3600_000L }
-                val body = JSONObject().put("code", rs.code).put("name", n).put("key", d.pub)
+                val body = JSONObject().put("code", rs.code).put("name", n).put("key", d.pub).put("v", 2)   // the call rules this app follows
                 prefs.getString("olex-meet-pass:" + rs.code, null)?.let { body.put("pass", it) }
                 if (again != null) { body.put("again", JSONObject().put("as", again.optString("as")).put("seat", again.optString("seat"))); again.optString("hold").ifEmpty { null }?.let { body.put("hold", it) } }
                 if (takeOver) body.put("takeOver", true)
@@ -294,10 +294,7 @@ class Meeting : ComponentActivity() {
                     "ended" -> { rs.phase = "ended"; return@launch }
                     "unavailable" -> { rs.phase = "unavailable"; return@launch }
                 }
-                if (j.optString("engine") != "p2p") {
-                    // a big room on Olexweb's servers: Meet's own call page, in the browser, until the app has it too
-                    rs.phase = "lobby"; open(link()); return@launch
-                }
+                if (j.optString("engine") != "p2p") { rs.phase = "lobby"; rs.error = "Couldn\u2019t join just now. Try again."; return@launch }   // every call runs device to device
                 dev = d
                 startCall(j, d, n)
             }.onFailure { e -> rs.phase = "lobby"; rs.error = (e as? Api.Fail)?.body?.optString("error")?.takeIf { it.isNotBlank() } ?: "Couldn\u2019t join just now. Try again." }
