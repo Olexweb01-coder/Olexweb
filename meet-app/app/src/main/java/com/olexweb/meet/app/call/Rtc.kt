@@ -27,11 +27,13 @@ object Rtc {
         val adm = JavaAudioDeviceModule.builder(app)
             .setUseHardwareAcousticEchoCanceler(true).setUseHardwareNoiseSuppressor(true)
             .setSamplesReadyCallback { s ->                                  // the loudest moment in each slice of sound
+                Tap.mic(s.data, s.sampleRate, s.channelCount)              // my own voice, for recordings
                 val b = s.data; var peak = 0
                 var i = 0; while (i + 1 < b.size) { val v = abs(((b[i + 1].toInt() shl 8) or (b[i].toInt() and 0xff)).toShort().toInt()); if (v > peak) peak = v; i += 2 }
                 val t = System.currentTimeMillis(); val lvl = peak / 32768.0
                 if (lvl > myLevel || t - lastLevelAt > 250) { myLevel = lvl; lastLevelAt = t }
             }
+            .setPlaybackSamplesReadyCallback { s -> Tap.play(s.data, s.sampleRate, s.channelCount) }   // everyone else's voices, mixed, for recordings
             .createAudioDeviceModule()
         PeerConnectionFactory.builder().setAudioDeviceModule(adm)
             .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))

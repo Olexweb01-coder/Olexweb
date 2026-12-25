@@ -33,6 +33,28 @@ class Api(ctx: Context) {
         return json ?: JSONObject()
     }
 
+    /** a form with one file (multipart), like the website's FormData posts */
+    fun form(path: String, fields: Map<String, String>, fileField: String, file: java.io.File, fileName: String, mime: String): JSONObject {
+        val b = "----meet" + System.nanoTime().toString(36)
+        val c = URL(base + path).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.connectTimeout = 10000; c.readTimeout = 120000; c.doOutput = true; c.setChunkedStreamingMode(64 * 1024)
+        c.setRequestProperty("Origin", base); c.setRequestProperty("x-olexweb-app", "1"); c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
+        token?.let { c.setRequestProperty("Cookie", "__Host-meet_sess=$it") }
+        c.outputStream.use { o ->
+            fun w(x: String) = o.write(x.toByteArray())
+            w("--$b\r\nContent-Disposition: form-data; name=\"$fileField\"; filename=\"$fileName\"\r\nContent-Type: $mime\r\n\r\n"); file.inputStream().use { it.copyTo(o) }; w("\r\n")
+            for ((k, v) in fields) w("--$b\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n")
+            w("--$b--\r\n")
+        }
+        val code = c.responseCode
+        val text = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().decodeToString() } ?: ""
+        val json = runCatching { JSONObject(text) }.getOrNull()
+        if (code == 401) token = null
+        if (code >= 400) throw Fail(code, json)
+        return json ?: JSONObject()
+    }
+
     fun home() = call("/api/meet/home")
     fun mine() = call("/api/meet/mine", JSONObject().put("action", "list"))
     fun me() = call("/api/meet/me")

@@ -153,7 +153,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     fun toast(t: String) { s.toast = t; s.toastAt = System.currentTimeMillis() }
     private fun go(block: suspend () -> Unit) { act.lifecycleScope.launch { runCatching { block() }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") } } }
     private suspend fun call(path: String, body: JSONObject) = withContext(Dispatchers.IO) { api.call(path, body) }
-    suspend fun refresh() { runCatching { withContext(Dispatchers.IO) { api.mine() } }.onSuccess { s.list = it.optJSONArray("meetings").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i) } }; s.morePast = it.optInt("morePast") } }
+    suspend fun refresh() { runCatching { withContext(Dispatchers.IO) { api.mine() } }.onSuccess { s.localNotes = com.olexweb.meet.app.call.MakeNotes.waiting(act); s.list = it.optJSONArray("meetings").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i) } }; s.morePast = it.optInt("morePast") } }
     fun confirm(text: String, yes: () -> Unit) { AlertDialog.Builder(act).setMessage(text).setPositiveButton("OK") { _, _ -> yes() }.setNegativeButton("Cancel", null).show() }
     fun open(url: String) = runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     private fun copyText(t: String) { (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Meet", t)) }
@@ -215,7 +215,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         schedule = { schedule(it) },
         end = { m -> confirm("End \u201c${m.optString("title")}\u201d for everyone? The link stops working.") { change(m, "end") } },
         delete = { m -> confirm(if (!m.isNull("endedAt")) "Delete \u201c${m.optString("title")}\u201d? This can\u2019t be undone." else "Delete \u201c${m.optString("title")}\u201d? Use this for a meeting made by mistake: its link stops working. This can\u2019t be undone.") { change(m, "delete") } },
-        notes = { m, _ -> notes(m) },
+        notes = { m, make -> notes(m, make) },
         attendance = { attendance(it) },
     )
     private fun change(m: JSONObject, action: String) {
@@ -295,10 +295,15 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     })
 
     // ---- AI notes and attendance (Guests.jsx NotesPanel, Attendance)
-    fun notes(m: JSONObject) {
-        val ns = NotesState(m); s.notes = ns
-        act.lifecycleScope.launch { runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/notes?code=" + Uri.encode(m.optString("code"))) } }
-            .onSuccess { ns.n = it }.onFailure { ns.err = (it as? Api.Fail)?.message ?: "The notes couldn\u2019t be made." } }
+    fun notes(m: JSONObject, make: Boolean = false) {
+        val ns = NotesState(m); s.notes = ns; val code = m.optString("code")
+        act.lifecycleScope.launch {
+            if (make) runCatching { withContext(Dispatchers.IO) { com.olexweb.meet.app.call.MakeNotes.make(act, api, code, null) { st -> act.runOnUiThread { ns.step = st } } } }
+                .onSuccess { ns.step = ""; ns.n = it.put("at", java.time.Instant.now().toString()).put("title", m.optString("title")) }
+                .onFailure { ns.err = it.message?.takeIf { x -> x.isNotBlank() && it !is java.io.IOException } ?: "The notes couldn\u2019t be made." }
+            else runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/notes?code=" + Uri.encode(code)) } }
+                .onSuccess { ns.n = it }.onFailure { ns.err = (it as? Api.Fail)?.message ?: "The notes couldn\u2019t be made." }
+        }
     }
     /** A file the website would download: saved in the phone's Downloads. */
     private fun saveText(name: String, text: String, mime: String) {

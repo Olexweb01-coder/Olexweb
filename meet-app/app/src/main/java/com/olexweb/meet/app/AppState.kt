@@ -14,6 +14,8 @@ class AppState {
     var home by mutableStateOf<JSONObject?>(null)
     var list by mutableStateOf<List<JSONObject>>(emptyList())
     var morePast by mutableStateOf(0)
+    /** meetings with AI notes pieces waiting on this phone */
+    var localNotes by mutableStateOf<Set<String>>(emptySet())
     var page by mutableStateOf("home")
     var drawer by mutableStateOf(false)
     var toast by mutableStateOf("")

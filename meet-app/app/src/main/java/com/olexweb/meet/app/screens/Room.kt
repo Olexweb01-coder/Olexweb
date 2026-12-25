@@ -27,6 +27,11 @@ class RoomState(val code: String) {
     var pic by mutableStateOf<String?>(null)                // their profile photo (myPicture)
     var now by mutableStateOf(System.currentTimeMillis())   // When's clock (every 30 seconds)
     var preview by mutableStateOf<Any?>(null)               // the camera's picture while "Camera on" (the call library's track)
+    // after the call: the host's recording held for 10 minutes (recHold.js), and AI notes ready to make
+    var held by mutableStateOf(0L)
+    var notesReady by mutableStateOf(false)
+    var boss by mutableStateOf(false)
+    var notes by mutableStateOf<NotesState?>(null)
 }
 
 class RoomActions(
@@ -34,6 +39,7 @@ class RoomActions(
     val mic: () -> Unit = {}, val cam: () -> Unit = {}, val saver: () -> Unit = {}, val noise: () -> Unit = {}, val blur: () -> Unit = {},
     val name: (String) -> Unit = {}, val join: () -> Unit = {}, val takeOver: () -> Unit = {}, val toLobby: () -> Unit = {},
     val calendar: (String) -> Unit = {},
+    val saveHeld: () -> Unit = {}, val makeNotes: () -> Unit = {}, val notesA: NotesActions = NotesActions(),
 )
 
 // MeetRoom.jsx initials() and tone(): the letters on a coloured circle when there's no photo
@@ -76,7 +82,11 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
     val solo = phase in listOf("ended", "removed", "unavailable", "left", "waiting")
     h("main", if (solo) "mt-card" else "mt-card mt-lob2") {
         when (phase) {
-            "ended" -> { h("h1", "mt-h mt-wrap-h") { t("This meeting has ended") }; h("p", "mt-p mt-wrap-p") { t("Thanks for being here. We hope it was a good one.") } }
+            "ended" -> {
+                h("h1", "mt-h mt-wrap-h") { t("This meeting has ended") }
+                h("p", "mt-p mt-wrap-p") { t(if (s.boss && s.notesReady) "Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items." else "Thanks for being here. We hope it was a good one.") }
+                if (s.boss && s.notesReady) h("div", "mt-row") { h("button", "mt-btn mt-go", click = a.makeNotes) { t("Make AI notes") } }
+            }
             "removed" -> { h("h1", "mt-h") { t("You were removed from the meeting") }; h("p", "mt-p") { t("The host removed you. If that was a mistake, ask them for the link again.") } }
             "twice" -> {
                 h("h1", "mt-h") { t("You\u2019re already in this meeting on another device") }
@@ -90,7 +100,18 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
                 h("button", "mt-btn mt-go", attrs = mapOf("type" to "button"), click = a.takeOver) { t("Switch back to this device") }
             }
             "unavailable" -> { h("h1", "mt-h") { t("Meetings aren\u2019t available right now") }; h("p", "mt-p") { t("Try again in a little while.") } }
-            "left" -> { h("h1", "mt-h mt-wrap-h") { t("You left the meeting") }; h("div", "mt-row") { h("button", "mt-btn", click = a.toLobby) { t("Join again") } } }
+            "left" -> {
+                h("h1", "mt-h mt-wrap-h") { t("You left the meeting") }
+                if (s.held > s.now) h("p", "mt-p mt-wrap-p") {
+                    t("Your recording is paused, not stopped. Join again before " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(s.held)) + " and it carries on in the same file. After that it stops and saves to this device. ")
+                    h("button", "mt-link", attrs = mapOf("type" to "button"), click = a.saveHeld) { t("Stop and save it now") }
+                }
+                if (s.boss && s.notesReady) h("p", "mt-p mt-wrap-p") { t("Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items.") }
+                h("div", "mt-row") {
+                    if (s.boss && s.notesReady) h("button", "mt-btn mt-go", click = a.makeNotes) { t("Make AI notes") }
+                    h("button", "mt-btn" + if (s.boss && s.notesReady) "" else " mt-go", click = a.toLobby) { t("Join again") }
+                }
+            }
             "waiting" -> {
                 h("h1", "mt-h") { t(title) }
                 if (startsAt != null) whenBox(startsAt, minutes, host, s.now, a)
@@ -134,4 +155,5 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
             }
         }
     }
+    s.notes?.let { notesPanel(it, a.notesA) }
 }

@@ -75,6 +75,16 @@ class CallState(val code: String, val title: String, val link: String) {
     var ccHide by mutableStateOf(false)
     /** Slides.jsx: presenting (slide n of count), 0 = not presenting */
     var deckN by mutableStateOf(0); var deckCount by mutableStateOf(0)
+    // recording and AI notes (P2PRoom rec, askRec, recAudio, recHigh, noting, notesReady, showNotes)
+    class Rec(val at: Long, val audioOnly: Boolean, val pausedAt: Long = 0, val pausedTotal: Long = 0)
+    var rec by mutableStateOf<Rec?>(null)
+    var askRec by mutableStateOf(false); var recAudio by mutableStateOf(false); var recHigh by mutableStateOf(false)
+    var noting by mutableStateOf(false); var notesReady by mutableStateOf(false)
+    var notes by mutableStateOf<NotesState?>(null)
+    var audioStart by mutableStateOf(false)
+    /** WhyCard.jsx: why something can't work, and the way out */
+    class Why(val title: String, val text: String, val steps: List<String> = emptyList(), val actions: List<Triple<String, Boolean, () -> Unit>> = emptyList())
+    var why by mutableStateOf<Why?>(null)
     val zoom = Zoom()
 }
 
@@ -90,6 +100,8 @@ class CallActions(
     val slides: () -> Unit = {}, val slideGo: (Int) -> Unit = {}, val slidesStop: () -> Unit = {}, val captions: () -> Unit = {},
     val proPay: () -> Unit = {}, val proCheck: () -> Unit = {}, val proMonthly: () -> Unit = {},
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
+    val rec: () -> Unit = {}, val recPause: () -> Unit = {}, val recGo: (Boolean) -> Unit = {}, val aiNotes: () -> Unit = {}, val makeNotes: () -> Unit = {},
+    val notesA: NotesActions = NotesActions(),
     val soon: (String) -> Unit = {},
 )
 
@@ -216,6 +228,14 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                     h("span", attrs = mapOf("aria-hidden" to "true")) { t("\u21C5") }; t(if (s.dataShow == "call") fmtBytes(b) else "${fmtBytes(s.monthBytes)} this month")
                 }
             }
+            val recording = s.rec != null || all.any { (it.host || it.co) && it.rec.isNotEmpty() }
+            val recPaused = s.rec?.let { it.pausedAt != 0L } ?: (all.any { (it.host || it.co) && it.rec == "paused" } && all.none { (it.host || it.co) && it.rec == "on" })
+            if (recording) h("span", "mt-recbadge" + if (recPaused) " mt-paused" else "", attrs = mapOf("role" to "status")) {
+                h("i", attrs = mapOf("aria-hidden" to "true")) {}
+                if (recPaused) { h("span", "mt-tl") { t("Recording paused") }; h("span", "mt-ts") { t("Paused") } } else { h("span", "mt-tl") { t("Recording") }; h("span", "mt-ts") { t("REC") } }
+            }
+            if (s.noting || all.any { (it.host || it.co) && it.notes }) h("span", "mt-recbadge mt-notesbadge", attrs = mapOf("role" to "status", "title" to "AI notes are on", "aria-label" to "AI notes are on")) {
+                h("i", attrs = mapOf("aria-hidden" to "true")) {}; h("span", "mt-tl") { t("AI notes") }; h("span", "mt-ts") { t("AI") } }
             val keyBad = s.keyBad
             h("button", "mt-recbadge mt-notesbadge mt-secbtn" + if (keyBad) " mt-keybad" else "", attrs = mapOf("type" to "button"), click = { a.security(true) }) {
                 if (keyBad) { t("\u26A0"); h("span", "mt-tl") { t(" Check security") } }
@@ -237,6 +257,10 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
     else if (weak) h("p", "mt-banner mt-warn", attrs = mapOf("role" to "status")) {
         i("mt.weak", ""); t("Someone\u2019s connection is weak.")
         if (!s.saver) { t(" "); h("button", "mt-link", click = a.saver) { t("Turn on Data saver") }; t(" to keep voices clear.") } else t(" Voices come first.")
+    }
+    if (boss && s.notesReady) h("p", "mt-banner", attrs = mapOf("role" to "status")) {
+        t("Your recording is ready for AI notes. "); h("button", "mt-link", click = a.makeNotes) { t("Make AI notes") }
+        h("button", "mt-x mt-x-sm", attrs = mapOf("aria-label" to "Hide"), click = { s.notesReady = false }) { i("mt.close", "") }
     }
 
     h("div", "mt-body") {
@@ -329,8 +353,12 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             h("button", "mt-c mt-wide" + (if (s.sharingMe) " mt-on" else ""), attrs = mapOf("aria-pressed" to s.sharingMe.toString()), click = a.share) { i("mt.share", ""); h("span") { t(if (s.sharingMe) "Stop sharing" else "Share screen") } }
         }
         if (boss) {
-            h("button", "mt-c", attrs = mapOf("aria-pressed" to "false"), click = { a.soon("Recording") }) { i("mt.rec", ""); h("span") { t("Record") } }
-            h("button", "mt-c mt-wide", attrs = mapOf("aria-pressed" to "false"), click = { a.soon("AI notes") }) { i("mt.notes", ""); h("span") { t("AI notes") } }
+            val rec = s.rec
+            h("button", "mt-c" + if (rec != null) " mt-recording" else "", attrs = mapOf("aria-pressed" to (rec != null).toString()), click = a.rec) {
+                i(if (rec != null) "mt.stop" else "mt.rec", ""); h("span") { t(if (rec != null) clock((if (rec.pausedAt != 0L) rec.pausedAt else s.now) - rec.at - rec.pausedTotal) + (if (rec.pausedAt != 0L) " paused" else "") else "Record") } }
+            if (rec != null) h("button", "mt-c" + if (rec.pausedAt != 0L) " mt-on" else "", attrs = mapOf("aria-pressed" to (rec.pausedAt != 0L).toString()), click = a.recPause) {
+                i(if (rec.pausedAt != 0L) "mt.rec" else "mt.pause", ""); h("span") { t(if (rec.pausedAt != 0L) "Resume" else "Pause") } }
+            h("button", "mt-c mt-wide" + if (s.noting) " mt-on" else "", attrs = mapOf("aria-pressed" to s.noting.toString()), click = a.aiNotes) { i("mt.notes", ""); h("span") { t(if (s.noting) "Stop notes" else "AI notes") } }
         }
         h("button", "mt-c" + if (me.hand != 0L) " mt-on" else "", attrs = mapOf("aria-pressed" to (me.hand != 0L).toString()), click = a.hand) { i("mt.hand", ""); h("span") { t(if (me.hand != 0L) "Lower hand" else "Raise hand") } }
         h("span", "mt-popwrap") {
@@ -450,6 +478,35 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             }
         }
     }
+    // P2PRoom: Record this meeting?
+    if (s.askRec) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "mt-rec-h"), click = { s.askRec = false }) {
+        h("div", "mt-card mt-dialog", click = {}) {
+            h("h2", "mt-h2", attrs = mapOf("id" to "mt-rec-h")) { t("Record this meeting?") }
+            h("p", "mt-p") { t("Everyone sees that it\u2019s being recorded. When you stop, the file saves to this device and goes nowhere else. Keep this tab open while recording.") }
+            val audio = s.audioStart || s.recAudio
+            if (s.audioStart) h("p", "mt-hint") { t("This meeting started as an audio call, so it records sound only, as an MP3.") }
+            else h("div", "mt-seg", attrs = mapOf("role" to "group", "aria-label" to "What to record")) {
+                h("button", attrs = mapOf("type" to "button", "aria-pressed" to (!s.recAudio).toString()), click = { s.recAudio = false }) { t("Video and audio"); if (!s.pro) h("b", "mt-pro") { t("PRO") } }
+                h("button", attrs = mapOf("type" to "button", "aria-pressed" to s.recAudio.toString()), click = { s.recAudio = true }) { t("Audio only") }
+            }
+            if (audio) h("div", "mt-recq") {
+                h("span") { t("MP3 quality") }
+                h("div", "mt-seg mt-seg-sm", attrs = mapOf("role" to "group", "aria-label" to "MP3 quality")) {
+                    h("button", attrs = mapOf("type" to "button", "aria-pressed" to (!s.recHigh).toString()), click = { s.recHigh = false }) { t("Standard") }
+                    h("button", attrs = mapOf("type" to "button", "aria-pressed" to s.recHigh.toString()), click = { s.recHigh = true }) { t("High") }
+                }
+                h("small") { t(if (s.recHigh) "96 kbps: about 43 MB an hour" else "64 kbps: clear speech, about 29 MB an hour") }
+            }
+            h("p", "mt-hint") { t(if (audio) "An MP3 that plays everywhere (WhatsApp, phones, computers). Best for notes later." else "What you see on screen, up to about 400 MB an hour.") }
+            h("div", "mt-col") {
+                if (!audio && !s.pro) {
+                    h("p", "mt-hint") { t("Video recording is part of Pro. MP3 (Audio only) is free.") }
+                    h("button", "mt-btn mt-go", click = { s.proAsk = "Video recording" }) { t("Unlock video recording") }
+                } else h("button", "mt-btn mt-rec-go", click = { a.recGo(audio) }) { i("mt.rec", ""); t("Record") }
+                h("button", "mt-btn mt-ghost", click = { s.askRec = false }) { t("Not now") }
+            }
+        }
+    }
     // ProSheet.jsx
     if (s.proAsk.isNotEmpty()) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "pro-h"), click = { s.proAsk = ""; s.proStep = "" }) {
         h("div", "mt-card mt-dialog", click = {}) {
@@ -483,6 +540,8 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
             }
         }
     }
+    s.notes?.let { notesPanel(it, a.notesA) }
+    s.why?.let { w -> whyCard(w) { s.why = null } }
     h("div", "mt-toasts", attrs = mapOf("aria-live" to "polite")) { for ((_, text) in s.toasts) h("p", "mt-toast") { t(text) } }
 }
 
@@ -561,3 +620,22 @@ private fun E.qaPanel(s: CallState, boss: Boolean, myId: String) = h("div", "lv-
         }
     } else h("p", "mt-hint") { t("No questions yet. Ask one: the most voted rise to the top.") }
 }
+
+/** WhyCard.jsx, style for style */
+fun E.whyCard(w: CallState.Why, close: () -> Unit) =
+    h("div", "mt-why", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-label" to w.title), click = close,
+        style = mapOf("position" to "fixed", "inset" to "0", "z-index" to "2147482500", "background" to "rgba(5,6,5,.72)", "display" to "grid", "place-items" to "center", "padding" to "16px", "overflow-y" to "auto")) {
+        h("div", click = {}, style = mapOf("width" to "100%", "max-width" to "380px", "background" to "#151815", "border" to "1px solid #2a3028", "border-radius" to "18px", "padding" to "20px 20px 12px", "color" to "#eef3ea", "font-family" to "mona, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif", "box-shadow" to "0 12px 40px rgba(0,0,0,.5)")) {
+            h("b", style = mapOf("font-size" to "18px", "line-height" to "1.3", "display" to "block")) { t(w.title) }
+            h("p", style = mapOf("margin" to "8px 0 0", "color" to "#b9c3b4", "font-size" to "15px", "line-height" to "1.45")) { t(w.text) }
+            if (w.steps.isNotEmpty()) h("ol", style = mapOf("margin" to "12px 0 0", "padding-left" to "22px", "color" to "#eef3ea", "font-size" to "14.5px", "line-height" to "1.45")) {
+                w.steps.forEachIndexed { i, st -> h("li", style = if (i > 0) mapOf("margin-top" to "6px") else emptyMap()) { t(st) } }
+            }
+            h("div", style = mapOf("margin-top" to "14px")) {
+                for ((label, primary, run) in w.actions) h("button", attrs = mapOf("type" to "button"), click = { close(); runCatching { run() } }, style = if (primary)
+                    mapOf("display" to "block", "width" to "100%", "box-sizing" to "border-box", "text-align" to "center", "background" to "#8fe36a", "color" to "#0a0b0a", "font-weight" to "700", "font-size" to "16px", "padding" to "13px 16px", "border-radius" to "14px", "text-decoration" to "none", "border" to "0", "font-family" to "inherit", "cursor" to "pointer", "margin-top" to "8px")
+                    else mapOf("display" to "block", "width" to "100%", "box-sizing" to "border-box", "text-align" to "center", "background" to "none", "color" to "#eef3ea", "font-weight" to "600", "font-size" to "15px", "padding" to "12px 16px", "border-radius" to "14px", "border" to "1px solid #2f362c", "font-family" to "inherit", "cursor" to "pointer", "margin-top" to "8px")) { t(label) }
+            }
+            h("button", attrs = mapOf("type" to "button"), click = close, style = mapOf("display" to "block", "width" to "100%", "margin-top" to "4px", "font-family" to "inherit", "background" to "none", "border" to "0", "color" to "#a9b3a4", "font-size" to "15px", "padding" to "12px", "cursor" to "pointer")) { t(if (w.actions.isNotEmpty()) "Not now" else "OK") }
+        }
+    }

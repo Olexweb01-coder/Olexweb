@@ -49,6 +49,8 @@ class Main : ComponentActivity() {
         Fonts.init(assets)
         api = Api(this)
         com.olexweb.meet.app.notify.Faults.watch(this); com.olexweb.meet.app.notify.Faults.sendWaiting(this, api, "Meet app (new)")
+        // a recording left unfinished when the app closed is saved now, so nothing is lost
+        kotlin.concurrent.thread { val l = runCatching { com.olexweb.meet.app.call.Recorder.rescue(applicationContext) }.getOrDefault(emptyList()); if (l.isNotEmpty()) runOnUiThread { act.toast("Recording saved to this device: " + l.first()) } }
         act = Actions(this, api, st)
         act.loadTheme()
         val pick = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> val f = act.onPicked; act.onPicked = null; if (f != null) { if (u != null) f(u) } else act.picked(u) }
@@ -103,7 +105,7 @@ class Main : ComponentActivity() {
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
                         sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, bill = bl, billA = act.billA, leaders = lbs, cmty = cm, comA = act.comA, help = hp, helpA = act.helpA, earn = en, earnA = act.earnA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
-                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA)
+                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA, localNotes = st.localNotes)
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
                 Page(tree, screen, Modifier.fillMaxSize())

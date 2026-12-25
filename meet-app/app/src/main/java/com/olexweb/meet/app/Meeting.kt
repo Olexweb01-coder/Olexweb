@@ -46,6 +46,8 @@ import com.olexweb.meet.app.look.Screen
 import com.olexweb.meet.app.net.Api
 import com.olexweb.meet.app.screens.CallActions
 import com.olexweb.meet.app.screens.CallPerson
+import com.olexweb.meet.app.screens.NotesState
+import com.olexweb.meet.app.screens.NotesActions
 import com.olexweb.meet.app.screens.CallState
 import com.olexweb.meet.app.screens.Ctx
 import com.olexweb.meet.app.screens.Floater
@@ -189,8 +191,8 @@ class Meeting : ComponentActivity() {
     }
 
     // read here, outside the measured part, so every change redraws the page
-    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview }
-    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount }
+    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err }
+    private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart }
 
     private suspend fun load() {
         val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet?code=" + Uri.encode(rs.code)) } }
@@ -221,7 +223,14 @@ class Meeting : ComponentActivity() {
         takeOver = { join(true) },
         toLobby = { rs.phase = "lobby"; rs.error = "" },
         calendar = { kind -> calendar(kind) },
+        saveHeld = { com.olexweb.meet.app.call.RecHold.finish(rs.code) { f -> rs.held = 0L
+            say(if (f?.first != null) "Recording saved to this device: ${f.first}" else "Nothing was recorded.")
+            if (f != null && f.second > 0 && rs.boss && com.olexweb.meet.app.call.Recorder.notesParts(this, rs.code).isNotEmpty()) rs.notesReady = true } },
+        makeNotes = { val ns = NotesState(JSONObject().put("title", rs.info?.optString("title") ?: "").put("code", rs.code)); rs.notes = ns; makeInto(ns, rs.code, rs.info?.optString("title") ?: "", notesWho) },
+        notesA = notesActions({ rs.notes }, { rs.notes = null }, rs.info?.optString("title") ?: "") { say(it) },
     )
+    /** a short message outside the call (the website's toast on the meeting page) */
+    private fun say(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
     private fun link() = api.base + "/" + rs.code
 
     private fun preview(on: Boolean) {
@@ -322,6 +331,9 @@ class Meeting : ComponentActivity() {
         engine = e
         files = com.olexweb.meet.app.call.Files(this, e) { l -> runOnUiThread { if (cs === c) c.files = l } }.also { it.start() }
         e.ccFns += { d -> runOnUiThread { if (cs === c) { val t = d.optString("text").replace(Regex("\\s+"), " ").trim().takeLast(300); if (t.isNotEmpty()) { c.ccLines = (listOf(Triple(d.optString("id"), d.optString("name"), t)) + c.ccLines.filter { it.first != d.optString("id") }).take(2); ccAt[d.optString("id")] = System.currentTimeMillis() } } } }
+        c.audioStart = rs.info?.optString("mode") == "audio"
+        hadNotes = false
+        takeHeld(c)
         c.live = com.olexweb.meet.app.call.Live(e, n) { m -> toast(c, m) }.also { it.boss = info.optBoolean("host") || (info.optJSONArray("cohosts")?.toString()?.contains("\"" + info.optString("identity") + "\"") == true); it.start() }
         c.proPrice = info.optString("proPrice"); c.monthPrice = info.optString("monthPrice")
         if (rs.saver) e.setSaver(true)
@@ -345,6 +357,7 @@ class Meeting : ComponentActivity() {
         if (c.ccLines.isNotEmpty()) { val now = System.currentTimeMillis(); c.ccLines = c.ccLines.filter { now - (ccAt[it.first] ?: 0L) < 7000 } }
         if (deck != null && !s.sharing) { val d = deck; deck = null; c.deckN = 0; c.deckCount = 0; d?.stop() }   // stopped from elsewhere
         c.live?.let { lv -> lv.boss = s.boss; val pn = lv.poll?.takeIf { !it.own && !it.closed }?.id; if (pn != null && pn != pollSeen) { pollSeen = pn; if (c.panel != "chat") c.unread += 1 } }
+        com.olexweb.meet.app.call.Tap.micOn = mine?.st?.mic == true
         val sig = "${mine?.st?.mic}${mine?.camOn}"; if (sig != miniSig) { miniSig = sig; setMiniParams() }
     }
     private var miniSig = ""
@@ -396,6 +409,12 @@ class Meeting : ComponentActivity() {
     /** the call is over for this phone: back to the meeting's page, with why (P2PRoom onDone) */
     private fun ended(c: CallState, why: String) {
         if (cs !== c) return
+        notesWho = if (c.host) null else engine?.let { it.me to it.info.optString("seat") }
+        if (recorder != null || noter != null) {   // a recording is saved first (held 10 minutes when the host only left)
+            val hold = why == "left" || why == "elsewhere"
+            stopAll(c, hold) { notes -> rs.notesReady = (notes || hadNotes) && canNotes(c); rs.boss = c.boss; rs.held = com.olexweb.meet.app.call.RecHold.heldFor(c.code)?.until ?: 0L }
+        } else { rs.notesReady = hadNotes && canNotes(c); rs.boss = c.boss; rs.held = com.olexweb.meet.app.call.RecHold.heldFor(c.code)?.until ?: 0L }
+        com.olexweb.meet.app.call.Tap.micOn = false
         files?.close(); files = null; c.live?.close()
         cs = null; engine = null; live = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -425,7 +444,7 @@ class Meeting : ComponentActivity() {
             leave = { c.leaving = false; e?.leave("left") },
             end = { c.leaving = false; lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", "end")) }.isSuccess }
-                if (ok) e?.leave("ended") else toast(c, "Couldn\u2019t end the meeting. Try again.") } },
+                if (ok) stopAll(c, false) { e?.leave("ended") } else toast(c, "Couldn\u2019t end the meeting. Try again.") } },
             stay = { c.leaving = false },
             security = { on -> c.security = on; if (on && e != null) { e.checkKeysSoon(); e.safetyNow { v -> runOnUiThread { c.safety = v } } } },
             noise = { val v = !c.noise; c.noise = v; e?.setNoise(v); c.pop = null; toast(c, if (v) "Noise cancellation is on." else "Noise cancellation is off.") },
@@ -479,9 +498,129 @@ class Meeting : ComponentActivity() {
             share = { c.pop = null; toggleShare(c) },
             full = { full(c, !c.zoom.full) },
             mini = { c.pop = null; openMini() },
+            rec = { if (c.rec != null) stopRec(c, false, false) else c.askRec = true },
+            recPause = { pauseRec(c) },
+            recGo = { audio -> startRec(c, audio) },
+            aiNotes = { toggleNotes(c) },
+            makeNotes = { makeNotes(c) },
+            notesA = notesActions(c),
             soon = { what -> c.pop = null; toast(c, "$what comes in the next test version of the app.") },
         )
     }
+
+    // ---------- recording and AI notes (P2PRoom startRec, pauseRec, stopRec, toggleNotes, stopAll; recHold.js) ----------
+    private var recorder: com.olexweb.meet.app.call.Recorder? = null
+    private var noter: com.olexweb.meet.app.call.Recorder? = null
+    /** what the host's screen shows, for the video recording */
+    private fun stageOf(c: CallState): com.olexweb.meet.app.call.Recorder.Stage {
+        val all = c.people; val me = all.firstOrNull { it.me }; val canSpeak = (me?.speak == true) || c.boss
+        val order = all.filter { it.host || it.co || it.speak || (it.me && canSpeak) }.sortedWith(compareByDescending<CallPerson> { if (it.me) 1 else 0 }.thenByDescending { if (it.host) 1 else 0 }).take(8)
+        val tiles = order.map { p -> com.olexweb.meet.app.call.Recorder.Tile(p.name, p.host, com.olexweb.meet.app.screens.initials(p.name), android.graphics.Color.parseColor(com.olexweb.meet.app.screens.tone(p.id)), p.id in c.speaking, if (p.camOn) p.video as? VideoTrack else null) }
+        return com.olexweb.meet.app.call.Recorder.Stage(tiles, all.firstOrNull { it.screen != null }?.screen as? VideoTrack)
+    }
+    private fun canNotes(c: CallState) = c.host || c.people.firstOrNull { it.me }?.co == true
+    private fun why(c: CallState, w: CallState.Why) { c.why = w }
+    private fun ourFault(c: CallState, area: String, e: Throwable?) = why(c, CallState.Why("Something went wrong on our side",
+        "It isn\u2019t anything you did. Lodge a complaint and Olexweb is told right away, so we can fix it. Only the technical details of this problem are sent, nothing from your chat or call.",
+        actions = listOf(Triple("Lodge a complaint", true) { lodge(c, area, if (e != null) "${e.javaClass.simpleName}: ${(e.message ?: "").take(400)}" else "no details") })))
+    private fun lodge(c: CallState, area: String, detail: String) = lifecycleScope.launch {
+        val agent = "Meet app ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL})"
+        val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/complaint", JSONObject().put("area", area).put("detail", detail).put("page", "/" + c.code).put("code", c.code).put("agent", agent.take(200))) } }
+        why(c, if (r.isSuccess) CallState.Why("Complaint sent", "Thank you. Olexweb has been told and will look into it right away.")
+            else CallState.Why("Your complaint didn\u2019t send", (r.exceptionOrNull() as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "Meet didn\u2019t answer. Check your internet and try again in a minute."))
+    }
+    private fun recFailed(c: CallState, e: Throwable) {
+        val m = e.message ?: ""
+        if (Regex("space|ENOSPC", RegexOption.IGNORE_CASE).containsMatchIn(m)) why(c, CallState.Why("This device is out of space", "Recordings are saved on your device, and it has no room left. Free up some space (old videos or apps), then start recording again."))
+        else ourFault(c, "Recording", e)
+    }
+    /** why.js warnMicForRecording: recording is on, but the phone blocks the microphone */
+    private fun warnMic(c: CallState, kind: String) {
+        if (granted(Manifest.permission.RECORD_AUDIO)) return
+        val n = kind == "notes"
+        why(c, CallState.Why("Your voice won\u2019t be in the ${if (n) "AI notes" else "recording"}", "The ${if (n) "AI notes are" else "recording is"} on and picks up everyone else, but your microphone is blocked for the Meet app, so your own voice can\u2019t be included.",
+            listOf("Open Android Settings \u2192 Apps \u2192 Olexweb Meet \u2192 Permissions \u2192 Microphone \u2192 Allow.", "Then come back to the call."),
+            listOf(Triple("Open app settings", true) { runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } })))
+    }
+    private fun startRec(c: CallState, audioOnly: Boolean) {
+        c.askRec = false
+        if (recorder != null) return
+        if (android.os.Build.VERSION.SDK_INT < 29 && !granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) { allow(listOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)) { ok -> if (ok) startRec(c, audioOnly) else why(c, CallState.Why("Recordings can\u2019t be saved", "Your phone\u2019s settings stop Meet from saving files. Allow storage for Olexweb Meet, then record again.", listOf("Open Android Settings \u2192 Apps \u2192 Olexweb Meet \u2192 Permissions \u2192 Storage \u2192 Allow.", "Then come back to the call."))) }; return }
+        val r = com.olexweb.meet.app.call.Recorder(this, c.title, audioOnly, c.code, if (c.recHigh) 96 else 64, stage = { stageOf(c) })
+        if (runCatching { r.start() }.onFailure { recFailed(c, it) }.isFailure) return
+        recorder = r; c.rec = CallState.Rec(System.currentTimeMillis(), audioOnly); engine?.setMarks(rec = "on")
+        toast(c, if (audioOnly) "Recording audio. Everyone can see it\u2019s on." else "Recording. Everyone can see it\u2019s on.")
+        warnMic(c, "recording")
+    }
+    private fun pauseRec(c: CallState) {
+        val r = recorder ?: return; val rec = c.rec ?: return
+        if (rec.pausedAt != 0L) { r.resume(); c.rec = CallState.Rec(rec.at, rec.audioOnly, 0, rec.pausedTotal + (System.currentTimeMillis() - rec.pausedAt)); engine?.setMarks(rec = "on"); toast(c, "Recording again.") }
+        else { r.pause(); c.rec = CallState.Rec(rec.at, rec.audioOnly, System.currentTimeMillis(), rec.pausedTotal); engine?.setMarks(rec = "paused"); toast(c, "Recording paused. Nothing is recorded until you resume.") }
+    }
+    /** done(true) when there are AI notes pieces to make notes from */
+    private fun stopRec(c: CallState, quiet: Boolean, hold: Boolean, done: (Boolean) -> Unit = {}) {
+        val r = recorder ?: run { done(false); return }; val rec = c.rec
+        recorder = null; c.rec = null; engine?.setMarks(rec = "")
+        if (hold && c.host) { com.olexweb.meet.app.call.RecHold.hold(c.code, r, rec?.at ?: System.currentTimeMillis(), rec?.pausedAt ?: 0L, rec?.pausedTotal ?: 0L); done(false); return }   // the host left: paused, not stopped
+        lifecycleScope.launch {
+            val f = withContext(Dispatchers.IO) { runCatching { r.stop() } }
+            f.onSuccess { (name, parts) ->
+                if (!quiet) toast(c, if (name != null) "Recording saved to this device: $name" else "Nothing was recorded.")
+                if (parts > 0 && canNotes(c) && com.olexweb.meet.app.call.Recorder.notesParts(this@Meeting, c.code).isNotEmpty()) { c.notesReady = true; hadNotes = true; done(true) } else done(false)
+            }.onFailure { toast(c, "The recording couldn\u2019t be saved. Reopen this page to try again."); done(false) }
+        }
+    }
+    private var hadNotes = false
+    private fun toggleNotes(c: CallState, done: (Boolean) -> Unit = {}) {
+        val n = noter
+        if (n != null) {
+            noter = null; c.noting = false; engine?.setMarks(notes = false)
+            lifecycleScope.launch {
+                val f = withContext(Dispatchers.IO) { runCatching { n.stop() } }.getOrNull()
+                if (f != null && f.second > 0 && com.olexweb.meet.app.call.Recorder.notesParts(this@Meeting, c.code).isNotEmpty()) { hadNotes = true; c.notesReady = true; toast(c, "AI notes stopped. Make the notes when you\u2019re ready."); done(true) } else done(false)
+            }
+            return
+        }
+        val r = com.olexweb.meet.app.call.Recorder(this, c.title, true, c.code, notesOnly = true)
+        if (runCatching { r.start() }.onFailure { recFailed(c, it) }.isFailure) { done(false); return }
+        noter = r; c.noting = true; engine?.setMarks(notes = true); warnMic(c, "notes"); toast(c, "AI notes are on. Everyone can see it.")
+        done(false)
+    }
+    private fun stopAll(c: CallState, hold: Boolean, done: (Boolean) -> Unit) {
+        stopRec(c, true, hold) { a -> if (noter != null) toggleNotes(c) { b -> done(a || b) } else done(a) }
+    }
+    /** P2PRoom: the host comes back within 10 minutes: their recording carries on in the same file */
+    private fun takeHeld(c: CallState) = lifecycleScope.launch {
+        delay(1200)
+        if (cs !== c || recorder != null || !c.host) return@launch
+        val h = com.olexweb.meet.app.call.RecHold.take(c.code) ?: return@launch
+        h.r.stage = { stageOf(c) }; h.r.resume()
+        recorder = h.r; c.rec = CallState.Rec(h.at, h.r.audioOnly, 0, h.pausedTotal + (System.currentTimeMillis() - h.pausedAt)); engine?.setMarks(rec = "on")
+        toast(c, "Welcome back. Your recording carries on in the same file.")
+    }
+    private var notesWho: Pair<String, String>? = null
+    private fun makeNotes(c: CallState) {
+        val ns = NotesState(JSONObject().put("title", c.title).put("code", c.code)); c.notes = ns
+        makeInto(ns, c.code, c.title, if (c.host) null else engine?.let { it.me to it.info.optString("seat") })
+    }
+    private fun makeInto(ns: NotesState, code: String, title: String, who: Pair<String, String>?) {
+        lifecycleScope.launch {
+            runCatching { withContext(Dispatchers.IO) { com.olexweb.meet.app.call.MakeNotes.make(this@Meeting, api, code, who) { st -> runOnUiThread { ns.step = st } } } }
+                .onSuccess { ns.step = ""; ns.n = it.put("at", java.time.Instant.now().toString()).put("title", title) }
+                .onFailure { ns.err = it.message?.takeIf { x -> x.isNotBlank() && it !is java.io.IOException } ?: "The notes couldn\u2019t be made." }
+        }
+    }
+    private fun notesActions(c: CallState) = notesActions({ c.notes }, { c.notes = null }, c.title) { toast(c, it) }
+    private fun notesActions(get: () -> NotesState?, close: () -> Unit, title: String, say: (String) -> Unit) = NotesActions(close = close,
+        copy = { val ns = get(); val n = ns?.n
+            if (ns != null && n != null) { val t = n.optString("title").ifEmpty { title }
+                ns.step = if (runCatching { copy(com.olexweb.meet.app.screens.notesText(t, n.optJSONObject("notes") ?: JSONObject(), n.optString("at"))) }.isSuccess) "Copied." else "Copy didn\u2019t work here. Use Download." } },
+        download = { kind -> val ns = get(); val n = ns?.n
+            if (ns != null && n != null) { val t = n.optString("title").ifEmpty { title }
+                val (name, text, mime) = if (kind == "md") Triple("$t notes.md", com.olexweb.meet.app.screens.notesText(t, n.optJSONObject("notes") ?: JSONObject(), n.optString("at")), "text/markdown") else Triple("$t transcript.txt", n.optString("transcript"), "text/plain")
+                val f = java.io.File(cacheDir, "dl.txt"); f.writeText(text)
+                val ok = runCatching { com.olexweb.meet.app.call.Recorder.save(this, f, name, mime) }.isSuccess; f.delete()
+                say(if (ok) "Saved in Downloads: $name" else "That didn\u2019t save. Try again.") } })
 
     private fun hostDo(c: CallState, what: String, p: CallPerson) {
         val e = engine ?: return
@@ -552,6 +691,9 @@ class Meeting : ComponentActivity() {
     override fun onStop() { super.onStop(); engine?.background(true) }
     override fun onStart() { super.onStart(); engine?.background(false) }
     override fun onDestroy() {
+        cs?.let { c -> val r = recorder; recorder = null; val n = noter; noter = null
+            if (r != null) { if (c.host) com.olexweb.meet.app.call.RecHold.hold(c.code, r, c.rec?.at ?: System.currentTimeMillis(), c.rec?.pausedAt ?: 0L, c.rec?.pausedTotal ?: 0L) else kotlin.concurrent.thread { runCatching { r.stop() } } }
+            if (n != null) kotlin.concurrent.thread { runCatching { n.stop() } } }
         stopPreview()
         if (cs != null) { engine?.leave("left"); files?.close(); files = null; cs = null; engine = null; CallService.stop(this); unwatchNetwork() }
         if (live === this) live = null
