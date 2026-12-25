@@ -388,7 +388,14 @@ class Meeting : ComponentActivity() {
             video = { if (!c.videoSwitch && !c.pro) toast(c, "Video meetings are part of Pro.") else lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/host", JSONObject().put("code", c.code).put("action", "video")) }.isSuccess }
                 if (ok) { e?.setVideoOn(); toast(c, "Video is on. Everyone can turn on their camera now.") } else toast(c, "That didn\u2019t work. Try again.") }; c.pop = null },
-            report = { c.pop = null; toast(c, "Reporting from the app comes in the next test version.") },
+            report = { c.pop = null; c.reporting = true },
+            sendReport = { reason, note, done ->
+                lifecycleScope.launch {
+                    val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/report", JSONObject().put("code", rs.code).put("reason", reason).put("note", note).put("name", c.people.firstOrNull { it.me }?.name ?: "")) } }
+                    if (r.isFailure) { toast(c, (r.exceptionOrNull() as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "That didn\u2019t send. Try again."); done(false) }
+                    else { toast(c, "Thanks. Your report was sent to Olexweb."); done(true) }
+                }
+            },
             share = { c.pop = null; toggleShare(c) },
             full = { full(c, !c.zoom.full) },
             mini = { c.pop = null; openMini() },

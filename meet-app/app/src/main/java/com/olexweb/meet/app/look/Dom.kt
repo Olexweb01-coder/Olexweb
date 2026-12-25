@@ -509,6 +509,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 }
             }
         }
+        s.e.tag == "input" && s.e.attrs["type"] == "radio" -> Flow(s, inset, m.drawBehind { Checkbox.radio(this, s.e.attrs.containsKey("checked"), st) }) { }
         s.e.tag == "input" && s.e.attrs["type"] == "checkbox" -> Flow(s, inset, m.drawBehind { Checkbox.draw(this, s.e.attrs.containsKey("checked"), st) }) { }
         s.e.tag == "input" || s.e.tag == "textarea" || s.e.tag == "select" -> {
             val ph = remember(s) { Css.of(s.node.variant(pseudo = "placeholder"), Style.screen, st) }
@@ -1227,6 +1228,15 @@ internal object Checkbox {
             drawRoundRect(if (dark) Color(0xff858585) else Color(0xff767676), topLeft = androidx.compose.ui.geometry.Offset(0.5f * k, 0.5f * k), size = androidx.compose.ui.geometry.Size(size.width - k, size.height - k),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(k))
         }
+    }
+    /** Chrome's round choice: a 1 px grey ring; chosen, a 1 px accent ring around a gap and an accent dot (half the size). */
+    fun radio(d: androidx.compose.ui.graphics.drawscope.DrawScope, on: Boolean, st: Style) = with(d) {
+        val k = density; val r = minOf(size.width, size.height) / 2f; val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+        val dark = st["color-scheme"]?.contains("dark") == true
+        val accent = st["accent-color"]?.let { CssValue.color(it) }?.let { Color(it) } ?: Color(0xff1a73e8)
+        drawCircle(if (dark) Color(0xff3b3b3b) else Color.White, r, c)
+        if (on) { drawCircle(accent, r - 0.5f * k, c, style = androidx.compose.ui.graphics.drawscope.Stroke(k)); drawCircle(accent, r * 0.5f, c) }
+        else drawCircle(if (dark) Color(0xff858585) else Color(0xff767676), r - 0.5f * k, c, style = androidx.compose.ui.graphics.drawscope.Stroke(k))
     }
     // measured on Chrome: centre 9.25 px from the right edge, 6.5 px wide, 3.2 px tall, 2.2 px thick
     fun arrow(d: androidx.compose.ui.graphics.drawscope.DrawScope, st: Style, inset: FloatArray) = with(d) {

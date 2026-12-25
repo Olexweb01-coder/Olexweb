@@ -55,6 +55,10 @@ class CallState(val code: String, val title: String, val link: String) {
     var pro by mutableStateOf(false)
     var videoSwitch by mutableStateOf(false)
     var sharingMe by mutableStateOf(false)
+    var reporting by mutableStateOf(false)
+    var repReason by mutableStateOf("")
+    var repNote by mutableStateOf("")
+    var repBusy by mutableStateOf(false)
     val zoom = Zoom()
 }
 
@@ -64,7 +68,7 @@ class CallActions(
     val stay: () -> Unit = {}, val security: (Boolean) -> Unit = {}, val noise: () -> Unit = {}, val copyLink: () -> Unit = {}, val home: () -> Unit = {},
     val invite: () -> Unit = {}, val hostDo: (String, CallPerson) -> Unit = { _, _ -> }, val muteAll: () -> Unit = {}, val askCam: () -> Unit = {},
     val text: (String) -> Unit = {}, val picker: () -> Unit = {}, val emoji: (String) -> Unit = {}, val data: () -> Unit = {}, val video: () -> Unit = {},
-    val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {}, val mini: () -> Unit = {},
+    val report: () -> Unit = {}, val share: () -> Unit = {}, val full: () -> Unit = {}, val mini: () -> Unit = {}, val sendReport: (String, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     /** a tool this test version doesn't have yet (recording, slides, files, polls…): says so */
     val soon: (String) -> Unit = {},
 )
@@ -383,6 +387,26 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 } }
             }
             h("div", "mt-col") { h("button", "mt-btn", click = { a.security(false) }) { t("Close") } }
+        }
+    }
+    // MeetRoom.jsx ReportBox
+    if (s.reporting) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "mt-rep-h"), click = { s.reporting = false }) {
+        h("form", "mt-card mt-dialog", click = {}) {
+            h("h2", "mt-h2", attrs = mapOf("id" to "mt-rep-h")) { t("Report this meeting") }
+            h("p", "mt-p") { t("Olexweb looks at every report. The host isn\u2019t told who reported.") }
+            h("div", "mt-reasons", attrs = mapOf("role" to "radiogroup", "aria-label" to "Reason")) {
+                for ((v, l) in listOf("spam" to "Spam or scam", "abuse" to "Abuse or harassment", "illegal" to "Illegal or harmful content", "other" to "Something else"))
+                    h("label", click = { s.repReason = v }) { h("input", attrs = mapOf("type" to "radio", "name" to "reason", "value" to v) + if (s.repReason == v) mapOf("checked" to "") else emptyMap()); t(l) }
+            }
+            h("textarea", "mt-in", attrs = mapOf("rows" to "3", "maxlength" to "500", "placeholder" to "Anything that would help (optional)", "aria-label" to "More details (optional)")).field =
+                Field(s.repNote, "textarea", { s.repNote = it.take(500) }, null, "repnote", false)
+            h("div", "mt-col", style = mapOf("margin-top" to "14px")) {
+                val off = s.repReason.isEmpty() || s.repBusy
+                h("button", "mt-btn mt-danger", attrs = if (off) mapOf("disabled" to "") else emptyMap(), click = if (off) null else ({
+                    s.repBusy = true; a.sendReport(s.repReason, s.repNote) { ok -> s.repBusy = false; if (ok) { s.reporting = false; s.repReason = ""; s.repNote = "" } }
+                })) { t(if (s.repBusy) "Sending\u2026" else "Send report") }
+                h("button", "mt-btn mt-ghost", attrs = mapOf("type" to "button"), click = { s.reporting = false }) { t("Cancel") }
+            }
         }
     }
     h("div", "mt-toasts", attrs = mapOf("aria-live" to "polite")) { for ((_, text) in s.toasts) h("p", "mt-toast") { t(text) } }
