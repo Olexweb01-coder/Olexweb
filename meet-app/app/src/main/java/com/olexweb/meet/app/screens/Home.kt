@@ -93,7 +93,7 @@ internal fun E.ring(pct: Int, level: Int?, name: String?, picture: String?, ctx:
 }
 internal fun E.ringInside(level: Int?, name: String?, picture: String?, ctx: Ctx) {
     val pic = ctx.picture(picture)
-    if (pic != null) draw("img", "", mapOf()) { m -> Photo(pic, m) } else h("div", style = mapOf("background" to "#8fe36a")) { t((name ?: "?").take(1).uppercase()) }
+    if (pic != null) draw("img", "", mapOf(), same = "photo:" + pic) { m -> Photo(pic, m) } else h("div", style = mapOf("background" to "#8fe36a")) { t((name ?: "?").take(1).uppercase()) }
     if (level != null) h("span", "lv") { t("$level") }
 }
 
@@ -106,7 +106,7 @@ val PAGES = listOf(listOf("home", "Home", "home"), listOf("meetings", "Meetings"
 fun E.menu(ctx: Ctx, page: String, onMenu: (Boolean) -> Unit) {
     val h0 = ctx.h; val lvl = h0?.optJSONObject("level"); val me = h0?.optJSONObject("me")
     h("aside", "sb", attrs = mapOf("aria-label" to "Menu")) {
-        h("a", "brand", click = { ctx.nav("home") }) { draw("img", "", mapOf()) { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
+        h("a", "brand", click = { ctx.nav("home") }) { draw("img", "", mapOf(), same = "logo") { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
         h("button", "btn newbtn", click = { onMenu(false); ctx.setNewMenu(true) }) { i("plus"); t("New meeting") }
         for (p in PAGES) {
             if (p[0].startsWith("-")) { h("div", "sl") { t(p[0].drop(1)) }; continue }
@@ -129,7 +129,7 @@ fun E.topBar(ctx: Ctx, onMenu: () -> Unit, onTheme: () -> Unit, onBell: () -> Un
     val unread = h0?.optJSONObject("dash")?.optInt("unread") ?: 0
     h("div", "top") {
         h("button", "ib menu-btn", attrs = mapOf("aria-label" to "Open the menu"), click = onMenu) { i("menu") }
-        h("a", "brand tb-brand", click = { ctx.nav("home") }) { draw("img", "", mapOf()) { m -> Logo(m) }; t("Meet") }
+        h("a", "brand tb-brand", click = { ctx.nav("home") }) { draw("img", "", mapOf(), same = "logo") { m -> Logo(m) }; t("Meet") }
         joinBox(ctx)
         h("span", "grow", style = mapOf("flex" to "1"))
         h("button", "ib theme-btn", attrs = mapOf("aria-label" to if (ctx.theme == "dark") "Switch to light" else "Switch to dark"), click = onTheme) { i("sun") }

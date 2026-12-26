@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.Placeable
@@ -88,6 +89,8 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     var onScrollEnd: (() -> Unit)? = null
     /** For a drawn <img> with no set size: its picture's own width and height in px (null while loading). */
     var nat: (() -> Pair<Int, Int>?)? = null
+    /** For a drawn part: what it draws (a logo, a photo's address). Two drawings saying the same thing draw the same, so a kept box keeps its own. */
+    var same: Any? = null
 
     fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
         val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); kids += e; return e
@@ -98,7 +101,7 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     /** An <svg> with its own colours, copied from the website's markup. */
     fun svg(markup: String, size: Int = 20) { val e = E("svg", "", emptyMap(), mapOf("width" to "${size}px", "height" to "${size}px")); e.colours = markup; kids += e }
     /** A drawn part that has no markup equivalent (a photo, a progress ring); it gets the element's box. */
-    fun draw(tag: String, cls: String, style: Map<String, String> = emptyMap(), paint: @Composable (Modifier) -> Unit) { val e = E(tag, cls, emptyMap(), style); e.custom = paint; kids += e }
+    fun draw(tag: String, cls: String, style: Map<String, String> = emptyMap(), same: Any? = null, paint: @Composable (Modifier) -> Unit) { val e = E(tag, cls, emptyMap(), style); e.custom = paint; e.same = same; kids += e }
 }
 
 /** An input box's text and keyboard: kind is "text", "email", "password", "number" or "code". */
@@ -118,6 +121,11 @@ class Scroller { var off by androidx.compose.runtime.mutableFloatStateOf(0f); va
     var xoff by androidx.compose.runtime.mutableFloatStateOf(0f); var xlimit by androidx.compose.runtime.mutableFloatStateOf(0f) }
 
 class S(var e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
+    /** For a box that draws or types (a picture, a field): its newest markup, watched, so a kept box redraws only itself when that changes */
+    val live: androidx.compose.runtime.MutableState<E>? = if (e.custom != null || e.field != null || e.image != null || e.nat != null || e.onScrollEnd != null) androidx.compose.runtime.mutableStateOf(e, androidx.compose.runtime.referentialEqualityPolicy()) else null
+    /** the newest markup in a kept box */
+    fun renew(n: E) { e = n
+        live?.let { l -> val o = l.value; if (!(n.same != null && n.same == o.same && n.field == null && n.nat == null && n.onScrollEnd == null)) l.value = n } }
     /** Its background colour is painted by the page under its fixed z-index:-1 boxes (it is their stacking context: isolation) */
     var bgUnder = false
     var scroller: Scroller? = null
@@ -144,7 +152,7 @@ class S(var e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
     val fixed: Boolean get() = e.tag != "#text" && st["position"] == "fixed"
     val z: Int get() = st["z-index"]?.toIntOrNull() ?: 0
     /** An inline-block with a box of its own (background or border) inside a line of text. */
-    val atom: Boolean get() = e.tag != "#text" && (e.icon != null && display == "inline" || display == "inline-block" && (st["background"] != null || st["background-color"] != null || st["background-image"] != null || (st["border-width"] ?: st["border-top-width"])?.let { it != "0" && it != "0px" } == true))
+    val atom: Boolean get() = e.tag != "#text" && (e.icon != null && display == "inline" || display == "inline-block" && (st["animation"].let { it != null && it != "none" } || st["background"] != null || st["background-color"] != null || st["background-image"] != null || (st["border-width"] ?: st["border-top-width"])?.let { it != "0" && it != "0px" } == true))
     val inlineLevel: Boolean get() = e.tag == "#text" || display == "inline" || (display == "inline-block" && kidsAllInline)
     val kidsAllInline: Boolean get() = kids.isNotEmpty() && kids.all { it.e.tag == "#text" || (it.display == "inline" && it.kidsAllInlineOrText) }
     private val kidsAllInlineOrText: Boolean get() = kids.all { it.e.tag == "#text" || it.display == "inline" }
@@ -163,7 +171,13 @@ object Dom {
     var probe: MutableMap<String, FloatArray>? = null
     /** Selectors whose elements' places on the screen are wanted (in dp), and where they are. */
     @Volatile var watch: List<String> = emptyList()
+    /** told when the page scrolls: (scrolled px, most px, screen height px, density) */
+    var onScroll: ((Float, Float, Float, Float) -> Unit)? = null
     val spots = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.geometry.Rect>()
+    /** The front page's sections rise in as they scroll into view (.rv, like the website's SiteMotion); off when the phone has animations removed. */
+    @Volatile var reveal = false
+    /** .rv boxes already shown (by their place in the markup), so they never rise in twice */
+    val shown: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     var styles: MutableMap<String, String>? = null
     /** The whole markup first (so :last-child, :nth-child, + and :has can look at brothers, sisters and children), then the styles. */
     fun style(e: E, parent: Node, parentStyle: Style?, sc: Screen, path: String = ""): S {
@@ -180,19 +194,32 @@ object Dom {
             }
         }
         build(e, parent)
-        val t0 = System.nanoTime(); val r = styleIn(e, map, parent, parentStyle, sc, path); Perf.styleNs += System.nanoTime() - t0; Perf.styles++; return r
+        val t0 = System.nanoTime()
+        val memo = if (StyleMemo.off || Reuse.off || styles != null) null else StyleMemo.Pass(e, map, sc)
+        val r = styleIn(e, map, parent, parentStyle, sc, path, memo); memo?.done()
+        Perf.styleNs += System.nanoTime() - t0; Perf.styles++; return r
     }
-    private fun styleIn(e: E, map: java.util.IdentityHashMap<E, Node>, parent: Node, parentStyle: Style?, sc: Screen, path: String): S {
+    private fun styleIn(e: E, map: java.util.IdentityHashMap<E, Node>, parent: Node, parentStyle: Style?, sc: Screen, path: String, memo: StyleMemo.Pass? = null): S {
+        // an unchanged part of the page, in the same place and surroundings, keeps the boxes it had (only its newest click actions move in)
+        if (memo != null && e.tag != "#text") memo.reuse(e, path, parentStyle)?.let { return it }
+        val mark = memo?.mark() ?: 0
+        val r = styleOwn(e, map, parent, parentStyle, sc, path, memo)
+        memo?.keep(e, path, parentStyle, r, mark)
+        return r
+    }
+    private fun styleOwn(e: E, map: java.util.IdentityHashMap<E, Node>, parent: Node, parentStyle: Style?, sc: Screen, path: String, memo: StyleMemo.Pass?): S {
         val node = map[e] ?: parent
         val st = if (e.tag == "#text") parentStyle ?: Css.of(node, sc, null) else Css.of(node, sc, parentStyle, e.inline)
         var ix = 0
-        val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
+        val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++), memo) }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
         fun pseudo(p: Node): S? {
             if (!Css.mayHaveContent(p, sc)) return null
             val ps = Css.of(p, sc, st)
             if (!ps.has("content") || ps["content"] == "none" || ps["display"] == "none") return null
             // content:"Meet" (the call page's short name on phones): words, laid out like any other
             val words = ps["content"]?.trim()?.let { c -> Regex("^([\"'])(.*)\\1$").find(c)?.groupValues?.get(2) }?.takeIf { it.isNotEmpty() }
+                // a lone symbol (✓, ✦) as text, in the element's colour, never as a coloured emoji
+                ?.let { w -> if (w.length == 1 && w[0].code in 0x2600..0x27BF) w + "\uFE0E" else w }
             val inside = if (words != null) listOf(S(E("#text").also { it.text = words }, p, ps, emptyList(), null, null)) else emptyList()
             return S(E("::" + p.pseudo), p, ps, inside, null, null)
         }
@@ -204,7 +231,7 @@ object Dom {
         if (disp == "flex" || disp == "inline-flex" || disp == "grid" || disp == "inline-grid") kidsOut = kids.map { k ->
             val d = k.st["display"] ?: S.defaultDisplay(k.e.tag)
             if (k.e.tag == "#text" || k.e.icon != null || k.e.custom != null || k.e.tag in setOf("input", "select", "textarea", "button", "img") || d != "inline") k
-            else S(k.e, k.node, Style(k.st.values + mapOf("display" to "block"), k.st.parent), k.kids, k.after, k.before, k.path) }
+            else S(k.e, k.node, Style(k.st.values + mapOf("display" to "block"), k.st.parent), k.kids, k.after, k.before, k.path).also { c -> memo?.made(c) } }
         // a textarea between blocks sits alone on a line, its bottom edge as its baseline (it scrolls): the line's own room under the baseline shows below it
         if (e.tag != "#text" && disp != "flex" && disp != "inline-flex" && disp != "grid" && disp != "inline-grid" && kids.any { it.e.tag == "textarea" && it.display == "inline-block" && !it.fixed && !it.absolute }) {
             val anonNode = Node("#anon", emptySet(), emptyMap(), node)
@@ -230,7 +257,7 @@ object Dom {
             flush(); kidsOut = out
         }
         styles?.let { if (e.tag != "#text") it[path] = listOf("display", "font-size", "line-height", "font-family", "font-weight", "width", "height", "padding", "margin", "flex", "position").mapNotNull { k -> st[k]?.let { v -> "$k:$v" } }.joinToString("; ") }
-        return S(e, node, st, kidsOut, if (e.tag == "#text") null else pseudo(node.after()), if (e.tag == "#text") null else pseudo(node.before()), path)
+        return S(e, node, st, kidsOut, if (e.tag == "#text") null else pseudo(node.after()), if (e.tag == "#text") null else pseudo(node.before()), path).also { memo?.made(it) }
     }
 
     // ---------- text ----------
@@ -309,17 +336,103 @@ private class Item(val s: S) : ParentDataModifier {
  * page for every letter). A box is kept only if its markup, its values and all its insides are the same; parts that
  * draw something of their own (a photo, an input box, a list that loads more) are always made fresh.
  */
+/**
+ * The style pass for a big page (the front page has about a thousand elements) is the slow part of every change on a
+ * cheap phone. A part of the page that is exactly the same as last time (same markup, same place, same surroundings:
+ * parents, earlier brothers and sisters, its parent's styles, and what :has() looks for) gets exactly the same styles,
+ * so its boxes from last time are kept. Parts holding a typed field or a drawn picture are always styled again.
+ */
+object StyleMemo {
+    @Volatile var off = false
+    @JvmField var hits = 0
+    private class Entry(val fp: Long, val ctx: Long, val sc: Screen, val parentStyle: Style?, val s: S, val made: List<Pair<Int, S>>, val size: Int)
+    private val kept = HashMap<String, Entry>()
+    /** the classes that rules with ":has(...) something" look for, anywhere on the page */
+    private val hasClasses: Set<String> by lazy { CssData.rules.flatMap { r -> Regex(":has\\(([^)]*)\\)").findAll(r.selector).flatMap { m -> Regex("\\.([\\w-]+)").findAll(m.groupValues[1]).map { it.groupValues[1] } }.toList() }.toSet() }
+
+    private fun mix(h: Long, x: Long): Long { var z = (h xor x) * -0x61c8864680b583ebL; z = z xor (z ushr 29); return z * -0x4b47d5b1b3b3c0d5L }
+    private fun str(h: Long, v: String?): Long { if (v == null) return mix(h, 7L); var z = mix(h, v.length.toLong() + 11); for (c in v) z = z * 1099511628211L xor c.code.toLong(); return mix(z, 13L) }
+    private fun map(h: Long, m: Map<String, String>): Long { var z = mix(h, m.size.toLong()); for ((k, v) in m) z = str(str(z, k), v); return z }
+
+    class Pass(root: E, private val nodes: java.util.IdentityHashMap<E, Node>, private val sc: Screen) {
+        private val fps = java.util.IdentityHashMap<E, Long>()
+        private val order = java.util.IdentityHashMap<E, Int>()
+        private val pre = ArrayList<E>()
+        private val sizes = java.util.IdentityHashMap<E, Int>()
+        private val ctxs = java.util.IdentityHashMap<Node, Long>()
+        private val made = ArrayList<Pair<E, S>>()
+        private var global = 0L
+        init {
+            var counts = 0L
+            fun walk(x: E): Long? {
+                order[x] = pre.size; pre += x
+                var h = str(str(str(0L, x.tag), x.cls), x.text)
+                h = map(map(h, x.attrs), x.inline); h = str(str(h, x.icon), x.colours); h = str(h, x.key?.toString()); h = mix(h, if (x.onClick != null) 1L else 2L)
+                nodes[x]?.let { n -> h = mix(h, n.states.sorted().joinToString(",").let { st -> str(0L, st) }); n.classes.forEach { c -> if (c in hasClasses) counts = str(counts, c) } }
+                h = mix(h, Reuse.kind(x).toLong()); x.field?.let { f -> h = str(str(mix(h, if (f.autofocus) 17L else 19L), f.kind), f.name); h = mix(h, if (f.onDone == null) 23L else 29L) }
+                var ok = true
+                for (k in x.kids) { val f = walk(k); if (f == null) ok = false else h = mix(h, f) }
+                sizes[x] = pre.size - order[x]!!
+                if (ok) fps[x] = h
+                return if (ok) h else null
+            }
+            walk(root); global = counts
+        }
+        /** where a node sits: its parents (tags, classes, attributes, states, places) and the brothers and sisters before it */
+        private fun ctx(n: Node): Long = ctxs[n] ?: run {
+            var h = n.parent?.let { ctx(it) } ?: global
+            h = str(h, n.tag); for (c in n.classes.sorted()) h = str(h, c); h = map(h, n.attrs); h = str(h, n.states.sorted().joinToString(","))
+            h = mix(mix(h, n.index.toLong()), n.total.toLong()); h = mix(h, if (n.text) 3L else 5L)
+            var p = n.prev; while (p != null) { h = str(h, p.tag); for (c in p.classes.sorted()) h = str(h, c); h = map(h, p.attrs); h = str(h, p.states.sorted().joinToString(",")); p = p.prev }
+            ctxs[n] = h; h }
+        fun mark() = made.size
+        fun made(s: S) { made += s.e to s }
+        fun reuse(e: E, path: String, parentStyle: Style?): S? {
+            if (path.isEmpty()) return null
+            val fp = fps[e] ?: return null; val n = nodes[e] ?: return null
+            val k = kept[path] ?: return null
+            if (k.fp != fp || k.size != sizes[e] || k.sc != sc || !same(k.parentStyle, parentStyle) || k.ctx != ctx(n)) return null
+            // the newest markup (its click actions) in the kept boxes
+            val base = order[e]!!
+            for ((i, s) in k.made) { val ne = pre[base + i]; s.renew(ne); made += ne to s }
+            hits++
+            return k.s
+        }
+        fun keep(e: E, path: String, parentStyle: Style?, s: S, mark: Int) {
+            if (path.isEmpty()) return
+            val fp = fps[e] ?: return; val n = nodes[e] ?: return
+            val base = order[e]!!
+            val list = ArrayList<Pair<Int, S>>(made.size - mark)
+            for (j in mark until made.size) { val (me, ms) = made[j]; val o = order[me] ?: continue; list += (o - base) to ms }
+            kept[path] = Entry(fp, ctx(n), sc, parentStyle, s, list, sizes[e]!!)
+        }
+        fun done() { if (kept.size > 6000) kept.clear() }
+        private fun same(a: Style?, b: Style?): Boolean { var x = a; var y = b
+            while (x !== y) { if (x == null || y == null || x.values != y.values) return false; x = x.parent; y = y.parent }
+            return true }
+    }
+}
+
 object Reuse {
     /** for the checks: every change draws everything again (the old way), to compare with */
     @Volatile var off = false
-    private fun sameStyle(a: Style?, b: Style?): Boolean { var x = a; var y = b
-        while (x !== y) { if (x == null || y == null || x.values != y.values) return false; x = x.parent; y = y.parent }
-        return true }
-    private fun plain(e: E) = e.field == null && e.custom == null && e.image == null && e.nat == null && e.onScrollEnd == null
+    /** pairs of styles found equal (new to old) in this merge, so each element compares only its own values, not its whole parent chain again */
+    private val equal = java.util.IdentityHashMap<Style, Style>()
+    private fun sameStyle(a: Style?, b: Style?): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        if (equal[a] === b) return true
+        if (a.values != b.values || !sameStyle(a.parent, b.parent)) return false
+        equal[a] = b; return true }
+    fun mergePage(n: S, o: S?): S = try { merge(n, o) } finally { equal.clear() }
+    /** what kind of drawn or typed box it is (what it draws or holds reaches a kept box through S.live) */
+    internal fun kind(e: E) = (if (e.field != null) 1 else 0) or (if (e.custom != null) 2 else 0) or (if (e.image != null) 4 else 0) or (if (e.nat != null) 8 else 0) or (if (e.onScrollEnd != null) 16 else 0)
+    private fun sameField(a: Field?, b: Field?) = a === b || (a != null && b != null && a.kind == b.kind && a.name == b.name && a.autofocus == b.autofocus && (a.onDone == null) == (b.onDone == null))
     private fun sameE(a: E, b: E) = a.tag == b.tag && a.cls == b.cls && a.attrs == b.attrs && a.inline == b.inline && a.text == b.text && a.icon == b.icon &&
-        a.colours == b.colours && a.key == b.key && (a.onClick == null) == (b.onClick == null) && plain(a) && plain(b)
+        a.colours == b.colours && a.key == b.key && (a.onClick == null) == (b.onClick == null) && kind(a) == kind(b) && sameField(a.field, b.field)
     fun merge(n: S, o: S?): S {
         if (off || o == null || n.path != o.path) return n
+        if (n === o) return o   // kept whole by the style pass
         val kids = if (n.kids.size == o.kids.size) n.kids.mapIndexed { i, k -> merge(k, o.kids[i]) } else {
             // a box came or went (a toast, a window): the others are found again by their place in the markup
             val byPath = o.kids.groupBy { it.path }.filter { (p, l) -> p.isNotEmpty() && l.size == 1 }
@@ -327,7 +440,7 @@ object Reuse {
         val after = n.after?.let { merge(it, o.after) }; val before = n.before?.let { merge(it, o.before) }
         val same = sameE(n.e, o.e) && n.node.states == o.node.states && sameStyle(n.st, o.st) && after === o.after && before === o.before &&
             kids.size == o.kids.size && kids.indices.all { kids[it] === o.kids[it] }
-        if (same) { o.e = n.e; return o }   // the newest markup (its click actions), in the box already on screen
+        if (same) { o.renew(n.e); return o }   // the newest markup (its click actions), in the box already on screen
         val changed = kids.indices.any { kids[it] !== n.kids[it] } || after !== n.after || before !== n.before
         return if (!changed) n else S(n.e, n.node, n.st, kids, after, before, n.path)
     }
@@ -362,7 +475,7 @@ internal object Collapse {
 
 /** Sticky boxes (the top bar): drawn over the page, where the page would put them but never above their "top" line. */
 /** counts for the speed test (PerfTest): how often boxes are composed and pages laid out */
-object Perf { @JvmField var flows = 0; @JvmField var lays = 0; @JvmField var renders = 0; @JvmField var layouts = 0; @JvmField var styleNs = 0L; @JvmField var styles = 0 }
+object Perf { @JvmField var trace: MutableList<String>? = null; @JvmField var flows = 0; @JvmField var lays = 0; @JvmField var renders = 0; @JvmField var layouts = 0; @JvmField var styleNs = 0L; @JvmField var styles = 0 }
 class Stickies(val scroll: androidx.compose.foundation.ScrollState) {
     val at = androidx.compose.runtime.mutableStateMapOf<S, FloatArray>()   // the box -> x, y in the page (unscrolled), width
     var box: androidx.compose.ui.layout.LayoutCoordinates? = null           // the scrolling page
@@ -372,10 +485,12 @@ val LocalStickies = androidx.compose.runtime.staticCompositionLocalOf<Stickies?>
 /** Draws a whole tree. */
 @Composable
 fun Render(s: S, modifier: Modifier = Modifier) {
-    Perf.renders++
+    Perf.renders++; Perf.trace?.add("R " + s.e.tag + s.path)
     val d = LocalDensity.current.density
-    val st = s.st
-    if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier); return }
+    // background-clip: text (the website's gradient words): the letters are drawn solid, then the background fills only them
+    val clipText = s.e.tag != "#text" && (s.st["background-clip"] ?: s.st["-webkit-background-clip"]) == "text" && s.st["background-image"]?.contains("gradient(") == true
+    val st = if (clipText) remember(s) { Style(s.st.values + mapOf("color" to "#000000"), s.st.parent) } else s.st
+    if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier, softWrap = st["white-space"].let { it != "nowrap" && it != "pre" }); return }
     val sticks = LocalStickies.current
     if (st["position"] == "sticky" && sticks != null && !s.stuck) {
         // in the page it keeps its place but draws nothing; the page draws it over everything (see PageRender)
@@ -428,7 +543,10 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         Render(s2, modifier.onSizeChanged { outer = it.width / d })
         return
     }
-    val box = remember(s) { BoxPaint.spec(st, d).let { if (s.bgUnder) it.copy(bgColor = 0) else it } }
+    val box0 = remember(s) { BoxPaint.spec(st, d).let { if (s.bgUnder) it.copy(bgColor = 0) else it } }
+    val box = if (clipText) remember(s) { box0.copy(layers = emptyList(), bgColor = 0) } else box0
+    // filter: blur() on a round box of one colour (the website's soft glows): drawn as the blurred disc it becomes
+    val soft = st["filter"]?.let { f -> Regex("^blur\\(([\\d.]+)px\\)$").find(f.trim())?.groupValues?.get(1)?.toFloatOrNull() }?.takeIf { box.oval && box.bgColor != 0 && box.layers.isEmpty() && s.kids.isEmpty() }
     val pad = st.padding()
     val bw = box.borderWidth
     var m = modifier
@@ -436,20 +554,39 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     val watched = Dom.watch.let { w -> remember(s, w) { w.filter { Css.select(it, s.node) } } }
     if (watched.isNotEmpty()) androidx.compose.runtime.DisposableEffect(watched) { onDispose { watched.forEach { Dom.spots.remove(it) } } }
     if (watched.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); val r = androidx.compose.ui.geometry.Rect(o.x / d, o.y / d, (o.x + c.size.width) / d, (o.y + c.size.height) / d); watched.forEach { k -> if (Dom.spots[k] != r) Dom.spots[k] = r } }
+    // visibility:hidden keeps its place but draws nothing; a "visibility 0s <delay>" transition waits that long first (a panel sliding away)
+    val hide = st["visibility"] == "hidden"
+    val hideAfter = if (hide) st["transition"]?.let { t -> Regex("visibility\\s+[\\d.]+m?s\\s+(?:[a-z-]+\\s+)?([\\d.]+)(m?s)").find(t)?.let { val v = it.groupValues[1].toFloat(); if (it.groupValues[2] == "ms") v.toLong() else (v * 1000).toLong() } } ?: 0L else 0L
+    var hidden by remember { androidx.compose.runtime.mutableStateOf(hide) }
+    androidx.compose.runtime.LaunchedEffect(hide) { if (hide && hideAfter > 0 && !Anim.off && Anim.frozenAt == null) kotlinx.coroutines.delay(hideAfter); hidden = hide }
+    if (hidden) m = m.drawWithContent { }
+    // .rv: hidden 26px low until 12% of it is on screen (40px above the bottom), then rises in over .8s, like the website
+    if (Dom.reveal && !Anim.off && Anim.frozenAt == null && s.path !in Dom.shown && " rv " in " ${s.e.cls} ") {
+        val rise = remember(s.path) { androidx.compose.animation.core.Animatable(0f) }
+        val delayMs = st["transition-delay"]?.let { v -> v.removeSuffix("s").toFloatOrNull()?.let { (it * 1000).toLong() } } ?: 0L
+        var seen by remember(s.path) { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(seen) { if (seen) { kotlinx.coroutines.delay(delayMs); rise.animateTo(1f, androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, .8f, .2f, 1f))); Dom.shown += s.path } }
+        m = m.onGloballyPositioned { c -> if (!seen) { val y = c.positionInRoot().y; val hgt = c.size.height.toFloat(); val bottom = c.findRootCoordinates().size.height - 40f * d
+            val inView = kotlin.math.min(bottom, y + hgt) - kotlin.math.max(0f, y); if (hgt <= 0f || inView >= 0.12f * hgt || inView >= 0.12f * bottom) seen = true } }
+            .graphicsLayer { val p = rise.value; alpha = p; translationY = (1f - p) * 26f * d }
+    }
     // :active press (the website's buttons shrink a little)
     val src = remember { MutableInteractionSource() }
-    if (s.e.onClick != null) {
+    if (s.e.onClick != null && !hidden) {
         val pressed by src.collectIsPressedAsState()
         val act = remember(s) { Css.of(s.node.variant(states = s.node.states + "active"), Screen(0f, 0f), null) }
         val scale = act["transform"]?.let { Regex("scale\\(([\\d.]+)\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() } ?: 1f
         m = m.graphicsLayer { if (pressed) { scaleX = scale; scaleY = scale } }
     }
-    st["opacity"]?.toFloatOrNull()?.let { o -> m = m.graphicsLayer { alpha = o } }
+    // (a soft glow takes its opacity in its colour: a see-through layer would cut it off at its box)
+    // (a box hidden until its animation shows it, like the website's rising words, is shown by the animation alone)
+    val fadesIn = remember(s) { st["opacity"]?.toFloatOrNull() == 0f && Anim.of(st) != null }
+    if (soft == null && !fadesIn) st["opacity"]?.toFloatOrNull()?.let { o -> m = m.graphicsLayer { alpha = o } }
     (st["mask-image"] ?: st["-webkit-mask-image"])?.takeIf { it.contains("gradient(") }?.let { mk ->
         m = m.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .drawWithContent { drawContent(); drawIntoCanvas { c -> BoxPaint.mask(c.nativeCanvas, RectF(0f, 0f, size.width, size.height), mk, box) } } }
-    m = with(Anim) { m.animated(st, d) }
-    st["transform"]?.let { tr -> Move.of(tr)?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
+    m = with(Anim) { m.animated(st, d, ownsOpacity = fadesIn) }
+    st["transform"]?.let { tr -> Move.of(tr, st.fontSize())?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
     // measured where it ends up, after any translate (like the browser's getBoundingClientRect)
     Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[s.path] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
     outline(st)?.let { (w, off, col) ->
@@ -471,6 +608,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     m = m.drawBehind {
         drawIntoCanvas { c ->
             val r = RectF(0f, 0f, size.width, size.height)
+            if (soft != null) { BoxPaint.softDisc(c.nativeCanvas, r, box.bgColor, soft * density, st["opacity"]?.toFloatOrNull() ?: 1f); return@drawIntoCanvas }
             BoxPaint.drawShadows(c.nativeCanvas, r, box)
             BoxPaint.drawBox(c.nativeCanvas, r, box)
             bgPic?.let { b ->
@@ -484,6 +622,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             }
         }
     }
+    if (clipText) box0.layers.firstOrNull()?.let { l -> m = m.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent { drawContent(); drawIntoCanvas { c -> BoxPaint.textFill(c.nativeCanvas, RectF(0f, 0f, size.width, size.height), l, box0) } } }
     if (st["overflow"] == "hidden" || st["overflow"] == "auto" || st["overflow-y"] == "auto" || st["overflow-x"] == "auto") m = m.clip(RadiiShape(box, inside = true))
     // overflow-x: clip (Meet's page): nothing shows past the left and right sides (a card's shadow stops there), up and down are free
     if (st["overflow-x"] == "clip" && (st["overflow-y"] ?: "visible") == "visible") m = m.clip(androidx.compose.foundation.shape.GenericShape { sz, _ -> addRect(androidx.compose.ui.geometry.Rect(0f, -1e5f, sz.width, sz.height + 1e5f)) })
@@ -496,9 +636,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         // a box that scrolls by itself inside the page (max-height + overflow:auto)
         val sc = remember(s.path) { Scroller() }; s.scroller = sc
         m = m.scrollable(androidx.compose.foundation.gestures.rememberScrollableState { dd -> val old = sc.off; sc.off = (old - dd).coerceIn(0f, sc.limit); old - sc.off }, androidx.compose.foundation.gestures.Orientation.Vertical)
-        s.e.onScrollEnd?.let { cb -> val k = 8f * d; androidx.compose.runtime.LaunchedEffect(sc) { androidx.compose.runtime.snapshotFlow { sc.laid && sc.limit - sc.off <= k }.collect { if (it) cb() } } }
+        s.e.onScrollEnd?.let { _ -> val k = 8f * d; androidx.compose.runtime.LaunchedEffect(sc) { androidx.compose.runtime.snapshotFlow { sc.laid && sc.limit - sc.off <= k }.collect { if (it) (s.live?.value ?: s.e).onScrollEnd?.invoke() } } }
     } }
-    if (s.e.onClick != null) m = m.clickable(interactionSource = src, indication = null) { s.e.onClick?.invoke() }
+    if (s.e.onClick != null && !hidden) m = m.clickable(interactionSource = src, indication = null) { s.e.onClick?.invoke() }
     // the content box
     val inset = floatArrayOf(pad[0] + bw[0], pad[1] + bw[1], pad[2] + bw[2], pad[3] + bw[3])
 
@@ -506,8 +646,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         s.e.custom != null -> {
             // a picture (photo, logo): it fills its own box and is cut to the box's rounded corners, like <img>
             val shape = remember(s) { RadiiShape(box) }
-            Layout({ s.e.custom!!.invoke(Modifier) }, m.clip(shape)) { ms, c ->
-                val nat = s.e.nat
+            Layout({ (s.live?.value ?: s.e).custom?.invoke(Modifier) }, m.clip(shape)) { ms, c ->
+                val nat = (s.live?.value ?: s.e).nat
                 var w: Int; var h: Int
                 if (nat != null && st["width"] == null && st["height"] == null) {
                     // the picture's own size, made smaller (never stretched) to fit max-width and max-height
@@ -527,7 +667,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                     // width: 100% with a max-width (a <canvas> that fills its column up to its own size)
                     st["max-width"]?.takeIf { !it.endsWith("%") }?.let { st.px("max-width") }?.let { w = min(w.toFloat(), it * density).roundToInt().coerceAtLeast(c.minWidth) }
                     val ar = st["aspect-ratio"]?.takeIf { it != "auto" && (st["height"] == null || st["height"] == "auto") }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }
+                    val natAuto = if (ar == null && (st["height"] == null || st["height"] == "auto")) nat?.invoke()?.takeIf { it.first > 0 } else null
                     h = if (ar != null) (w * ar.getOrElse(1) { 1f } / ar[0]).roundToInt()
+                    else if (natAuto != null) (w.toFloat() * natAuto.second / natAuto.first).roundToInt()
                     else st.px("height")?.let { (it * density).roundToInt() }?.coerceIn(c.minHeight, if (c.hasBoundedHeight) c.maxHeight else Int.MAX_VALUE) ?: if (c.hasBoundedHeight) c.maxHeight else w
                 }
                 val ps = ms.map { it.measure(Constraints.fixed(w, h)) }
@@ -537,7 +679,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         s.display == "table" -> Table(s, inset, m)
         s.e.tag == "input" && s.e.attrs["type"] == "range" -> {
             // Chrome's slider: a thin rounded track, filled up to the round thumb, in the accent colour
-            val f = s.e.field
+            val f = (s.live?.value ?: s.e).field
             val min = s.e.attrs["min"]?.toFloatOrNull() ?: 0f; val max = s.e.attrs["max"]?.toFloatOrNull() ?: 100f; val step = s.e.attrs["step"]?.toFloatOrNull() ?: 1f
             val v = (f?.value ?: s.e.attrs["value"])?.toFloatOrNull() ?: ((min + max) / 2)
             val frac = if (max > min) ((v - min) / (max - min)).coerceIn(0f, 1f) else 0f
@@ -553,7 +695,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             Flow(s, inset, m) {
                 androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Box(Modifier.background(Color(if (dark) 0xff6b6b6b.toInt() else 0xffefefef.toInt())).padding(horizontal = 8.dp, vertical = 3.dp)) { Txt(AnnotatedString("Choose File"), btn, Modifier, maxLines = 1, softWrap = false) }
-                    Box(Modifier.padding(start = 4.dp)) { Txt(AnnotatedString(s.e.field?.value?.takeIf { it.isNotEmpty() } ?: "No file chosen"), st, Modifier, maxLines = 1, softWrap = false) }
+                    Box(Modifier.padding(start = 4.dp)) { Txt(AnnotatedString((s.live?.value ?: s.e).field?.value?.takeIf { it.isNotEmpty() } ?: "No file chosen"), st, Modifier, maxLines = 1, softWrap = false) }
                 }
             }
         }
@@ -561,7 +703,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         s.e.tag == "input" && s.e.attrs["type"] == "checkbox" -> Flow(s, inset, m.drawBehind { Checkbox.draw(this, s.e.attrs.containsKey("checked"), st) }) { }
         s.e.tag == "input" || s.e.tag == "textarea" || s.e.tag == "select" -> {
             val ph = remember(s) { Css.of(s.node.variant(pseudo = "placeholder"), Style.screen, st) }
-            val f = s.e.field
+            val f = (s.live?.value ?: s.e).field
             val value = f?.value ?: s.e.attrs["value"] ?: ""
             val shown = if (f?.kind == "password") "\u2022".repeat(value.length) else value
             val arrow = s.e.tag == "select" && st["appearance"] != "none"
@@ -678,7 +820,7 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
                     // each inline-block on its line, its own text on the line's baseline (raised by vertical-align)
                     ps.forEachIndexed { i, p -> val ix = at.getOrNull(i) ?: return@forEachIndexed; val k = atoms.getOrNull(i) ?: return@forEachIndexed
                         val line = r.getLineForOffset(ix); val x = r.getHorizontalPosition(ix, true)
-                        val base = r.getLineBaseline(line) + dy[0]
+                        val base = (above + line * box) * density + up   // the line's baseline where its words are drawn (each line is exactly line-height tall)
                         val ks = k.st; val fs = ks.fontSize(); val lh = ks.lineHeight()
                         val asc = Math.round(Fonts.ASC * fs).toFloat(); val desc = Math.round(Fonts.DESC * fs).toFloat()
                         val own = (ks.px("padding-top") ?: 0f) + (ks.px("border-top-width") ?: 0f) + asc + kotlin.math.floor((lh - asc - desc) / 2)
@@ -738,7 +880,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         return inner + ((inset[1] + inset[3] + bw[1] + bw[3]) * density).roundToInt()
     }
     override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, cons: Constraints): androidx.compose.ui.layout.MeasureResult = run {
-        Perf.flows++
+        Perf.flows++; Perf.trace?.add("M " + s.e.tag + s.path)
         val dp = density
         val fs = st.fontSize()
         fun px(v: Float) = (v * dp)
@@ -753,7 +895,8 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         var capW: Float? = null
         if (!fixedW) len("max-width", maxW)?.let { mw -> if (ownW == null && (s.absolute || !s.fill) && cons.minWidth == 0) capW = min(mw, maxW) else ownW = min(ownW ?: maxW, mw) }
         if (ownW?.isFinite() != true) ownW = null
-        val innerMax = ((ownW ?: capW?.takeIf { it.isFinite() } ?: maxW) - padL - padR).coerceAtLeast(0f)
+        // width: max-content (the website's moving strip of words): its children lay out as if there were no edge
+        val innerMax = if (st["width"] == "max-content" && !fixedW) Float.POSITIVE_INFINITY else ((ownW ?: capW?.takeIf { it.isFinite() } ?: maxW) - padL - padR).coerceAtLeast(0f)
         // our definite content height, for children with height:100% and the like
         val defH: Float? = (s.box()?.st?.get("height")?.takeIf { it != "auto" && !it.endsWith("%") }?.let { Style.len(it, fs, 0f)?.times(dp) } ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else null)?.let { it - padT - padB }
         val items = ms.map { it to ((it.parentData as? Item)?.s) }
@@ -934,7 +1077,47 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     contentW = maxW2; contentH = max(natural, y - gapRow - between)
                 }
             }
-            "grid", "inline-grid" -> {
+            "grid", "inline-grid" -> if (!innerMax.isInfinite() && flow.any { (_, k) -> k.box()?.st?.get("grid-row").let { it != null && it != "auto" } }) {
+                // items that take more than one row (grid-row: span 2, or 1/3): placed the browser's way, cell by cell
+                val tr = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size)
+                val n = max(1, tr.size)
+                val fixedSum = tr.sumOf { (if (it is Grid.T.Px) it.v else 0f).toDouble() }.toFloat()
+                val frSum = tr.sumOf { (when (it) { is Grid.T.Fr -> it.f; is Grid.T.Auto -> 1f; else -> 0f }).toDouble() }.toFloat()
+                val free = max(0f, innerMax - fixedSum - gapCol * (n - 1))
+                val colW = tr.map { when (it) { is Grid.T.Px -> it.v; is Grid.T.Fr -> if (frSum > 0f) free * it.f / frSum else 0f; else -> if (frSum > 0f) free / frSum else 0f } }.ifEmpty { listOf(innerMax) }
+                fun spanOf(v: String?, all: Int): Pair<Int?, Int> { val t = v?.trim() ?: return null to 1
+                    if (t.startsWith("span")) return null to (t.removePrefix("span").trim().toIntOrNull() ?: 1)
+                    val parts = t.split("/").map { it.trim().toIntOrNull() }
+                    val a0 = parts.getOrNull(0) ?: return null to 1; val b0 = parts.getOrNull(1)
+                    val end = when { b0 == null -> a0 + 1; b0 < 0 -> all + 2 + b0; else -> b0 }
+                    return (a0 - 1) to max(1, end - a0) }
+                val taken = HashSet<Long>(); fun key(r: Int, c: Int) = r.toLong() * 1000 + c
+                data class G(val m: Measurable, val k: S?, val r: Int, val c: Int, val rs: Int, val cs: Int)
+                var cr = 0; var cc = 0
+                val cells = flow.map { (m, k) ->
+                    val (r0, rs) = spanOf(k.box()?.st?.get("grid-row"), 100); val (_, cs0) = spanOf(k.box()?.st?.get("grid-column"), n); val cs = min(cs0, n)
+                    fun fits(r: Int, c: Int) = c + cs <= n && (0 until rs).all { dr -> (0 until cs).all { dc -> key(r + dr, c + dc) !in taken } }
+                    var r = r0 ?: cr; var c = if (r0 != null) 0 else cc
+                    while (!fits(r, c)) { c++; if (c + cs > n) { c = 0; r++ } }
+                    for (dr in 0 until rs) for (dc in 0 until cs) taken += key(r + dr, dc + c)
+                    if (r0 == null) { cr = r; cc = c + cs }
+                    G(m, k, r, c, rs, cs) }
+                val rows = cells.maxOf { it.r + it.rs }
+                val arH = st["aspect-ratio"]?.takeIf { it != "auto" }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }?.let { p -> (innerMax + padL + padR) * p.getOrElse(1) { 1f } / p[0] }
+                val boxH = (childH(s, null) ?: if (cons.hasFixedHeight) cons.maxHeight.toFloat() else arH)?.let { it - padT - padB }
+                val tRows = (st["grid-template-rows"] ?: "").split(Regex("\\s+")).filter { it.endsWith("fr") }.map { it.removeSuffix("fr").toFloatOrNull() ?: 1f }
+                val rowH = FloatArray(rows)
+                if (boxH != null) { val fr = List(rows) { tRows.getOrElse(it) { 1f } }; val room = max(0f, boxH - gapRow * (rows - 1)); for (j in 0 until rows) rowH[j] = room * fr[j] / fr.sum() }
+                else for (g in cells) if (g.rs == 1) { val w = (g.c until g.c + g.cs).sumOf { colW[it].toDouble() }.toFloat() + gapCol * (g.cs - 1); rowH[g.r] = max(rowH[g.r], g.m.minIntrinsicHeight(w.roundToInt()).toFloat()) }
+                fun xAt(c: Int) = (0 until c).sumOf { colW[it].toDouble() }.toFloat() + gapCol * c
+                fun yAt(r: Int) = (0 until r).sumOf { rowH[it].toDouble() }.toFloat() + gapRow * r
+                for (g in cells) {
+                    val w = xAt(g.c + g.cs) - gapCol - xAt(g.c); val h = yAt(g.r + g.rs) - gapRow - yAt(g.r)
+                    val p = g.m.measure(Constraints.fixed(w.roundToInt().coerceAtLeast(0), h.roundToInt().coerceAtLeast(0)))
+                    placed += Triple(p, (padL + xAt(g.c)).roundToInt(), (padT + yAt(g.r)).roundToInt())
+                }
+                contentW = innerMax; contentH = yAt(rows) - gapRow
+            } else {
                 var tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size)
                 val n = max(1, tracks.size)
                 // shrink-to-fit (a badge, a floating box): as wide as its content, like the browser
@@ -1103,15 +1286,15 @@ private fun Table(s: S, inset: FloatArray, modifier: Modifier) {
 }
 
 /** transform: translate…() (other transforms are drawn as they move: scale on press, animations). */
-class Move(val x: String?, val y: String?) {
-    private fun v(t: String?, size: Float, d: Float) = t?.let { if (it.endsWith("%")) it.removeSuffix("%").toFloat() / 100f * size else (Style.len(it, 16f, 0f) ?: 0f) * d } ?: 0f
+class Move(val x: String?, val y: String?, val em: Float = 16f) {
+    private fun v(t: String?, size: Float, d: Float) = t?.let { if (it.endsWith("%")) it.removeSuffix("%").toFloat() / 100f * size else (Style.len(it, em, 0f) ?: 0f) * d } ?: 0f
     fun dx(w: Float, d: Float) = v(x, w, d)
     fun dy(h: Float, d: Float) = v(y, h, d)
     companion object {
-        fun of(t: String): Move? {
-            Regex("translate\\(([^,)]+),?\\s*([^)]*)\\)").find(t)?.let { return Move(it.groupValues[1].trim(), it.groupValues[2].trim().ifEmpty { null }) }
+        fun of(t: String, em: Float = 16f): Move? {
+            Regex("translate\\(([^,)]+),?\\s*([^)]*)\\)").find(t)?.let { return Move(it.groupValues[1].trim(), it.groupValues[2].trim().ifEmpty { null }, em) }
             val x = Regex("translateX\\(([^)]+)\\)").find(t)?.groupValues?.get(1); val y = Regex("translateY\\(([^)]+)\\)").find(t)?.groupValues?.get(1)
-            return if (x != null || y != null) Move(x, y) else null
+            return if (x != null || y != null) Move(x, y, em) else null
         }
     }
 }
@@ -1129,7 +1312,9 @@ object Abs {
         val hh2 = v("height", h) ?: if (t != null && b != null) h - t - b - mg[0] - mg[2] else null
         // min-width wins over the room the parent has (a menu wider than the button it hangs from)
         val mnw = v("min-width", w)?.takeIf { it.isFinite() } ?: 0f
-        val p = m.measure(Constraints(minWidth = (ww ?: 0f).roundToInt().coerceAtLeast(0), maxWidth = max(ww ?: w, mnw).roundToInt().coerceAtLeast(0), minHeight = (hh2 ?: 0f).roundToInt().coerceAtLeast(0), maxHeight = (hh2 ?: h).roundToInt().coerceAtLeast(0).let { if (hh2 == null) Constraints.Infinity else it }))
+        // no width: shrink to fit the room left of "left" (or right of "right"), never below the content's narrowest
+        val room = if (ww == null && (l != null || r != null)) (w - (l ?: 0f) - (r ?: 0f) - mg[1] - mg[3]).let { raw -> if (raw >= w) null else max(raw, m.minIntrinsicWidth(Constraints.Infinity).toFloat()).coerceAtMost(w) } else null
+        val p = m.measure(Constraints(minWidth = (ww ?: 0f).roundToInt().coerceAtLeast(0), maxWidth = max(ww ?: room ?: w, mnw).roundToInt().coerceAtLeast(0), minHeight = (hh2 ?: 0f).roundToInt().coerceAtLeast(0), maxHeight = (hh2 ?: h).roundToInt().coerceAtLeast(0).let { if (hh2 == null) Constraints.Infinity else it }))
         // margins push an absolute box from where left/top put it (Meet centres the rays with left:50% and a negative margin)
         // no left/top: where it would sit (inside a flex box, as if it were the only item there)
         val sp = if ((l == null && r == null) || (t == null && b == null)) static?.invoke(p.width, p.height) else null
@@ -1168,6 +1353,9 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
         v to (v?.st?.get("backdrop-filter")?.let { Regex("blur\\(([\\d.]+)px\\)").find(it)?.groupValues?.get(1)?.toFloatOrNull() } ?: 0f) }
     val under = veil?.let { fixed.indexOf(it) } ?: -1
     val sticks = remember(scroll) { Stickies(scroll) }
+    // told how far the page is scrolled (the website's sign-up button that appears after the first screen): px, the most, the screen's height, density
+    val viewH = remember { floatArrayOf(0f) }; val dens = androidx.compose.ui.platform.LocalDensity.current.density
+    androidx.compose.runtime.LaunchedEffect(scroll) { androidx.compose.runtime.snapshotFlow { scroll.value to scroll.maxValue }.collect { (y, mx) -> Dom.onScroll?.invoke(y.toFloat(), mx.toFloat(), viewH[0], dens) } }
     val blurred = androidx.compose.ui.graphics.rememberGraphicsLayer()
     // Chrome's blur radius is the Gaussian's standard deviation; Compose's is about twice that
     val behind = if (blurPx > 0f) Modifier.blur((blurPx * 2f).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle) else Modifier
@@ -1190,7 +1378,7 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
         fixed.forEachIndexed { i, it -> if (it.z >= 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
     }, modifier) { ms, c ->
         Perf.layouts++
-        val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat()
+        val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat(); viewH[0] = h
         val ps = ms.map { m -> val k = m.parentData as? Item; if (k == null) Triple(m.measure(c), 0, 0) else Abs.place(m, k.s, w, h, 0f, 0f, density) }
         layout(c.maxWidth, c.maxHeight) { ps.forEach { (p, x, y) -> p.place(x, y) } }
     }

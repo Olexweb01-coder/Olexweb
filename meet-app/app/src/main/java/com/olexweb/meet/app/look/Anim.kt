@@ -101,7 +101,7 @@ object Anim {
     /** the function's arguments, split at top-level commas (calc() keeps its own) */
     private fun args(s: String): List<String> { val out = ArrayList<String>(); var d = 0; var b = StringBuilder(); for (c in s) { if (c == '(') d++; if (c == ')') d--; if (c == ',' && d == 0) { out += b.toString().trim(); b = StringBuilder() } else b.append(c) }; out += b.toString().trim(); return out.filter { it.isNotEmpty() } }
 
-    fun parse(t0: String?, vars: Map<String, String> = emptyMap()): List<Fn> {
+    fun parse(t0: String?, vars: Map<String, String> = emptyMap(), em: Float = vars["font-size"]?.removeSuffix("px")?.toFloatOrNull() ?: 16f): List<Fn> {
         if (t0 == null || t0 == "none") return emptyList()
         val t = Regex("var\\(\\s*(--[-a-zA-Z0-9]+)\\s*(?:,([^()]*))?\\)").replace(t0) { m -> vars[m.groupValues[1]] ?: m.groupValues[2].trim() }
         return Regex("([a-zA-Z0-9]+)\\(((?:[^()]|\\([^()]*\\))*)\\)").findAll(t).map { m ->
@@ -115,6 +115,8 @@ object Anim {
                 p.endsWith("rad") -> Math.toDegrees(p.removeSuffix("rad").toDouble()).toFloat()
                 p.endsWith("%") -> p.removeSuffix("%").toFloat()
                 p.endsWith("px") -> p.removeSuffix("px").toFloat()
+                p.endsWith("rem") -> (p.removeSuffix("rem").toFloatOrNull() ?: 0f) * 16f
+                p.endsWith("em") -> (p.removeSuffix("em").toFloatOrNull() ?: 0f) * em   // the element's own font size
                 else -> p.toFloatOrNull() ?: 0f } }, pct, px)
         }.toList()
     }
@@ -189,10 +191,12 @@ object Anim {
 
     /** Draws the element's animation: the movement and fading relative to where it rests. */
     @Composable
-    fun Modifier.animated(st: Style, dp: Float): Modifier {
-        if (off) return this
+    fun Modifier.animated(st: Style, dp: Float, ownsOpacity: Boolean = false): Modifier {
+        // ownsOpacity: the element's resting opacity is drawn here, not by its own layer (it fades in from nothing)
+        val restO = if (ownsOpacity) st["opacity"]?.toFloatOrNull() ?: 1f else 1f
+        if (off) return if (ownsOpacity && restO != 1f) this.graphicsLayer { alpha = restO } else this
         val spec = remember(st) { of(st) } ?: return this
-        val base = remember(st) { parse(st["transform"]) }
+        val base = remember(st) { parse(st["transform"], em = st.fontSize()) }
         val baseO = remember(st) { st["opacity"]?.toFloatOrNull() ?: 1f }
         var now by remember { mutableLongStateOf(0L) }
         if (frozenAt == null) LaunchedEffect(spec) {
@@ -201,7 +205,7 @@ object Anim {
             while (true) { val t = withFrameMillis { it } - start; now = t; if (t > end) break }
         }
         return this.graphicsLayer {
-            val p = progress(spec, (frozenAt ?: now).toFloat()) ?: return@graphicsLayer
+            val p = progress(spec, (frozenAt ?: now).toFloat()) ?: run { if (ownsOpacity) alpha = restO; return@graphicsLayer }
             val (tr, o) = at(spec.name, p, spec.ease, base, baseO, st.values)
             // the resting transform (translate) is already in the layout; draw only the difference
             val w = size.width; val h = size.height

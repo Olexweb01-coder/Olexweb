@@ -193,6 +193,23 @@ object BoxPaint {
     }
 
     /** mask-image: a gradient whose see-through parts hide the box (the fade at the end of a row of tabs) */
+    /** the background drawn only where something is already drawn (background-clip: text) */
+    fun textFill(c: Canvas, r: RectF, l: String, s: Spec) {
+        val p = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN) }
+        c.saveLayer(r, p); drawLayer(c, r, l, s); c.restore()
+    }
+    /** a round box of one colour under filter: blur(sigma): its edge fades as a Gaussian does (drawn as a radial gradient, which every phone can) */
+    fun softDisc(c: Canvas, r: RectF, color: Int, sigma: Float, opacity: Float = 1f) {
+        val big = kotlin.math.min(r.width(), r.height()) / 2f; val out = big + 3f * sigma
+        fun phi(x: Double): Double { val t = 1.0 / (1.0 + 0.2316419 * kotlin.math.abs(x)); val d = 0.3989423 * kotlin.math.exp(-x * x / 2)
+            val q = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return if (x >= 0) 1 - q else q }
+        val n = 24; val pos = FloatArray(n + 1); val cols = IntArray(n + 1); val a0 = (color ushr 24) * opacity
+        for (i in 0..n) { val dist = out * i / n; pos[i] = i.toFloat() / n; val k = if (sigma > 0f) phi(((big - dist) / sigma).toDouble()) else if (dist <= big) 1.0 else 0.0
+            cols[i] = (Math.round(a0 * k).toInt().coerceIn(0, 255) shl 24) or (color and 0xffffff) }
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.shader = android.graphics.RadialGradient(r.centerX(), r.centerY(), out, cols, pos, Shader.TileMode.CLAMP)
+        c.drawCircle(r.centerX(), r.centerY(), out, p)
+    }
     fun mask(c: Canvas, r: RectF, l: String, s: Spec) {
         val p = android.graphics.Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
         c.saveLayer(r, p); drawLayer(c, r, l, s); c.restore()

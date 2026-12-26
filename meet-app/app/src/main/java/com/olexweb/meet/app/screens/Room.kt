@@ -190,7 +190,7 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
     val info = s.info
     h("header", "mt-top2") {
         h("a", "mt-back", attrs = mapOf("aria-label" to "Back"), click = a.back) { i("mt.back", ""); h("span") { t("Back") } }
-        h("a", "mt-brand2", click = a.home) { draw("img", "", mapOf("width" to "30px", "height" to "30px")) { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
+        h("a", "mt-brand2", click = a.home) { draw("img", "", mapOf("width" to "30px", "height" to "30px"), same = "logo") { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
         h("span", "mt-sp")
         h("button", "mt-code2", attrs = mapOf("type" to "button"), click = a.copy) { i("mt.link", ""); h("span") { t(if (s.copied) "Link copied" else s.code) } }
     }
@@ -249,7 +249,7 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
                         draw("video", "mt-mirror") { m -> val d = Video.draw; if (d != null && pv != null) d(pv, true, m) }
                         if (!s.cam) {
                             val pic = s.pic?.takeIf { PIC_OK.matches(it) }?.let { ctx.picture(it) }
-                            if (pic != null) draw("img", "mt-av mt-av-lg mt-pic") { m -> Photo(pic, m) }
+                            if (pic != null) draw("img", "mt-av mt-av-lg mt-pic", same = "photo:" + pic) { m -> Photo(pic, m) }
                             else h("span", "mt-av mt-av-lg", style = mapOf("background" to tone(s.name.ifEmpty { "x" }))) { t(initials(s.name.ifEmpty { "?" })) }
                         }
                     }

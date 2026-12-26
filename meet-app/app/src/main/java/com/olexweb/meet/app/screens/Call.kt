@@ -177,7 +177,7 @@ private fun E.tile(p: CallPerson, speaking: Boolean, saver: Boolean, ctx: Ctx) {
         attrs = mapOf("data-id" to p.id, "data-name" to p.name + (if (p.me) " (you)" else ""), "data-tone" to tone(p.id), "data-initials" to initials(p.name)) + (if (p.host) mapOf("data-host" to "1") else emptyMap())) {
         val pic = p.pic?.let { ctx.picture(it) }
         if (p.video != null) vid(p.video, p.me)
-        else if (pic != null) draw("img", "mt-av mt-pic") { m -> Photo(pic, m) }
+        else if (pic != null) draw("img", "mt-av mt-pic", same = "photo:" + pic) { m -> Photo(pic, m) }
         else h("span", "mt-av", style = mapOf("background" to tone(p.id))) { t(initials(p.name)) }
         if (p.video == null && p.camOn && saver && !p.me) h("span", "mt-saved") { t("Video paused (Data saver)") }
         h("span", "mt-name") {
@@ -229,7 +229,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
 
     h("header", "mt-top") {
         h("div", "mt-title") {
-            h("span", "mt-brand3", attrs = mapOf("aria-label" to "Olexweb Meet")) { draw("img", "") { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
+            h("span", "mt-brand3", attrs = mapOf("aria-label" to "Olexweb Meet")) { draw("img", "", same = "logo") { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
             h("b") { t(s.title) }
             h("span", "mt-time") { t(clock(s.now - s.startedAt)) }
             s.bytes?.let { b ->
