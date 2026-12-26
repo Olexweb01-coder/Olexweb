@@ -80,7 +80,8 @@ class Meeting : ComponentActivity() {
     private lateinit var api: Api
     private lateinit var rs: RoomState
     internal val room get() = rs          // for the tests
-    private var cs: CallState? = null
+    // a state, so the page switches from the room to the call the moment the call starts (and back when it ends)
+    private var cs by androidx.compose.runtime.mutableStateOf<CallState?>(null)
     private var engine: Engine? = null
     private var files: com.olexweb.meet.app.call.Files? = null
     // FileShare.jsx: pick a file to share; save a received one where the person chooses
