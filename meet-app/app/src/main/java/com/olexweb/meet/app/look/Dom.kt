@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
@@ -44,6 +45,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.findRootCoordinates
@@ -494,6 +497,7 @@ class Stickies(val scroll: androidx.compose.foundation.ScrollState) {
 val LocalStickies = androidx.compose.runtime.staticCompositionLocalOf<Stickies?> { null }
 
 /** Draws a whole tree. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun Render(s: S, modifier: Modifier = Modifier) {
     Perf.renders++; Perf.trace?.add("R " + s.e.tag + s.path)
@@ -731,8 +735,17 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             val req = remember { androidx.compose.ui.focus.FocusRequester() }
             val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             val typed = f != null && s.e.tag != "select"
+            // the box with the keyboard is scrolled fully into sight, with room around it, also once the keyboard is up
+            val seen = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            var boxSize by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+            var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
+            val imeBottom = androidx.compose.foundation.layout.WindowInsets.Companion.ime.getBottom(LocalDensity.current)
+            if (typed) androidx.compose.runtime.LaunchedEffect(focused, imeBottom, boxSize) {
+                if (focused) { kotlinx.coroutines.delay(120); val room = 24f * d
+                    runCatching { seen.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -room, boxSize.width.toFloat(), boxSize.height + room)) } }
+            }
             val m3 = if (picker) m2.drawWithContent { drawContent(); Checkbox.picker(this, st, inset, s.e.attrs["type"] == "time") } else m2
-            val m4 = if (typed) m3.pointerInput(Unit) { detectTapGestures { runCatching { req.requestFocus() }; kb?.show() } } else m3
+            val m4 = if (typed) m3.bringIntoViewRequester(seen).onSizeChanged { boxSize = it }.pointerInput(Unit) { detectTapGestures { runCatching { req.requestFocus() }; kb?.show() } } else m3
             Flow(s, inset, if (arrow) m4.drawBehind { Checkbox.arrow(this, st, inset) } else m4) {
                 // Chrome starts a drop-down list's words a little further in (3 px)
                 // a <textarea> is "rows" lines tall (2 by default) and its words wrap
@@ -765,7 +778,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                                 // would redraw the page under the keyboard, and a slow phone's keyboard then drops letters
                                 if (nv.text != old) { if (sent.isEmpty()) sent.addLast(value); sent.addLast(nv.text); while (sent.size > 64) sent.removeFirst()
                                     val live = s.live; Typing.later(req) { ((live?.value ?: s.e).field ?: f).onChange(nv.text) } } },
-                            Modifier.matchParentSize().focusRequester(req).onFocusChanged { if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
+                            Modifier.matchParentSize().focusRequester(req).onFocusChanged { focused = it.isFocused; if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
                             textStyle = ts, singleLine = !area,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
                             visualTransformation = if (f.kind == "password") androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
