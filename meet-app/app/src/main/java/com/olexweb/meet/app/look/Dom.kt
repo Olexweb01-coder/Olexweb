@@ -667,7 +667,8 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
             /** asked for its size before it is measured: the inline-blocks' widths from their own sizes */
             fun prime(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, d: Float) { ms.forEachIndexed { i, m -> if (i < widths.size && widths[i] == 0) widths[i] = m.maxIntrinsicWidth(Constraints.Infinity) + ((atoms.getOrNull(i)?.st?.box("margin")?.let { it[1] + it[3] } ?: 0f) * d).roundToInt() } }
             override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
-                val ps = ms.map { it.measure(Constraints(maxWidth = c.maxWidth)) }
+                // an inline-block is as wide as its content (never the whole line): a button's centred words stay inside it ("New here? Create an account")
+                val ps = ms.map { it.measure(Constraints(maxWidth = it.maxIntrinsicWidth(Constraints.Infinity).coerceIn(0, c.maxWidth))) }
                 ps.forEachIndexed { i, p -> if (i < widths.size) widths[i] = p.width + ((atoms.getOrNull(i)?.st?.box("margin")?.let { it[1] + it[3] } ?: 0f) * density).roundToInt() }
                 val r = lay(c.maxWidth); last[0] = r
                 val up = lift(density)
