@@ -393,7 +393,10 @@ class Meeting : ComponentActivity() {
         e.start(rs.mic, rs.cam)
         if (info.optBoolean("back")) lifecycleScope.launch { delay(300); toast(c, "You\u2019re back in the main room.") }
         watchNetwork(e)
-        lifecycleScope.launch { while (cs === c) { e.snapshot { s -> runOnUiThread { if (cs === c) fill(c, s) } }; c.now = System.currentTimeMillis(); brTick(c); delay(500) } }
+        lifecycleScope.launch { while (cs === c) { e.snapshot { s -> runOnUiThread { if (cs === c) fill(c, s) } }; val t = System.currentTimeMillis(); com.olexweb.meet.app.look.Tick.now = t
+            // the page itself only needs the time for the "Reconnecting…" line (the clocks follow Tick by themselves)
+            if (!c.wsUp || t - c.startedAt < 5000) c.now = t
+            brTick(c); delay(500) } }
     }
 
     /** the call's state onto the screen, twice a second */

@@ -97,11 +97,15 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
     var nat: (() -> Pair<Int, Int>?)? = null
     /** For a drawn part: what it draws (a logo, a photo's address). Two drawings saying the same thing draw the same, so a kept box keeps its own. */
     var same: Any? = null
+    /** For a text that moves with the clock (a call's time): worked out again each tick, so only its own words redraw */
+    var tick: (() -> String)? = null
 
     fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), style: Map<String, String> = emptyMap(), click: (() -> Unit)? = null, body: E.() -> Unit = {}): E {
         val e = E(tag, cls, attrs, style); e.onClick = click; e.body(); kids += e; return e
     }
     fun t(s: String) { val e = E("#text"); e.text = s; kids += e }
+    /** A text that changes with the clock (see Tick): the page around it stays as it is */
+    fun tt(f: () -> String) { val e = E("#text"); e.text = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { f() }; e.tick = f; kids += e }
     /** <I n="video" />: one of Meet's line icons. */
     fun i(name: String, cls: String = "i") { val e = E("svg", cls); e.icon = name; kids += e }
     /** An <svg> with its own colours, copied from the website's markup. */
@@ -112,6 +116,9 @@ class E(val tag: String, val cls: String = "", val attrs: Map<String, String> = 
 
 /** An input box's text and keyboard: kind is "text", "email", "password", "number" or "code". */
 class Field(val value: String, val kind: String = "text", val onChange: (String) -> Unit, val onDone: (() -> Unit)? = null, val name: String = "", val autofocus: Boolean = false)
+
+/** The clock that ticking texts (E.tt) follow; reading it redraws only those words */
+object Tick { var now by androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
 
 /** Which input box has the keyboard (by its name), so :focus and :focus-within styles apply like in the browser. */
 object Focus { var name by androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -303,7 +310,7 @@ object Dom {
     fun inlineText(s: S): AnnotatedString {
         val all = buildAnnotatedString {
             fun add(k: S, top: Boolean) {
-                if (k.e.tag == "#text") { append(transform(k.e.text ?: "", k.st)); return }
+                if (k.e.tag == "#text") { append(transform(k.e.tick?.let { Tick.now; it() } ?: k.e.text ?: "", k.st)); return }
                 if (k.st["display"] == "block" && length > 0) append("\n")
                 if (k.atom) { append(ATOM); return }
                 withStyle(span(k.st)) { k.kids.forEach { add(it, false) } }
@@ -537,7 +544,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     // background-clip: text (the website's gradient words): the letters are drawn solid, then the background fills only them
     val clipText = s.e.tag != "#text" && (s.st["background-clip"] ?: s.st["-webkit-background-clip"]) == "text" && s.st["background-image"]?.contains("gradient(") == true
     val st = if (clipText) remember(s) { Style(s.st.values + mapOf("color" to "#000000"), s.st.parent) } else s.st
-    if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier, softWrap = st["white-space"].let { it != "nowrap" && it != "pre" }); return }
+    if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.tick?.let { Tick.now; it() } ?: s.e.text ?: "", st)), st, modifier, softWrap = st["white-space"].let { it != "nowrap" && it != "pre" }); return }
     val sticks = LocalStickies.current
     if (st["position"] == "sticky" && sticks != null && !s.stuck) {
         // in the page it keeps its place but draws nothing; the page draws it over everything (see PageRender)

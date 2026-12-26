@@ -231,7 +231,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
         h("div", "mt-title") {
             h("span", "mt-brand3", attrs = mapOf("aria-label" to "Olexweb Meet")) { draw("img", "", same = "logo") { m -> Logo(m) }; h("span") { t("Olexweb "); h("b") { t("Meet") } } }
             h("b") { t(s.title) }
-            h("span", "mt-time") { t(clock(s.now - s.startedAt)) }
+            h("span", "mt-time") { tt { clock(System.currentTimeMillis() - s.startedAt) } }
             s.bytes?.let { b ->
                 h("button", "mt-recbadge mt-datameter", attrs = mapOf("type" to "button"), click = a.data,
                     style = mapOf("cursor" to "pointer", "border" to "0", "font" to "inherit", "font-size" to "12.5px", "font-weight" to "700", "color" to "inherit", "background" to "rgba(242,239,233,.08)", "margin-left" to "6px", "min-height" to "24px")) {
@@ -272,7 +272,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
     if (br != null || s.inRoom != 0) h("div", "mt-banner mt-brbar", attrs = mapOf("role" to "status")) {
         h("span") {
             h("b") { t(if (s.inRoom != 0) "Room ${s.inRoom}" else "Breakout rooms are open") }
-            if (br != null) { val left = br.optLong("until") - s.now; t(" \u00b7 ${maxOf(0, Math.floorDiv(left, 60000L))}:${maxOf(0, Math.floorDiv(left, 1000L) % 60).toString().padStart(2, '0')} left") }
+            if (br != null) tt { val left = br.optLong("until") - System.currentTimeMillis(); " \u00b7 ${maxOf(0, Math.floorDiv(left, 60000L))}:${maxOf(0, Math.floorDiv(left, 1000L) % 60).toString().padStart(2, '0')} left" }
         }
         if (boss && br != null) h("span", "mt-brrooms") {
             if (s.inRoom != 0) h("button", "mt-link", click = { a.moveTo(0) }) { t("Main room") }
@@ -377,7 +377,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
         if (boss) {
             val rec = s.rec
             h("button", "mt-c" + if (rec != null) " mt-recording" else "", attrs = mapOf("aria-pressed" to (rec != null).toString()), click = a.rec) {
-                i(if (rec != null) "mt.stop" else "mt.rec", ""); h("span") { t(if (rec != null) clock((if (rec.pausedAt != 0L) rec.pausedAt else s.now) - rec.at - rec.pausedTotal) + (if (rec.pausedAt != 0L) " paused" else "") else "Record") } }
+                i(if (rec != null) "mt.stop" else "mt.rec", ""); h("span") { if (rec != null) tt { clock((if (rec.pausedAt != 0L) rec.pausedAt else System.currentTimeMillis()) - rec.at - rec.pausedTotal) + (if (rec.pausedAt != 0L) " paused" else "") } else t("Record") } }
             if (rec != null) h("button", "mt-c" + if (rec.pausedAt != 0L) " mt-on" else "", attrs = mapOf("aria-pressed" to (rec.pausedAt != 0L).toString()), click = a.recPause) {
                 i(if (rec.pausedAt != 0L) "mt.rec" else "mt.pause", ""); h("span") { t(if (rec.pausedAt != 0L) "Resume" else "Pause") } }
             h("button", "mt-c mt-wide" + if (s.noting) " mt-on" else "", attrs = mapOf("aria-pressed" to s.noting.toString()), click = a.aiNotes) { i("mt.notes", ""); h("span") { t(if (s.noting) "Stop notes" else "AI notes") } }
