@@ -12,8 +12,8 @@ android {
         applicationId = "com.olexweb.meet.next"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.0.0-preview3"
+        versionCode = 4
+        versionName = "2.0.0-preview4"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }   // phones
     }
     buildFeatures { compose = true; buildConfig = true }
