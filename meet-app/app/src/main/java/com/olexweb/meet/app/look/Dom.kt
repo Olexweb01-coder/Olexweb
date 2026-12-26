@@ -791,6 +791,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 // a <textarea> is "rows" lines tall (2 by default) and its words wrap
                 val area = s.e.tag == "textarea"
                 val rowsH = if (area) (s.e.attrs["rows"]?.toIntOrNull() ?: 2) * st.lineHeight() else 0f
+                Fence(f != null, s) {
                 Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp, end = if (arrow) 16.dp else 0.dp) else Modifier)
                     .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else if (typed) Modifier.fillMaxWidth() else Modifier)) {
                     Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
@@ -831,6 +832,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         )
                     }
                 }
+                }
             }
         }
         s.e.icon != null -> Icon(s.e.icon!!, st, m)
@@ -842,7 +844,9 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             val ellipsis = st["text-overflow"] == "ellipsis"
             val spans = remember(s) { val out = mutableListOf<Style>(); fun walk(k: S) { k.kids.forEach { if (it.e.tag == "#text") { if (k !== s) out += k.st } else walk(it) } }; walk(s); out }
             val atoms = remember(s) { Dom.atoms(s) }
-            Flow(s, inset, m) { Txt(text, st, Modifier, spans = spans, atoms = atoms, softWrap = !nowrap, maxLines = clamp ?: if (nowrap && ellipsis) 1 else Int.MAX_VALUE, overflow = if (ellipsis || clamp != null) TextOverflow.Ellipsis else TextOverflow.Clip) }
+            // a clock's words keep their room as the seconds go by, so the boxes around them aren't measured again each second
+            val ticking = remember(s) { s.kids.any { it.e.tick != null } }
+            Flow(s, inset, m) { if (ticking) Steady(text.length) { Txt(text, st, Modifier, spans = spans, atoms = atoms, softWrap = !nowrap, maxLines = clamp ?: if (nowrap && ellipsis) 1 else Int.MAX_VALUE, overflow = if (ellipsis || clamp != null) TextOverflow.Ellipsis else TextOverflow.Clip) } else Txt(text, st, Modifier, spans = spans, atoms = atoms, softWrap = !nowrap, maxLines = clamp ?: if (nowrap && ellipsis) 1 else Int.MAX_VALUE, overflow = if (ellipsis || clamp != null) TextOverflow.Ellipsis else TextOverflow.Clip) }
         }
         else -> Flow(s, inset, m) {
             s.before?.let { Render(it, Modifier.then(Item(it))) }
@@ -940,7 +944,9 @@ private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Sh
 @Composable
 private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composable () -> Unit) {
     val st = s.st
-    val policy = object : androidx.compose.ui.layout.MeasurePolicy {
+    // kept while the box and its padding stay the same: a new one each redraw would make Compose measure it (and every box
+    // around it that asked its size) again, so one typed letter re-measured the whole page
+    val policy = remember(s, inset.toList()) { object : androidx.compose.ui.layout.MeasurePolicy {
     // the sizes a parent asks about before measuring (each one measures everything inside), worked out once per box that
     // can't change by itself (see S.still); what the parent gives it (its width and the like) is part of the question
     private val self = this
@@ -1318,7 +1324,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
             all.sortedWith(compareBy({ layer((it.first.parentData as? Item)?.s) }, { dom[(it.first.parentData as? Item)?.s] ?: 0 })).forEach { (p, x, y) -> p.place(x, y) }
         }
     }
-    }
+    } }
     Layout(content, modifier, policy)
 }
 
@@ -1605,4 +1611,55 @@ internal class Deco(val under: Boolean, val through: Boolean, val color: Int, va
             return Deco(u, lt, col, th, fs)
         }
     }
+}
+
+/**
+ * A typed box's insides, measured on their own: what is typed changes only them, so each letter re-measures the box
+ * itself and not the whole page around it (the size the page asked about first stays, as a browser's input keeps its size)
+ */
+@Composable
+fun Fence(on: Boolean, s: Any, content: @Composable () -> Unit) {
+    if (!on) { content(); return }
+    val known = remember(s) { HashMap<Long, Int>() }
+    val policy = remember(known) { object : androidx.compose.ui.layout.MeasurePolicy {
+        override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
+            val p = ms.map { it.measure(c) }
+            return layout(p.maxOfOrNull { it.width } ?: c.minWidth, p.maxOfOrNull { it.height } ?: c.minHeight) { p.forEach { it.place(0, 0) } }
+        }
+        private fun once(kind: Int, h: Int, ask: () -> Int): Int = known.getOrPut(kind.toLong() shl 32 or (h.toLong() and 0xffffffffL)) { ask() }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = once(0, height) { ms.maxOfOrNull { it.minIntrinsicWidth(height) } ?: 0 }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = once(1, height) { ms.maxOfOrNull { it.maxIntrinsicWidth(height) } ?: 0 }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = once(2, width) { ms.maxOfOrNull { it.minIntrinsicHeight(width) } ?: 0 }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = once(3, width) { ms.maxOfOrNull { it.maxIntrinsicHeight(width) } ?: 0 }
+    } }
+    Layout(content, Modifier, policy)
+}
+
+/**
+ * Words that change by themselves (a clock): as wide as the widest they have been with as many letters, and asked about
+ * without measuring them again, so one second's new digits never make the page around them measure itself again
+ */
+@Composable
+fun Steady(letters: Int, content: @Composable () -> Unit) {
+    val widest = remember { HashMap<Int, Int>() }
+    val now = remember { intArrayOf(0) }; now[0] = letters
+    val asked = remember { HashMap<Long, Int>() }
+    val last = remember { intArrayOf(0) }
+    val policy = remember { object : androidx.compose.ui.layout.MeasurePolicy {
+        override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
+            val p = ms.map { it.measure(c) }
+            val w0 = p.maxOfOrNull { it.width } ?: 0; val h = p.maxOfOrNull { it.height } ?: 0
+            // the width it was given: by length, the most it needed (a 1 is narrower than an 8)
+            val key = now[0]
+            val w = maxOf(w0, widest[key] ?: 0).also { widest[key] = it }.coerceIn(c.minWidth, c.maxWidth)
+            last[0] = w
+            return layout(w, h.coerceIn(c.minHeight, c.maxHeight)) { p.forEach { it.place(0, 0) } }
+        }
+        private fun once(kind: Int, x: Int, ask: () -> Int): Int { val v = asked.getOrPut(kind.toLong() shl 32 or (x.toLong() and 0xffffffffL)) { ask() }; return if (kind < 2) maxOf(v, last[0]) else v }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = once(0, height) { ms.maxOfOrNull { it.minIntrinsicWidth(height) } ?: 0 }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = once(1, height) { ms.maxOfOrNull { it.maxIntrinsicWidth(height) } ?: 0 }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = once(2, width) { ms.maxOfOrNull { it.minIntrinsicHeight(width) } ?: 0 }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = once(3, width) { ms.maxOfOrNull { it.maxIntrinsicHeight(width) } ?: 0 }
+    } }
+    Layout(content, Modifier, policy)
 }
