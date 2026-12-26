@@ -66,7 +66,11 @@ fun Page(tree: E, screen: Screen, modifier: Modifier = Modifier) {
     val body = E("body").also { it.kids += tree }
     // app/layout.js colours the page edge on <html> (style="background-color:#0a0b0a"); Meet's light look overrides it
     val inline = mapOf("background-color" to "#0a0b0a")
-    val html = Node("html"); val styled = Dom.style(body, html, com.olexweb.meet.app.look.Css.of(html, screen, null, inline), screen, "")
+    val html = Node("html"); val fresh = Dom.style(body, html, com.olexweb.meet.app.look.Css.of(html, screen, null, inline), screen, "")
+    // what didn't change since the last time is kept as it was (see Reuse)
+    val last = androidx.compose.runtime.remember { arrayOfNulls<Any>(2) }
+    val styled = if (last[1] == screen) com.olexweb.meet.app.look.Reuse.merge(fresh, last[0] as? com.olexweb.meet.app.look.S) else fresh
+    last[0] = styled; last[1] = screen
     val canvas = com.olexweb.meet.app.look.Css.of(html, screen, null, inline)["background-color"]?.let { com.olexweb.meet.app.look.CssValue.color(it) }
     PageRender(styled, if (canvas != null) modifier.background(androidx.compose.ui.graphics.Color(canvas)) else modifier)
 }

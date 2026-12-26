@@ -117,7 +117,7 @@ class Scroller { var off by androidx.compose.runtime.mutableFloatStateOf(0f); va
     /** Sideways (overflow-x: auto), for a wide table. */
     var xoff by androidx.compose.runtime.mutableFloatStateOf(0f); var xlimit by androidx.compose.runtime.mutableFloatStateOf(0f) }
 
-class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
+class S(var e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
     /** Its background colour is painted by the page under its fixed z-index:-1 boxes (it is their stacking context: isolation) */
     var bgUnder = false
     var scroller: Scroller? = null
@@ -135,6 +135,8 @@ class S(val e: E, val node: Node, val st: Style, val kids: List<S>, val after: S
     var fill = false
     /** a sticky box already given its sticky part */
     var stuck = false
+    /** Nothing inside changes size by itself (no photo or drawn part that loads later): its sizes depend only on its markup and values. */
+    val still: Boolean by lazy { e.custom == null && e.image == null && e.nat == null && kids.all { it.still } && after?.still != false && before?.still != false }
     /** For a copy made to draw something around the element (a list marker): the element as its parent lays it out. */
     var outer: S? = null
     val display: String get() = st["display"] ?: defaultDisplay(e.tag)
@@ -178,7 +180,7 @@ object Dom {
             }
         }
         build(e, parent)
-        return styleIn(e, map, parent, parentStyle, sc, path)
+        val t0 = System.nanoTime(); val r = styleIn(e, map, parent, parentStyle, sc, path); Perf.styleNs += System.nanoTime() - t0; Perf.styles++; return r
     }
     private fun styleIn(e: E, map: java.util.IdentityHashMap<E, Node>, parent: Node, parentStyle: Style?, sc: Screen, path: String): S {
         val node = map[e] ?: parent
@@ -186,6 +188,7 @@ object Dom {
         var ix = 0
         val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++)) }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
         fun pseudo(p: Node): S? {
+            if (!Css.mayHaveContent(p, sc)) return null
             val ps = Css.of(p, sc, st)
             if (!ps.has("content") || ps["content"] == "none" || ps["display"] == "none") return null
             // content:"Meet" (the call page's short name on phones): words, laid out like any other
@@ -295,6 +298,39 @@ object Dom {
 // ---------- layout data passed from a child to its parent ----------
 private class Item(val s: S) : ParentDataModifier {
     override fun Density.modifyParentData(parentData: Any?) = this@Item
+    // the same box: an unchanged part of the page is then left as it is (not drawn or measured again)
+    override fun equals(other: Any?) = other is Item && other.s === s
+    override fun hashCode() = System.identityHashCode(s)
+}
+
+/**
+ * After a change (a letter typed, a toast), the parts of the page that came out exactly the same are given back as the
+ * very boxes drawn last time, so only what really changed is drawn and measured again (a slow phone redrew the whole
+ * page for every letter). A box is kept only if its markup, its values and all its insides are the same; parts that
+ * draw something of their own (a photo, an input box, a list that loads more) are always made fresh.
+ */
+object Reuse {
+    /** for the checks: every change draws everything again (the old way), to compare with */
+    @Volatile var off = false
+    private fun sameStyle(a: Style?, b: Style?): Boolean { var x = a; var y = b
+        while (x !== y) { if (x == null || y == null || x.values != y.values) return false; x = x.parent; y = y.parent }
+        return true }
+    private fun plain(e: E) = e.field == null && e.custom == null && e.image == null && e.nat == null && e.onScrollEnd == null
+    private fun sameE(a: E, b: E) = a.tag == b.tag && a.cls == b.cls && a.attrs == b.attrs && a.inline == b.inline && a.text == b.text && a.icon == b.icon &&
+        a.colours == b.colours && a.key == b.key && (a.onClick == null) == (b.onClick == null) && plain(a) && plain(b)
+    fun merge(n: S, o: S?): S {
+        if (off || o == null || n.path != o.path) return n
+        val kids = if (n.kids.size == o.kids.size) n.kids.mapIndexed { i, k -> merge(k, o.kids[i]) } else {
+            // a box came or went (a toast, a window): the others are found again by their place in the markup
+            val byPath = o.kids.groupBy { it.path }.filter { (p, l) -> p.isNotEmpty() && l.size == 1 }
+            n.kids.map { k -> merge(k, byPath[k.path]?.first()) } }
+        val after = n.after?.let { merge(it, o.after) }; val before = n.before?.let { merge(it, o.before) }
+        val same = sameE(n.e, o.e) && n.node.states == o.node.states && sameStyle(n.st, o.st) && after === o.after && before === o.before &&
+            kids.size == o.kids.size && kids.indices.all { kids[it] === o.kids[it] }
+        if (same) { o.e = n.e; return o }   // the newest markup (its click actions), in the box already on screen
+        val changed = kids.indices.any { kids[it] !== n.kids[it] } || after !== n.after || before !== n.before
+        return if (!changed) n else S(n.e, n.node, n.st, kids, after, before, n.path)
+    }
 }
 
 /** The element's own box (a text run has none: its style is its parent's, for the letters). */
@@ -325,6 +361,8 @@ internal object Collapse {
 }
 
 /** Sticky boxes (the top bar): drawn over the page, where the page would put them but never above their "top" line. */
+/** counts for the speed test (PerfTest): how often boxes are composed and pages laid out */
+object Perf { @JvmField var flows = 0; @JvmField var lays = 0; @JvmField var renders = 0; @JvmField var layouts = 0; @JvmField var styleNs = 0L; @JvmField var styles = 0 }
 class Stickies(val scroll: androidx.compose.foundation.ScrollState) {
     val at = androidx.compose.runtime.mutableStateMapOf<S, FloatArray>()   // the box -> x, y in the page (unscrolled), width
     var box: androidx.compose.ui.layout.LayoutCoordinates? = null           // the scrolling page
@@ -334,6 +372,7 @@ val LocalStickies = androidx.compose.runtime.staticCompositionLocalOf<Stickies?>
 /** Draws a whole tree. */
 @Composable
 fun Render(s: S, modifier: Modifier = Modifier) {
+    Perf.renders++
     val d = LocalDensity.current.density
     val st = s.st
     if (s.e.tag == "#text") { Txt(AnnotatedString(Dom.transform(s.e.text ?: "", st)), st, modifier); return }
@@ -620,7 +659,7 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
     val widths = remember(text) { IntArray(at.size) }
     fun holes(): List<AnnotatedString.Range<androidx.compose.ui.text.Placeholder>> = at.mapIndexed { i, ix ->
         AnnotatedString.Range(androidx.compose.ui.text.Placeholder((widths[i] / (dens.density * dens.fontScale)).sp, (st.fontSize() * 0.8f).sp, androidx.compose.ui.text.PlaceholderVerticalAlign.AboveBaseline), ix, ix + 1) }
-    fun lay(maxW: Int) = tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW), placeholders = holes())
+    fun lay(maxW: Int) = Perf.lays++.let { tm.measure(text, style = ts, overflow = overflow, softWrap = softWrap, maxLines = maxLines, constraints = Constraints(maxWidth = maxW), placeholders = holes()) }
     // an icon (<svg>) sits with its bottom on the baseline: a tall one makes the first line taller above it
     fun lift(d: Float): Float = atoms.filter { it.e.icon != null }.maxOfOrNull { (it.st.px("height") ?: 0f) + (it.st["vertical-align"]?.let { v -> Style.len(v, it.st.fontSize(), 0f) } ?: 0f) }?.let { max(0f, it - above) * d } ?: 0f
     val policy = remember(text, ts, box, softWrap, maxLines, overflow) {
@@ -675,8 +714,21 @@ private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Sh
 private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composable () -> Unit) {
     val st = s.st
     val policy = object : androidx.compose.ui.layout.MeasurePolicy {
+    // the sizes a parent asks about before measuring (each one measures everything inside), worked out once per box that
+    // can't change by itself (see S.still); what the parent gives it (its width and the like) is part of the question
+    private val self = this
+    /** Compose's own way of answering (measuring everything inside as if for real) */
+    private val defaults = object : androidx.compose.ui.layout.MeasurePolicy {
+        override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, c: Constraints) = with(self) { measure(ms, c) } }
+    private val asked = if (s.still && !Reuse.off) HashMap<List<Any?>, Int>() else null
+    private inline fun ask(kind: Int, arg: Int, work: () -> Int): Int { val m = asked ?: return work()
+        val k = listOf(kind, arg, s.cb?.getOrNull(0), s.cb?.getOrNull(1), s.fill, s.inBlock, s.parentFlex); return m[k] ?: work().also { m[k] = it } }
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int): Int = ask(1, height) { with(defaults) { maxIntrinsicWidth(ms, height) } }
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int): Int = ask(2, width) { with(defaults) { minIntrinsicHeight(ms, width) } }
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int): Int = ask(3, width) { with(defaults) { maxIntrinsicHeight(ms, width) } }
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int): Int = ask(0, height) { minW(ms) }
     /** min-content width (a flex item's smallest size): the widest child's, or all of a nowrap row's, plus our padding and border */
-    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int): Int {
+    private fun androidx.compose.ui.layout.IntrinsicMeasureScope.minW(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>): Int {
         st["width"]?.takeIf { it.endsWith("px") }?.let { w -> Style.len(w, st.fontSize(), 0f)?.let { return (it * density).roundToInt() } }
         val kids = ms.filter { (it.parentData as? Item)?.s?.let { k -> k.absolute || k.fixed } != true }.map { it.minIntrinsicWidth(Constraints.Infinity) }
         val row = (s.display == "flex" || s.display == "inline-flex") && (st["flex-direction"] ?: "row").startsWith("row") && st["flex-wrap"] != "wrap"
@@ -685,6 +737,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
         return inner + ((inset[1] + inset[3] + bw[1] + bw[3]) * density).roundToInt()
     }
     override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, cons: Constraints): androidx.compose.ui.layout.MeasureResult = run {
+        Perf.flows++
         val dp = density
         val fs = st.fontSize()
         fun px(v: Float) = (v * dp)
@@ -1135,6 +1188,7 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
         sticks.at.forEach { (k, v) -> StickyOver(k, v, sticks, blurred, if (under >= 0) behind else Modifier) }
         fixed.forEachIndexed { i, it -> if (it.z >= 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
     }, modifier) { ms, c ->
+        Perf.layouts++
         val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat()
         val ps = ms.map { m -> val k = m.parentData as? Item; if (k == null) Triple(m.measure(c), 0, 0) else Abs.place(m, k.s, w, h, 0f, 0f, density) }
         layout(c.maxWidth, c.maxHeight) { ps.forEach { (p, x, y) -> p.place(x, y) } }

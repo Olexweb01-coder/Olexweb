@@ -50,6 +50,7 @@ dependencies {
 // Screen pictures for the side-by-side check: always written; settings passed on with -P (e.g. -Ptok=/path)
 tasks.withType<Test>().configureEach {
     systemProperty("roborazzi.test.record", "true")
-    listOf("tok", "site", "homefx", "minefx", "theme").forEach { k -> project.findProperty(k)?.let { systemProperty(k, it.toString()) } }
+    listOf("tok", "site", "homefx", "minefx", "theme", "animoff").forEach { k -> project.findProperty(k)?.let { systemProperty(k, it.toString()) } }
+    if (project.findProperty("xint") != null) jvmArgs("-Xint")   // the speed test as a phone that hasn't warmed up yet
     outputs.upToDateWhen { false }
 }

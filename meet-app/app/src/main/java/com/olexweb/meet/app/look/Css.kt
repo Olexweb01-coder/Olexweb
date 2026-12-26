@@ -250,8 +250,16 @@ object Css {
         return true
     }
 
+    private val fits = java.util.concurrent.ConcurrentHashMap<Pair<String, Screen>, Boolean>()
+    /** whether a media query holds on this screen (asked for every rule on every element: kept) */
     private fun mediaFits(m: String, sc: Screen): Boolean {
         if (m.isEmpty() || m == "ua") return true
+        val k = m to sc
+        fits[k]?.let { return it }
+        if (fits.size > 2000) fits.clear()
+        return mediaFits0(m, sc).also { fits[k] = it }
+    }
+    private fun mediaFits0(m: String, sc: Screen): Boolean {
         return m.split(" and ").all { q ->
             val r = Regex("\\(([-a-z]+)\\s*:\\s*([^)]+)\\)").find(q) ?: return@all false
             val v = r.groupValues[2].trim().removeSuffix("px").toFloatOrNull()
@@ -349,6 +357,9 @@ object Css {
     /** All the values for an element, with var(--x) filled in and inherited values from its parents. */
     fun of(n: Node, sc: Screen): Style = of(n, sc, n.parent?.let { of(it, sc) })
 
+    /** A ::before or ::after box exists only when a rule for it gives it content: most elements have none, and this says so quickly. */
+    fun mayHaveContent(n: Node, sc: Screen): Boolean = candidates(n).any { p -> p.sel.pseudoElement == n.pseudo && p.props.any { it.first == "content" } && mediaFits(p.media, sc) && matches(p.sel, n) }
+
     /** The same, with the parent's values already worked out (screens style a whole tree at once). */
     fun of(n: Node, sc: Screen, parentStyle: Style?, inline: Map<String, String> = emptyMap()): Style {
         val own = HashMap<String, Pair<Long, String>>()   // prop -> (weight, value)
@@ -396,7 +407,9 @@ class Style(val values: Map<String, String>, val parent: Style?) {
     operator fun get(k: String) = values[k]
     fun has(k: String) = values.containsKey(k)
 
-    fun fontSize(): Float = len(values["font-size"], parent?.fontSize() ?: 16f, 16f) ?: 16f
+    private var fs = Float.NaN
+    /** worked out once per element (it is asked for again and again while laying out; each answer climbs the parents) */
+    fun fontSize(): Float { if (fs.isNaN()) fs = len(values["font-size"], parent?.fontSize() ?: 16f, 16f) ?: 16f; return fs }
     fun px(k: String, base: Float = 0f): Float? = len(values[k], fontSize(), base)
     fun color(k: String = "color"): Int? = values[k]?.let { CssValue.color(it) }
 
@@ -431,18 +444,39 @@ class Style(val values: Map<String, String>, val parent: Style?) {
     companion object {
         /** The screen lengths are measured against (vw, vh, the system bars for env(safe-area-inset-*)). */
         var screen = Screen(390f, 844f)
+        private data class Key(val v: String, val em: Float, val pct: Float, val sc: Screen)
+        private val lens = java.util.concurrent.ConcurrentHashMap<Key, Float>()
         /** A CSS length: px, em, rem, %, vw, vh, calc(), min(), max(), clamp(), env(). null when it isn't one. */
         fun len(v0: String?, em: Float, pct: Float): Float? {
             val v = v0?.trim() ?: return null
             if (v.isEmpty() || v == "auto" || v == "none") return null
-            return runCatching { LenParser(v, em, pct, screen).parse() }.getOrNull()
+            // the common cases straight away: 12px, 0, 1.5 (no parsing, no exceptions)
+            if (v.endsWith("px")) v.substring(0, v.length - 2).toFloatOrNull()?.let { return it }
+            v.toFloatOrNull()?.let { return it }
+            val c0 = v[0]
+            if (!(c0.isDigit() || c0 == '.' || c0 == '-' || c0 == '+' || c0 == '(' || v.startsWith("calc(") || v.startsWith("min(") || v.startsWith("max(") || v.startsWith("clamp(") || v.startsWith("env("))) return null   // a word: normal, inherit, bold...
+            val sc = screen; val key = Key(v, em, pct, sc)
+            lens[key]?.let { return if (it.isNaN()) null else it }
+            val r = runCatching { LenParser(v, em, pct, sc).parse() }.getOrNull()
+            if (lens.size > 4000) lens.clear()
+            lens[key] = r ?: Float.NaN
+            return r
         }
     }
 }
 
 /** CSS values: colours, gradients, shadows. */
 object CssValue {
+    private val colors = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** a colour value, worked out once per text (NO_COLOR: not a colour) */
     fun color(v0: String): Int? {
+        colors[v0]?.let { return if (it == NO_COLOR) null else it }
+        val r = color0(v0)
+        if (!v0.contains("var(")) { if (colors.size > 4000) colors.clear(); colors[v0] = r ?: NO_COLOR }
+        return r
+    }
+    private const val NO_COLOR = 0x00010203
+    private fun color0(v0: String): Int? {
         var v = v0.trim().lowercase()
         // a number worked out inside a colour, e.g. rgba(143,227,106,calc(.12 + 0 * .3))
         while (v.startsWith("rgb") && v.contains("calc(")) {

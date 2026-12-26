@@ -42,6 +42,7 @@ class Main : ComponentActivity() {
     internal val loaded get() = st.home != null && st.list.isNotEmpty()
     internal val state get() = st          // for the tests
     internal val actions get() = act
+    internal val signState get() = sign   // for the speed test
 
     override fun onCreate(b: Bundle?) {
         com.olexweb.meet.app.call.Power.app = applicationContext
