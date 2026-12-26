@@ -103,10 +103,10 @@ class Shots {
         meetApp(Ctx(c.h, c.list, c.theme, morePast = c.morePast, user = user, del = del, setA = com.olexweb.meet.app.screens.SettingsActions(), push = push), "settings")
     }
     // The meeting's page before the call (MeetRoom.jsx lobby): the host (their photo, name filled in) and a guest
-    private fun roomShot(name: String, fx: String, scroll: Float = 0f, set: (com.olexweb.meet.app.screens.RoomState) -> Unit = {}) {
+    private fun roomShot(name: String, fx: String, scroll: Float = 0f, code: String = "qrs-dmwz-utg", set: (com.olexweb.meet.app.screens.RoomState) -> Unit = {}) {
         com.olexweb.meet.app.look.Dom.startScroll = scroll
         try { shotOf(name) {
-            val c = ctx(); val r = com.olexweb.meet.app.screens.RoomState("qrs-dmwz-utg"); val info = json("../tools/check/pops-fx/$fx.json"); r.info = info
+            val c = ctx(); val r = com.olexweb.meet.app.screens.RoomState(code); val info = json("../tools/check/pops-fx/$fx.json"); r.info = info
             r.name = info.optString("hostName"); if (info.optBoolean("host")) r.pic = c.h!!.getJSONObject("me").optString("picture")
             r.now = java.time.Instant.parse("2026-12-23T18:00:00Z").toEpochMilli(); set(r)
             com.olexweb.meet.app.screens.roomPage(r, com.olexweb.meet.app.screens.RoomActions(), Ctx(c.h, c.list, c.theme, picture = c.picture))
@@ -138,6 +138,14 @@ class Shots {
     @Test fun callLeave() = callShot("call-leave", 30, 16) { it.leaving = true; it.people = it.people.mapIndexed { k, p -> if (k == 1) com.olexweb.meet.app.screens.CallPerson(p.id, name = p.name, speak = true, hand = 1) else p } }
     @Test fun roomHost() = roomShot("room-host", "room-host")
     @Test fun roomGuest() = roomShot("room-guest", "room-guest")
+    // the thank-you page after a call (WrapHead + AfterMeeting), as the website showed it (rig/callshot3.mjs)
+    private fun wrapShot(name: String, code: String, host: Boolean, set: (com.olexweb.meet.app.screens.RoomState) -> Unit) = roomShot(name, if (host) "room-host" else "room-guest", code = code) { r ->
+        r.info = org.json.JSONObject(r.info.toString()).put("title", "Design review"); r.startedAt = r.now - 62_000
+        r.joined = org.json.JSONObject().put("identity", if (host) "h_f50991f37f" else "g_53357f1687").put("rateKey", "k").put("certs", false); r.boss = host
+        if (!host) r.connect = org.json.JSONObject().put("on", true).put("name", "Olaitan Adebayo").put("link", "https://wa.me/2347011726321"); set(r) }
+    @Test fun roomLeft() = wrapShot("room-left", "zvj-xrzd-vhf", false) { it.phase = "left" }
+    @Test fun roomRate() = wrapShot("room-rate", "zvj-xrzd-vhf", false) { it.phase = "left"; it.stars = 4 }
+    @Test fun roomEnded() = wrapShot("room-ended", "afv-gvzx-cyy", true) { it.phase = "ended" }
     // Phone notifications (the website's card with Meet's notification keys set: STUB /api/meet/push)
     private fun push(fx: String, on: Boolean = false, ask: Boolean = false) = com.olexweb.meet.app.screens.PushState().apply { s = json("../tools/check/pops-fx/$fx.json"); this.on = on; this.ask = ask }
     @Test fun pushCard() = sets("push-card", push = push("push-off"))

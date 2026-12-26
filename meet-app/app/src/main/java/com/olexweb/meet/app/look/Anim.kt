@@ -89,20 +89,33 @@ object Anim {
     }
 
     /** One transform function: name and its numbers (px, deg, plain, or % of the element's own size). */
-    class Fn(val name: String, val a: FloatArray, val pct: BooleanArray)
+    class Fn(val name: String, val a: FloatArray, val pct: BooleanArray, val px: FloatArray = FloatArray(a.size))   // px: the px part of calc(% + px)
 
-    fun parse(t: String?): List<Fn> {
-        if (t == null || t == "none") return emptyList()
-        return Regex("([a-zA-Z0-9]+)\\(([^)]*)\\)").findAll(t).map { m ->
-            val parts = m.groupValues[2].split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            val pct = BooleanArray(parts.size) { parts[it].endsWith("%") }
-            Fn(m.groupValues[1], FloatArray(parts.size) { i -> val p = parts[i]; when {
+    /** calc(-50% + -62px): the % part and the px part */
+    private fun calc(v: String): Pair<Float, Float> {
+        var p = 0f; var x = 0f
+        val body = v.trim().removePrefix("calc(").removeSuffix(")").replace("+ -", "- ").replace("- -", "+ ")
+        Regex("([+-]?)\\s*(-?[0-9.]+)(%|px)?").findAll(body).forEach { m -> val n = m.groupValues[2].toFloat() * (if (m.groupValues[1] == "-") -1f else 1f); if (m.groupValues[3] == "%") p += n else x += n }
+        return p to x
+    }
+    /** the function's arguments, split at top-level commas (calc() keeps its own) */
+    private fun args(s: String): List<String> { val out = ArrayList<String>(); var d = 0; var b = StringBuilder(); for (c in s) { if (c == '(') d++; if (c == ')') d--; if (c == ',' && d == 0) { out += b.toString().trim(); b = StringBuilder() } else b.append(c) }; out += b.toString().trim(); return out.filter { it.isNotEmpty() } }
+
+    fun parse(t0: String?, vars: Map<String, String> = emptyMap()): List<Fn> {
+        if (t0 == null || t0 == "none") return emptyList()
+        val t = Regex("var\\(\\s*(--[-a-zA-Z0-9]+)\\s*(?:,([^()]*))?\\)").replace(t0) { m -> vars[m.groupValues[1]] ?: m.groupValues[2].trim() }
+        return Regex("([a-zA-Z0-9]+)\\(((?:[^()]|\\([^()]*\\))*)\\)").findAll(t).map { m ->
+            val parts = args(m.groupValues[2])
+            val cs = parts.map { if (it.startsWith("calc(")) calc(it) else null }
+            val pct = BooleanArray(parts.size) { parts[it].endsWith("%") || cs[it] != null }
+            val px = FloatArray(parts.size) { cs[it]?.second ?: 0f }
+            Fn(m.groupValues[1], FloatArray(parts.size) { i -> val p = parts[i]; cs[i]?.let { return@FloatArray it.first }; when {
                 p.endsWith("turn") -> p.removeSuffix("turn").toFloat() * 360f
                 p.endsWith("deg") -> p.removeSuffix("deg").toFloat()
                 p.endsWith("rad") -> Math.toDegrees(p.removeSuffix("rad").toDouble()).toFloat()
                 p.endsWith("%") -> p.removeSuffix("%").toFloat()
                 p.endsWith("px") -> p.removeSuffix("px").toFloat()
-                else -> p.toFloatOrNull() ?: 0f } }, pct)
+                else -> p.toFloatOrNull() ?: 0f } }, pct, px)
         }.toList()
     }
 
@@ -113,7 +126,8 @@ object Anim {
         val aa = if (a.isEmpty()) b.map { identity(it) } else a
         val bb = if (b.isEmpty()) aa.map { identity(it) } else b
         if (aa.size != bb.size || aa.indices.any { aa[it].name != bb[it].name }) return if (p < .5f) aa else bb
-        return aa.indices.map { i -> val x = aa[i]; val y = bb[i]; Fn(x.name, FloatArray(maxOf(x.a.size, y.a.size)) { k -> val u = x.a.getOrElse(k) { if (x.name.startsWith("scale")) x.a[0] else 0f }; val v = y.a.getOrElse(k) { if (y.name.startsWith("scale")) y.a[0] else 0f }; u + (v - u) * p }, if (x.pct.size >= y.pct.size) x.pct else y.pct) }
+        return aa.indices.map { i -> val x = aa[i]; val y = bb[i]; Fn(x.name, FloatArray(maxOf(x.a.size, y.a.size)) { k -> val u = x.a.getOrElse(k) { if (x.name.startsWith("scale")) x.a[0] else 0f }; val v = y.a.getOrElse(k) { if (y.name.startsWith("scale")) y.a[0] else 0f }; u + (v - u) * p }, BooleanArray(maxOf(x.a.size, y.a.size)) { k -> x.pct.getOrElse(k) { false } || y.pct.getOrElse(k) { false } },
+            FloatArray(maxOf(x.a.size, y.a.size)) { k -> val u = x.px.getOrElse(k) { 0f }; val v = y.px.getOrElse(k) { 0f }; u + (v - u) * p }) }
     }
 
     /** 2D matrix [a b c d e f] (x' = a x + c y + e, y' = b x + d y + f) of a list, in px, for an element w x h. */
@@ -121,7 +135,7 @@ object Anim {
         var m = floatArrayOf(1f, 0f, 0f, 1f, 0f, 0f)
         fun mul(n: FloatArray) { m = floatArrayOf(m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]) }
         for (f in fns) {
-            fun len(i: Int, size: Float) = f.a.getOrElse(i) { 0f }.let { if (f.pct.getOrElse(i) { false }) it / 100f * size else it * dp }
+            fun len(i: Int, size: Float) = f.a.getOrElse(i) { 0f }.let { if (f.pct.getOrElse(i) { false }) it / 100f * size + f.px.getOrElse(i) { 0f } * dp else it * dp }
             when (f.name) {
                 "translate" -> mul(floatArrayOf(1f, 0f, 0f, 1f, len(0, w), len(1, h)))
                 "translateX" -> mul(floatArrayOf(1f, 0f, 0f, 1f, len(0, w), 0f))
@@ -136,14 +150,14 @@ object Anim {
     }
 
     /** What the keyframes say at progress p (0..1 of one run): transform list and opacity (null = the element's own). */
-    fun at(name: String, p: Float, ease: (Float) -> Float, baseT: List<Fn>, baseO: Float): Pair<List<Fn>, Float> {
+    fun at(name: String, p: Float, ease: (Float) -> Float, baseT: List<Fn>, baseO: Float, vars: Map<String, String> = emptyMap()): Pair<List<Fn>, Float> {
         val frames = CssData.keyframes[name] ?: return baseT to baseO
         // every stop, in order, with its transform and opacity (missing ends are the element's own values)
         data class K(val at: Float, val t: List<Fn>?, val o: Float?)
         val ks = mutableListOf<K>()
         for ((sel, props) in frames) for (one in sel.split(",")) {
             val at = when (val x = one.trim()) { "from" -> 0f; "to" -> 1f; else -> x.removeSuffix("%").toFloatOrNull()?.div(100f) ?: continue }
-            ks += K(at, props.firstOrNull { it.first == "transform" }?.let { parse(it.second) }, props.firstOrNull { it.first == "opacity" }?.second?.toFloatOrNull())
+            ks += K(at, props.firstOrNull { it.first == "transform" }?.let { parse(it.second, vars) }, props.firstOrNull { it.first == "opacity" }?.second?.toFloatOrNull())
         }
         ks.sortBy { it.at }
         fun track(get: (K) -> Any?, base: Any): List<Pair<Float, Any>> {
@@ -188,7 +202,7 @@ object Anim {
         }
         return this.graphicsLayer {
             val p = progress(spec, (frozenAt ?: now).toFloat()) ?: return@graphicsLayer
-            val (tr, o) = at(spec.name, p, spec.ease, base, baseO)
+            val (tr, o) = at(spec.name, p, spec.ease, base, baseO, st.values)
             // the resting transform (translate) is already in the layout; draw only the difference
             val w = size.width; val h = size.height
             val m = matrix(tr, w, h, dp); val b = matrix(base, w, h, dp)

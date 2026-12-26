@@ -32,6 +32,18 @@ class RoomState(val code: String) {
     var notesReady by mutableStateOf(false)
     var boss by mutableStateOf(false)
     var notes by mutableStateOf<NotesState?>(null)
+    // the thank-you page (WrapHead, AfterMeeting): when this device joined, the join answer (identity, rateKey, certs)
+    var startedAt by mutableStateOf(0L)
+    var joined by mutableStateOf<JSONObject?>(null)
+    var stars by mutableStateOf(0)
+    var review by mutableStateOf("")
+    var share by mutableStateOf(false)
+    var sent by mutableStateOf<Any?>(null)                 // true, or "gift"
+    var pub by mutableStateOf<String?>(null)               // "shown" or "check"
+    var count by mutableStateOf<Pair<Int, Int>?>(null)
+    var rating by mutableStateOf(false)
+    var rateErr by mutableStateOf("")
+    var connect by mutableStateOf<JSONObject?>(null)       // "connect with the creator" (name, link), once per device
 }
 
 class RoomActions(
@@ -40,7 +52,67 @@ class RoomActions(
     val name: (String) -> Unit = {}, val join: () -> Unit = {}, val takeOver: () -> Unit = {}, val toLobby: () -> Unit = {},
     val calendar: (String) -> Unit = {},
     val saveHeld: () -> Unit = {}, val makeNotes: () -> Unit = {}, val notesA: NotesActions = NotesActions(),
+    val star: (Int) -> Unit = {}, val review: (String) -> Unit = {}, val share: () -> Unit = {}, val rate: () -> Unit = {},
+    val cert: () -> Unit = {}, val connect: () -> Unit = {}, val connectLater: () -> Unit = {}, val start: () -> Unit = {},
 )
+
+/** WrapHead: the top of the thank-you page: a mark, the meeting, how long it ran and how many came */
+private fun E.wrapHead(title: String, from: Long, peak: Int, eyebrow: String, now: Long) {
+    val mins = if (from != 0L) maxOf(1, Math.round((now - from) / 60000.0).toInt()) else 0
+    val long = if (mins >= 60) ("${mins / 60} h " + if (mins % 60 != 0) "${mins % 60} min" else "").trim() else "$mins min"
+    h("div", "mt-wrap") {
+        h("span", "mt-wrap-mark", attrs = mapOf("aria-hidden" to "true")) { repeat(6) { h("i") {} }; i("<path d=\"M5 12.5l4.5 4.5L19 7.5\" />", "") }
+        h("p", "mt-wrap-eye") { t(eyebrow) }
+        if (title.isNotEmpty()) h("p", "mt-wrap-title") { t(title) }
+        if (mins != 0 || peak > 1) h("div", "mt-wrap-stats") {
+            if (mins != 0) h("span") { i("mt.clock", ""); t("$long together") }
+            if (peak > 1) h("span") { i("mt.people", ""); t("$peak people") }
+        }
+    }
+}
+
+private val STAR_WORDS = listOf("Tap a star", "Poor", "Could be better", "Good", "Great", "Excellent!")
+/** AfterMeeting: a rating (everyone, the host too), the certificate, and for guests: connect, and host your own */
+private fun E.afterMeeting(s: RoomState, a: RoomActions) {
+    val info = s.joined
+    h("div", "mt-after") {
+        if (info != null && info.optString("rateKey").isNotEmpty()) {
+            if (s.sent != null) h("p", "mt-p mt-thanks") {
+                val c = s.count
+                t("Thank you for rating this meeting." + (when (s.pub) { "shown" -> " Your review is on the Olexweb Meet reviews page."; "check" -> " Your review will appear on the reviews page once it\u2019s checked."; else -> "" }) +
+                    (if (s.sent == "gift" && c != null) " That\u2019s ${c.first} reviews: you\u2019ve earned the Learner and critic badge and a week in the spotlight." else if (c != null && c.first < c.second) " You\u2019ve reviewed ${c.first} of ${c.second} meetings towards the Learner and critic badge." else ""))
+            } else h("form", "mt-rate") {
+                h("p", "mt-lab") { t("How was this meeting?") }
+                h("p", "mt-stars-word", attrs = mapOf("aria-live" to "polite")) { t(STAR_WORDS[s.stars]) }
+                h("div", "mt-stars", attrs = mapOf("role" to "radiogroup", "aria-label" to "Your rating")) {
+                    for (n in 1..5) h("button", if (n <= s.stars) "on" else "", attrs = mapOf("type" to "button", "role" to "radio", "aria-checked" to (s.stars == n).toString(), "aria-label" to "$n " + if (n == 1) "star" else "stars"), click = { a.star(n) }) { t("\u2605") }
+                }
+                if (s.stars != 0) {
+                    h("small", "mt-hint") { t("Signed in to Olexweb Meet? Review 20 meetings in writing to earn the Learner and critic badge and a week in the spotlight.") }
+                    h("textarea", "mt-in", attrs = mapOf("rows" to "2", "maxlength" to "600", "placeholder" to "Anything to add? (optional)")).field = Field(s.review, "textarea", a.review, null, "mt-review", false)
+                    if (!info.optString("identity").startsWith("h_")) h("label", "mt-hint", style = mapOf("display" to "flex", "gap" to "8px", "align-items" to "flex-start", "cursor" to "pointer"), click = a.share) {
+                        h("input", "", attrs = mapOf("type" to "checkbox") + if (s.share) mapOf("checked" to "") else emptyMap(), style = mapOf("margin-top" to "3px", "flex" to "0 0 auto"))
+                        h("span") { t("Show my review and first name on the Olexweb Meet reviews page" + if (s.share && s.review.trim().length < 20) " (write a sentence or two first)" else "") }
+                    }
+                    h("button", "mt-btn mt-go", attrs = if (s.rating) mapOf("disabled" to "") else emptyMap(), click = if (s.rating) null else a.rate) { t(if (s.rating) "Sending\u2026" else "Send rating") }
+                }
+                if (s.rateErr.isNotEmpty()) h("p", "mt-err", attrs = mapOf("role" to "alert")) { t(s.rateErr) }
+            }
+        }
+        if (info != null && info.optBoolean("certs") && info.optString("rateKey").isNotEmpty()) h("a", "mt-btn mt-go", click = a.cert) { t("Get your certificate") }
+        if (!s.boss) {
+            s.connect?.let { c -> h("div", "mt-next mt-connect") {
+                h("b") { t("${c.optString("name")} is a creator and built Olexweb Meet.") }; h("span") { t("Want to connect? Say hi on WhatsApp.") }
+                h("div", "mt-row") { h("a", "mt-btn mt-go", click = a.connect) { t("Connect on WhatsApp") }; h("button", "mt-btn", click = a.connectLater) { t("Not now") } }
+            } }
+            h("div", "mt-next") {
+                h("b") { t("Host your own meeting") }; h("span") { t("Free on Olexweb Meet: audio meetings with up to 5 cameras, chat, screen sharing and recording.") }
+                h("a", "mt-btn mt-go", click = a.start) { t("Start a meeting") }
+            }
+        }
+        // (the website's "get the app" tip: never inside the app)
+    }
+}
 
 // MeetRoom.jsx initials() and tone(): the letters on a coloured circle when there's no photo
 private val TONES = listOf("#8fe36a", "#6cc4ff", "#ff9b7a", "#b9a3ff", "#ffc85c", "#ff9fd0", "#5fe0c4")
@@ -83,6 +155,7 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
     h("main", if (solo) "mt-card" else "mt-card mt-lob2") {
         when (phase) {
             "ended" -> {
+                wrapHead(title, s.startedAt, 0, "That\u2019s a wrap", s.now)
                 h("h1", "mt-h mt-wrap-h") { t("This meeting has ended") }
                 h("p", "mt-p mt-wrap-p") { t(if (s.boss && s.notesReady) "Your recording is saved. Olex AI can turn it into notes: a summary, decisions and action items." else "Thanks for being here. We hope it was a good one.") }
                 if (s.boss && s.notesReady) h("div", "mt-row") { h("button", "mt-btn mt-go", click = a.makeNotes) { t("Make AI notes") } }
@@ -101,6 +174,7 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
             }
             "unavailable" -> { h("h1", "mt-h") { t("Meetings aren\u2019t available right now") }; h("p", "mt-p") { t("Try again in a little while.") } }
             "left" -> {
+                wrapHead(title, s.startedAt, 0, "See you soon", s.now)
                 h("h1", "mt-h mt-wrap-h") { t("You left the meeting") }
                 if (s.held > s.now) h("p", "mt-p mt-wrap-p") {
                     t("Your recording is paused, not stopped. Join again before " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(s.held)) + " and it carries on in the same file. After that it stops and saves to this device. ")
@@ -154,6 +228,7 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
                 }
             }
         }
+        if (phase == "ended" || phase == "left") afterMeeting(s, a)
     }
     s.notes?.let { notesPanel(it, a.notesA) }
 }

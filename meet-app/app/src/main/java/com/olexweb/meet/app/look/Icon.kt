@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -23,6 +25,8 @@ fun Icon(name: String, st: Style, modifier: Modifier = Modifier) {
     val col = Color(st.color("stroke")?.takeIf { st["stroke"] != "currentColor" } ?: st.color() ?: 0xff000000.toInt())
     val fill = st["fill"]?.takeIf { it != "none" }?.let { if (it == "currentColor") col else CssValue.color(it)?.let { c -> Color(c) } }
     val paths = remember(name) { SvgShapes.parse(IconData.svg[name] ?: name.takeIf { it.startsWith("<") } ?: "") }
+    val off = dashOffset(st)
+    val dash = st["stroke-dasharray"]?.removeSuffix("px")?.toFloatOrNull()?.let { d -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(d, d), off()) }
     Canvas(modifier.size(w.dp, h.dp)) {
         val k = size.width / 24f
         scale(k, k, Offset.Zero) {
@@ -34,10 +38,26 @@ fun Icon(name: String, st: Style, modifier: Modifier = Modifier) {
                         (if (cs == null) col else c(cs))?.let { drawPath(p.path, it, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
                         continue } }
                 if (fill != null || p.filled) drawPath(p.path, fill ?: col)
-                drawPath(p.path, col, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(p.path, col, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = dash))
             }
         }
     }
+}
+
+/** stroke-dashoffset, moved by the element's keyframes (the tick on the thank-you page draws itself) */
+@Composable
+private fun dashOffset(st: Style): () -> Float {
+    val base = st["stroke-dashoffset"]?.removeSuffix("px")?.toFloatOrNull() ?: 0f
+    if (st["stroke-dasharray"] == null || Anim.off) return { base }
+    val spec = remember(st) { Anim.of(st) } ?: return { base }
+    val to = CssData.keyframes[spec.name]?.lastOrNull { it.second.any { p -> p.first == "stroke-dashoffset" } }?.second?.first { it.first == "stroke-dashoffset" }?.second?.removeSuffix("px")?.toFloatOrNull() ?: return { base }
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    if (Anim.frozenAt == null) androidx.compose.runtime.LaunchedEffect(spec) {
+        val start = androidx.compose.runtime.withFrameMillis { it }; val end = spec.delay + spec.dur * spec.count
+        while (true) { val t = androidx.compose.runtime.withFrameMillis { it } - start; now = t; if (t > end) break }
+    }
+    val p = Anim.progress(spec, (Anim.frozenAt ?: now).toFloat()) ?: return { base }
+    val e = spec.ease(p); return { base + (to - base) * e }
 }
 
 /** The few SVG shapes Meet's icons use: path, rect (rounded), circle, line, polyline. */

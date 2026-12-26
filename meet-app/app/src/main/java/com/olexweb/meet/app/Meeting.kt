@@ -222,7 +222,7 @@ class Meeting : ComponentActivity() {
     }
 
     // read here, outside the measured part, so every change redraws the page
-    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err }
+    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err; rs.startedAt; rs.joined; rs.stars; rs.review; rs.share; rs.sent; rs.pub; rs.count; rs.rating; rs.rateErr; rs.connect }
     private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen ; c.blur ; c.br; c.inRoom; c.brMake; c.brN; c.brMins; c.brBusy }
 
     private suspend fun load() {
@@ -257,6 +257,10 @@ class Meeting : ComponentActivity() {
         takeOver = { join(true) },
         toLobby = { rs.phase = "lobby"; rs.error = "" },
         calendar = { kind -> calendar(kind) },
+        star = { n -> rs.stars = n }, review = { rs.review = it.take(600) }, share = { rs.share = !rs.share }, rate = { sendRating() },
+        cert = { rs.joined?.let { j -> open(api.base + "/api/meet/cert?code=" + Uri.encode(rs.code) + "&id=" + Uri.encode(j.optString("identity")) + "&k=" + Uri.encode(j.optString("rateKey"))) } },
+        connect = { rs.connect?.optString("link")?.let { open(it) }; connectDone() }, connectLater = { connectDone() },
+        start = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() },
         saveHeld = { com.olexweb.meet.app.call.RecHold.finish(rs.code) { f -> rs.held = 0L
             say(if (f?.first != null) "Recording saved to this device: ${f.first}" else "Nothing was recorded.")
             if (f != null && f.second > 0 && rs.boss && com.olexweb.meet.app.call.Recorder.notesParts(this, rs.code).isNotEmpty()) rs.notesReady = true } },
@@ -330,6 +334,8 @@ class Meeting : ComponentActivity() {
                 }
                 if (j.optString("engine") != "p2p") { rs.phase = "lobby"; rs.error = "Couldn\u2019t join just now. Try again."; return@launch }   // every call runs device to device
                 dev = d
+                rs.joined = j; rs.startedAt = System.currentTimeMillis()   // the thank-you page: how long, and the rating key
+                rs.stars = 0; rs.review = ""; rs.share = false; rs.sent = null; rs.pub = null; rs.count = null; rs.rateErr = ""
                 startCall(j, d, n)
             }.onFailure { e -> rs.phase = "lobby"; rs.error = (e as? Api.Fail)?.body?.optString("error")?.takeIf { it.isNotBlank() } ?: "Couldn\u2019t join just now. Try again." }
         }
@@ -458,6 +464,8 @@ class Meeting : ComponentActivity() {
             rs.mic = mv.mic; rs.cam = mv.cam; nextRoom = mv.k
             val d = dev; if (d != null) { startCall(mv.next, d, mv.name); return }
         }
+        rs.now = System.currentTimeMillis()
+        if ((why == "ended" || why == "left") && !rs.boss) askConnect()
         when (why) {
             "moved" -> { rs.phase = "joining"; join(false) }
             "full" -> { rs.phase = "lobby"; rs.error = "This call is full (5,000 people)." }
@@ -465,6 +473,31 @@ class Meeting : ComponentActivity() {
             "removed" -> rs.phase = "removed"
             "elsewhere" -> rs.phase = "away"
             else -> rs.phase = "left"
+        }
+    }
+
+    /** "connect with the creator" (lib/meet/connect.js): once per device, never for the meeting's host */
+    private fun askConnect() {
+        if (prefs.getString("olex-meet-connect", null) != null) return
+        lifecycleScope.launch {
+            val j = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/connect") }.getOrNull() } ?: return@launch
+            if (j.optBoolean("on") && Regex("^https://wa\\.me/").containsMatchIn(j.optString("link"))) rs.connect = j
+        }
+    }
+    private fun connectDone() { prefs.edit().putString("olex-meet-connect", System.currentTimeMillis().toString()).apply(); rs.connect = null }
+    /** AfterMeeting send(): the stars, the words, and whether to show it on the reviews page */
+    private fun sendRating() {
+        if (rs.stars == 0) { rs.rateErr = "Choose 1 to 5 stars."; return }
+        val info = rs.joined ?: return
+        rs.rating = true; rs.rateErr = ""
+        val body = JSONObject().put("code", rs.code).put("identity", info.optString("identity")).put("key", info.optString("rateKey")).put("stars", rs.stars).put("review", rs.review)
+            .put("share", rs.share && rs.review.trim().length >= 20)
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/rate", body) } }
+            rs.rating = false
+            r.onSuccess { j -> rs.sent = if (j.optBoolean("rewarded")) "gift" else true; rs.pub = if (j.optBoolean("shared")) (if (j.optBoolean("shown")) "shown" else "check") else null
+                rs.count = if (j.isNull("reviews") || !j.has("reviews")) null else j.optInt("reviews") to (j.optInt("reviewsFor", 0).takeIf { it != 0 } ?: 20) }
+            r.onFailure { e -> rs.rateErr = (e as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "Couldn\u2019t send that. Try again." }
         }
     }
 
