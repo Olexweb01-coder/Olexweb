@@ -10,7 +10,8 @@ import com.olexweb.meet.app.look.Field
 import com.olexweb.meet.app.look.h
 
 /** One person on the call screen (P2PCall.list()), as plain values; [video] and [screen] are the call library's pictures. */
-class CallPerson(
+// compared by what it holds: the same people again (twice a second) redraw nothing
+data class CallPerson(
     val id: String, val me: Boolean = false, val name: String = "Guest", val host: Boolean = false, val co: Boolean = false, val camOk: Boolean = true,
     val mic: Boolean = false, val camOn: Boolean = false, val hand: Long = 0, val speak: Boolean = false, val ask: Boolean = false,
     val link: String = "ok", val pic: String? = null, val keyOk: Boolean? = null, val keyChanged: Boolean = false,
