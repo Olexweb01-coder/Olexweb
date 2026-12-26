@@ -116,7 +116,7 @@ class Shots {
     private fun callShot(name: String, secs: Int = 24, kb: Int = 14, set: (com.olexweb.meet.app.screens.CallState) -> Unit = {}) = shotOf(name) {
         val c = ctx(); val pic = c.h!!.getJSONObject("me").optString("picture")
         val s = com.olexweb.meet.app.screens.CallState("djn-ddfj-npr", "Design review", "https://olexweb.com/meet/djn-ddfj-npr")
-        s.host = true; s.boss = true; s.secured = true; s.bytes = kb * 1024L; s.now = 1_000_000L; s.startedAt = s.now - secs * 1000L
+        s.host = true; s.boss = true; s.secured = true; s.bytes = kb * 1024L; s.now = 1_000_000L; com.olexweb.meet.app.look.Tick.now = s.now; s.startedAt = s.now - secs * 1000L
         s.people = listOf(com.olexweb.meet.app.screens.CallPerson("h_f50991f37f", me = true, name = "Olaitan A", host = true, speak = true, pic = pic),
             com.olexweb.meet.app.screens.CallPerson("g_53357f1687", name = "Ada Obi", speak = true))
         set(s)

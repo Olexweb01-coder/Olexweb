@@ -380,7 +380,7 @@ class Meeting : ComponentActivity() {
         c.inRoom = nextRoom; nextRoom = 0; c.br = info.optJSONObject("breakout"); brSeen = c.br?.optLong("v") ?: 0L; brEnding = false
         monthCarried = 0L; c.monthBytes = month(0)
         // the call's notification first: Android gives it only a few seconds, and drawing the call page comes after
-        callDrawn = false
+        com.olexweb.meet.app.look.Tick.now = System.currentTimeMillis(); callDrawn = false
         val draw = Runnable { if (cs === c) callDrawn = true }
         CallService.whenUp = { runOnUiThread(draw) }
         window.decorView.postDelayed(draw, 4000)
