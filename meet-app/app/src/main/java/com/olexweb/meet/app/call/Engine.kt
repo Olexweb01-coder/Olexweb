@@ -1218,8 +1218,10 @@ class Engine(
         statsN++
         for (p in people.values.toList()) {
             val L = lk(p) ?: continue
-            val mids = L.tx?.map { it.mid } ?: continue
-            L.pc.getStats { rep ->
+            if (L.dead) continue
+            // a link closed a moment ago has no parts left to ask: skip it, so the others still get counted
+            val mids = runCatching { L.tx?.map { it.mid } }.getOrNull() ?: continue
+            runCatching { L.pc.getStats { rep ->
                 var lvl = 0.0; val slot = DoubleArray(A); var n = 0L; var inn = 0L; var relayed = false; var room = 0.0
                 for (s in rep.statsMap.values) {
                     val m = s.members
@@ -1247,7 +1249,7 @@ class Engine(
                     if (state.screen && p.wantsMyScreen) fitScreen(p, room)
                     if (moved) { pickWatch(); if (R.on) forward() }
                 }
-            }
+            } }
         }
         if (soundOn && Rtc.myLevel > 0.06) speaking[me] = now()
         if (statsN % 8 == 0) { val total = bytesClosed + people.values.sumOf { it.link?.bytes ?: 0 }; bytesNow = maxOf(bytesNow, total); emit("bytes", bytesNow) }
