@@ -174,6 +174,9 @@ object Dom {
     /** Works out every element's values once (parents first), like the browser's style pass. */
     /** Set in checks: every element's box on screen, by its place in the markup (compared with the website's). */
     var probe: MutableMap<String, FloatArray>? = null
+    /** a box's name as the website comparison writes it (its place among all its brothers and sisters) */
+    fun placeName(n: Node): String { if (n.parent == null || n.tag == "body" || n.tag == "html") return ""
+        return placeName(n.parent) + "/" + n.tag + (if (n.classes.isEmpty()) "" else "." + n.classes.joinToString(".")) + ":" + (n.index - 1) }
     /** Selectors whose elements' places on the screen are wanted (in dp), and where they are. */
     @Volatile var watch: List<String> = emptyList()
     /** told when the page scrolls: (scrolled px, most px, screen height px, density) */
@@ -184,6 +187,8 @@ object Dom {
     /** .rv boxes already shown (by their place in the markup), so they never rise in twice */
     val shown: MutableSet<String> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     var styles: MutableMap<String, String>? = null
+    /** the classes that rules with "something:focus-within" name */
+    private val focusWithin: Set<String> by lazy { CssData.rules.flatMap { r -> Regex("\\.([\\w-]+)(?:\\[[^\\]]*\\])*:focus-within").findAll(r.selector).map { it.groupValues[1] } }.toSet() }
     /** The whole markup first (so :last-child, :nth-child, + and :has can look at brothers, sisters and children), then the styles. */
     fun style(e: E, parent: Node, parentStyle: Style?, sc: Screen, path: String = ""): S {
         Style.screen = sc
@@ -195,7 +200,8 @@ object Dom {
             val fname = x.field?.name?.takeIf { it.isNotEmpty() } ?: x.attrs["data-focus"]
             if (fname != null && fname == Focus.name) {
                 n.states = n.states + "focus" + "focus-visible"
-                var a: Node? = n; while (a != null) { a.states = a.states + "focus-within"; a = a.parent }
+                // only boxes a :focus-within rule can name get it (the join box), so the rest of the page keeps the look it has (nothing to work out again)
+                var a: Node? = n; while (a != null) { if (a.classes.any { it in focusWithin }) a.states = a.states + "focus-within"; a = a.parent }
             }
         }
         build(e, parent)
@@ -215,8 +221,13 @@ object Dom {
     private fun styleOwn(e: E, map: java.util.IdentityHashMap<E, Node>, parent: Node, parentStyle: Style?, sc: Screen, path: String, memo: StyleMemo.Pass?): S {
         val node = map[e] ?: parent
         val st = if (e.tag == "#text") parentStyle ?: Css.of(node, sc, null) else Css.of(node, sc, parentStyle, e.inline)
-        var ix = 0
-        val kids = e.kids.map { k -> styleIn(k, map, node, st, sc, if (k.tag == "#text") path else path + "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString(".")) + ":" + (ix++), memo) }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
+        // a box's name in the page: its tag and classes and how many like it came before, so a window put in between leaves the
+        // names of the boxes after it as they were (their looks are kept, and what they remember stays with them)
+        val seen = HashMap<String, Int>()
+        val kids = e.kids.map { k -> if (k.tag == "#text") styleIn(k, map, node, st, sc, path, memo) else {
+            val b = "/" + k.tag + (if (k.cls.isBlank()) "" else "." + k.cls.trim().split(Regex("\\s+")).joinToString("."))
+            val c = seen[b] ?: 0; seen[b] = c + 1
+            styleIn(k, map, node, st, sc, "$path$b:$c", memo) } }.filter { it.st["display"] != "none" }.flatMap { if (it.st["display"] == "contents") it.kids else listOf(it) }
         fun pseudo(p: Node): S? {
             if (!Css.mayHaveContent(p, sc)) return null
             val ps = Css.of(p, sc, st)
@@ -261,7 +272,7 @@ object Dom {
             for (k in kids) if (k.inlineLevel && !k.fixed && !k.absolute) run += k else { flush(); out += k }
             flush(); kidsOut = out
         }
-        styles?.let { if (e.tag != "#text") it[path] = listOf("display", "font-size", "line-height", "font-family", "font-weight", "width", "height", "padding", "margin", "flex", "position").mapNotNull { k -> st[k]?.let { v -> "$k:$v" } }.joinToString("; ") }
+        styles?.let { if (e.tag != "#text") it[placeName(node)] = listOf("display", "font-size", "line-height", "font-family", "font-weight", "width", "height", "padding", "margin", "flex", "position").mapNotNull { k -> st[k]?.let { v -> "$k:$v" } }.joinToString("; ") }
         return S(e, node, st, kidsOut, if (e.tag == "#text") null else pseudo(node.after()), if (e.tag == "#text") null else pseudo(node.before()), path).also { memo?.made(it) }
     }
 
@@ -362,6 +373,19 @@ object StyleMemo {
     private class Entry(val fp: Long, val ctx: Long, val sc: Screen, val parentStyle: Style?, val s: S, val made: List<Pair<Int, S>>, val size: Int)
     private val kept = HashMap<String, Entry>()
     /** the classes that rules with ":has(...) something" look for, anywhere on the page */
+    /** the classes that "x + y" and "x ~ y" rules name on the left (the only things about earlier brothers and sisters any rule looks at, with their count) */
+    /** for each tag, up to which place :nth-child rules can tell boxes apart (every place for a rule like n+27) */
+    private val nthCap: Map<String, Int> by lazy {
+        val out = HashMap<String, Int>()
+        for (r in CssData.rules) for (m in Regex("(?:^|[\\s>+~(])([a-z0-9]*)[^\\s>+~(]*?:nth-(?:last-)?(?:child|of-type)\\(([^)]*)\\)").findAll(r.selector)) {
+            val tag = m.groupValues[1].ifEmpty { "*" }; val arg = m.groupValues[2]
+            val cap = if (arg.contains('n') || arg.contains("odd") || arg.contains("even")) Int.MAX_VALUE else (arg.trim().toIntOrNull() ?: Int.MAX_VALUE - 1) + 1
+            out[tag] = maxOf(out[tag] ?: 0, cap)
+        }
+        out }
+    private val plusClasses: Set<String> by lazy { sibClasses('+') }
+    private val tildeClasses: Set<String> by lazy { sibClasses('~') }
+    private fun sibClasses(op: Char): Set<String> = CssData.rules.flatMap { r -> Regex("([^\\s>+~]+)\\s*" + Regex.escape(op.toString()) + "(?!=)").findAll(r.selector).flatMap { m -> Regex("\\.([\\w-]+)").findAll(m.groupValues[1]).map { it.groupValues[1] } } }.toSet()
     private val hasClasses: Set<String> by lazy { CssData.rules.flatMap { r -> Regex(":has\\(([^)]*)\\)").findAll(r.selector).flatMap { m -> Regex("\\.([\\w-]+)").findAll(m.groupValues[1]).map { it.groupValues[1] } }.toList() }.toSet() }
 
     private fun mix(h: Long, x: Long): Long { var z = (h xor x) * -0x61c8864680b583ebL; z = z xor (z ushr 29); return z * -0x4b47d5b1b3b3c0d5L }
@@ -396,8 +420,13 @@ object StyleMemo {
         private fun ctx(n: Node): Long = ctxs[n] ?: run {
             var h = n.parent?.let { ctx(it) } ?: global
             h = str(h, n.tag); for (c in n.classes.sorted()) h = str(h, c); h = map(h, n.attrs); h = str(h, n.states.sorted().joinToString(","))
-            h = mix(mix(h, n.index.toLong()), n.total.toLong()); h = mix(h, if (n.text) 3L else 5L)
-            var p = n.prev; while (p != null) { h = str(h, p.tag); for (c in p.classes.sorted()) h = str(h, c); h = map(h, p.attrs); h = str(h, p.states.sorted().joinToString(",")); p = p.prev }
+            // its place only as far as a rule can tell (first, last, first of its kind, or the number a :nth-child rule names), so a
+            // window put in the middle of a page leaves the boxes after it as they were
+            h = mix(h, (if (n.index == 1) 1L else 0L) or (if (n.index == n.total) 2L else 0L) or (if (generateSequence(n.prev) { it.prev }.none { it.tag == n.tag }) 4L else 0L))
+            h = mix(h, minOf(n.index, maxOf(nthCap[n.tag] ?: 0, nthCap["*"] ?: 0)).toLong()); h = mix(h, if (n.text) 3L else 5L)
+            // of the brothers and sisters before it, only what a "+" or "~" rule can look at (a change further up the menu leaves the rest as it was)
+            n.prev?.let { p -> for (c in p.classes.sorted()) if (c in plusClasses) h = str(h, c) }
+            var p = n.prev; while (p != null) { for (c in p.classes.sorted()) if (c in tildeClasses) h = str(h, "~" + c); p = p.prev }
             ctxs[n] = h; h }
         fun mark() = made.size
         fun made(s: S) { made += s.e to s }
@@ -603,7 +632,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     m = with(Anim) { m.animated(st, d, ownsOpacity = fadesIn) }
     st["transform"]?.let { tr -> Move.of(tr, st.fontSize())?.let { mv -> m = m.layout { me, c -> val p = me.measure(c); layout(p.width, p.height) { p.place(mv.dx(p.width.toFloat(), d).roundToInt(), mv.dy(p.height.toFloat(), d).roundToInt()) } } } }
     // measured where it ends up, after any translate (like the browser's getBoundingClientRect)
-    Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[s.path] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
+    Dom.probe?.let { pr -> if (s.path.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); pr[Dom.placeName(s.node)] = floatArrayOf(o.x / d, o.y / d, c.size.width / d, c.size.height / d) } }
     outline(st)?.let { (w, off, col) ->
         // outline: drawn outside the box, over everything, without moving anything (the green ring round a focused box)
         val rr = remember(s) { BoxPaint.radii(st) }
@@ -807,7 +836,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         }
         else -> Flow(s, inset, m) {
             s.before?.let { Render(it, Modifier.then(Item(it))) }
-            for (k in s.kids) if (!k.fixed) Render(k, Modifier.then(Item(k)))
+            // each box by its name, so a box added in between (a window) leaves the drawn boxes after it in place instead of redrawing them all
+            for (k in s.kids) if (!k.fixed) androidx.compose.runtime.key(k.path, k.e.tag) { Render(k, Modifier.then(Item(k))) }
             s.after?.let { Render(it, Modifier.then(Item(it))) }
         }
     }
@@ -1297,9 +1327,9 @@ private fun Table(s: S, inset: FloatArray, modifier: Modifier) {
     var m = modifier
     // the rows' and groups' places, for the comparison with the website (they draw nothing here)
     Dom.probe?.let { pr -> m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); val w = c.size.width / d
-        rows.forEachIndexed { i, r -> if (r.path.isNotEmpty()) pr[r.path] = floatArrayOf(o.x / d + inset[3], o.y / d + rowTop[i] / d, w - inset[1] - inset[3], (rowTop[i + 1] - rowTop[i]) / d - spacing) }
+        rows.forEachIndexed { i, r -> if (r.path.isNotEmpty()) pr[Dom.placeName(r.node)] = floatArrayOf(o.x / d + inset[3], o.y / d + rowTop[i] / d, w - inset[1] - inset[3], (rowTop[i + 1] - rowTop[i]) / d - spacing) }
         s.kids.filter { it.display.endsWith("-group") && it.path.isNotEmpty() }.forEach { g -> val rs = rows.indices.filter { rows[it] in g.kids }
-            if (rs.isNotEmpty()) pr[g.path] = floatArrayOf(o.x / d + inset[3], o.y / d + rowTop[rs.first()] / d, w - inset[1] - inset[3], (rowTop[rs.last() + 1] - rowTop[rs.first()]) / d - spacing) } } }
+            if (rs.isNotEmpty()) pr[Dom.placeName(g.node)] = floatArrayOf(o.x / d + inset[3], o.y / d + rowTop[rs.first()] / d, w - inset[1] - inset[3], (rowTop[rs.last() + 1] - rowTop[rs.first()]) / d - spacing) } } }
     Layout({ cells.forEach { row -> row.forEach { c -> Render(c, Modifier) } } }, m) { ms, cons ->
         val sp = spacing * d
         val padH = (inset[1] + inset[3]) * d; val padV = (inset[0] + inset[2]) * d
@@ -1411,7 +1441,7 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
         walk(body, null); g }
     Layout({
         if (ground != null && ground != 0) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Color(ground)))
-        fixed.forEachIndexed { i, it -> if (it.z < 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
+        fixed.forEachIndexed { i, it -> if (it.z < 0) androidx.compose.runtime.key(it.path) { Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) } }
         val mg = body.st.box("margin")
         Box(androidx.compose.ui.Modifier.then(if (under >= 0) behind else Modifier)
             .onGloballyPositioned { sticks.box = it }
@@ -1419,7 +1449,7 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
             .drawWithContent { if (sticks.at.isNotEmpty()) blurred.record { this@drawWithContent.drawContent() }; drawContent() }
             .verticalScroll(scroll)) { androidx.compose.runtime.CompositionLocalProvider(LocalStickies provides sticks) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) } }
         sticks.at.forEach { (k, v) -> StickyOver(k, v, sticks, blurred, if (under >= 0) behind else Modifier) }
-        fixed.forEachIndexed { i, it -> if (it.z >= 0) Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) }
+        fixed.forEachIndexed { i, it -> if (it.z >= 0) androidx.compose.runtime.key(it.path) { Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) } }
     }, modifier) { ms, c ->
         Perf.layouts++
         val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat(); viewH[0] = h

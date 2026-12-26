@@ -361,10 +361,25 @@ object Css {
     fun mayHaveContent(n: Node, sc: Screen): Boolean = candidates(n).any { p -> p.sel.pseudoElement == n.pseudo && p.props.any { it.first == "content" } && mediaFits(p.media, sc) && matches(p.sel, n) }
 
     /** The same, with the parent's values already worked out (screens style a whole tree at once). */
+    /** Elements with the same rules, the same style="" and the same parent values get the same values: worked out once and kept
+     *  (a window opening, a page coming back: its boxes are found here instead of being worked out again). */
+    private val known = java.util.concurrent.ConcurrentHashMap<Long, Style>()
+    private fun mixL(h: Long, x: Long): Long { var z = (h xor x) * -0x61c8864680b583ebL; z = z xor (z ushr 29); return z * -0x4b47d5b1b3b3c0d5L }
+    private fun strL(h: Long, v: String): Long { var z = mixL(h, v.length.toLong() + 11); for (c in v) z = z * 1099511628211L xor c.code.toLong(); return mixL(z, 13L) }
+
     fun of(n: Node, sc: Screen, parentStyle: Style?, inline: Map<String, String> = emptyMap()): Style {
+        val hit = ArrayList<Parsed>()
+        for (p in candidates(n)) if (mediaFits(p.media, sc) && matches(p.sel, n)) hit += p
+        var sig = mixL(parentStyle?.sig ?: 1L, sc.hashCode().toLong())
+        for (p in hit) sig = mixL(sig, p.order.toLong() + 1)
+        for ((k, v) in inline) sig = strL(strL(sig, k), v)
+        sig = mixL(sig, hit.size.toLong() * 31 + inline.size)
+        known[sig]?.let { return it }
+        return work(hit, sc, parentStyle, inline).also { it.sig = sig; if (known.size > 20000) known.clear(); known[sig] = it }
+    }
+    private fun work(hit: List<Parsed>, sc: Screen, parentStyle: Style?, inline: Map<String, String>): Style {
         val own = HashMap<String, Pair<Long, String>>()   // prop -> (weight, value)
-        for (p in candidates(n)) {
-            if (!mediaFits(p.media, sc) || !matches(p.sel, n)) continue
+        for (p in hit) {
             for ((k0, v0) in p.props) {
                 val imp = v0.endsWith("!important"); val v1 = v0.removeSuffix("!important").trim()
                 val w = (if (imp) 1L shl 42 else 0L) + (if (p.media == "ua") 0L else 1L shl 40) + p.sel.spec.toLong() * 100000L + p.order
@@ -404,6 +419,8 @@ object Css {
 
 /** An element's values, read as Android numbers (px values are dp). */
 class Style(val values: Map<String, String>, val parent: Style?) {
+    /** what its values were worked out from (Css.of): equal for equal styles, so a child's values can be found again */
+    @JvmField var sig: Long = next.incrementAndGet() * -0x61c8864680b583ebL
     operator fun get(k: String) = values[k]
     fun has(k: String) = values.containsKey(k)
 
@@ -442,6 +459,7 @@ class Style(val values: Map<String, String>, val parent: Style?) {
     fun display(): Boolean = values["font-family"]?.contains("hubot", true) == true
 
     companion object {
+        private val next = java.util.concurrent.atomic.AtomicLong()
         /** The screen lengths are measured against (vw, vh, the system bars for env(safe-area-inset-*)). */
         var screen = Screen(390f, 844f)
         private data class Key(val v: String, val em: Float, val pct: Float, val sc: Screen)
