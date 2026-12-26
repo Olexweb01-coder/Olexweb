@@ -143,6 +143,10 @@ class Shots {
         r.info = org.json.JSONObject(r.info.toString()).put("title", "Design review"); r.startedAt = r.now - 62_000
         r.joined = org.json.JSONObject().put("identity", if (host) "h_f50991f37f" else "g_53357f1687").put("rateKey", "k").put("certs", false); r.boss = host
         if (!host) r.connect = org.json.JSONObject().put("on", true).put("name", "Olaitan Adebayo").put("link", "https://wa.me/2347011726321"); set(r) }
+    // the meeting page for a guest: the host's details form, a paid meeting, a meeting you must register for (rig meetings made for these)
+    @Test fun roomForm() = roomShot("room-form", "room-form", code = "fmz-aaaa-bbb")
+    @Test fun roomPaid() = roomShot("room-paid", "room-paid", code = "pdz-aaaa-bbb")
+    @Test fun roomReg() = roomShot("room-reg", "room-reg", code = "rgz-aaaa-bbb")
     @Test fun roomLeft() = wrapShot("room-left", "zvj-xrzd-vhf", false) { it.phase = "left" }
     @Test fun roomRate() = wrapShot("room-rate", "zvj-xrzd-vhf", false) { it.phase = "left"; it.stars = 4 }
     @Test fun roomEnded() = wrapShot("room-ended", "afv-gvzx-cyy", true) { it.phase = "ended" }

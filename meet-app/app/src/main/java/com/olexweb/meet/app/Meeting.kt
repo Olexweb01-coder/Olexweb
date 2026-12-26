@@ -206,6 +206,7 @@ class Meeting : ComponentActivity() {
         Video.draw = { track, mirror, m -> AndroidView(factory = { VideoView(it) }, modifier = m, update = { it.show(track as? VideoTrack, mirror) }, onRelease = { it.release() }) }
         Video.share = { track, zoom, m -> ShareVideo(track as? VideoTrack, zoom, m) }
         lifecycleScope.launch { load() }
+        loadEntry()
         androidx.core.content.ContextCompat.registerReceiver(this, miniActions, android.content.IntentFilter("com.olexweb.meet.app.MINI"), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         setContent {
             val c = cs
@@ -222,7 +223,7 @@ class Meeting : ComponentActivity() {
     }
 
     // read here, outside the measured part, so every change redraws the page
-    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err; rs.startedAt; rs.joined; rs.stars; rs.review; rs.share; rs.sent; rs.pub; rs.count; rs.rating; rs.rateErr; rs.connect }
+    private fun readRoom() { rs.info; rs.phase; rs.name; rs.mic; rs.cam; rs.saver; rs.noise; rs.blur; rs.error; rs.copied; rs.pic; rs.now; rs.preview ; rs.notesReady; rs.held; rs.boss; rs.notes; rs.notes?.n; rs.notes?.step; rs.notes?.err; rs.startedAt; rs.joined; rs.stars; rs.review; rs.share; rs.sent; rs.pub; rs.count; rs.rating; rs.rateErr; rs.connect; rs.det; rs.consent; rs.entryIn; rs.myEntry; rs.needReg; rs.needTicket; rs.buyer; rs.buying; rs.membersOf; rs.reg.name; rs.reg.email; rs.reg.done; rs.reg.err; rs.reg.busy }
     private fun readCall(c: CallState) { c.people; c.speaking; c.wsUp; c.secured; c.keyBad; c.myKeyOk; c.hostAway; c.host; c.boss; c.videoOn; c.bytes; c.monthBytes; c.dataShow; c.now; c.panel; c.pop; c.messages; c.unread; c.toasts; c.floats; c.leaving; c.security; c.safety; c.saver; c.noise; c.toolsNew; c.text; c.picker; c.speakers; c.pro; c.videoSwitch; c.canSpeakNow; c.sharingMe; c.files; c.proAsk; c.proStep; c.reporting; c.repReason; c.repNote; c.repBusy; c.pollMake; c.pmQ; c.pmOpts; c.pmQuiz; c.pmAnswer; c.qaText; c.live?.poll; c.live?.qa; c.ccLines; c.ccHide; c.deckN; c.deckCount ; c.rec; c.askRec; c.recAudio; c.recHigh; c.noting; c.notesReady; c.notes; c.notes?.n; c.notes?.step; c.notes?.err; c.why; c.audioStart ; c.music; c.muList; c.muI; c.muPlaying; c.muVol; c.muDuck; c.muListen ; c.blur ; c.br; c.inRoom; c.brMake; c.brN; c.brMins; c.brBusy }
 
     private suspend fun load() {
@@ -260,6 +261,10 @@ class Meeting : ComponentActivity() {
         star = { n -> rs.stars = n }, review = { rs.review = it.take(600) }, share = { rs.share = !rs.share }, rate = { sendRating() },
         cert = { rs.joined?.let { j -> open(api.base + "/api/meet/cert?code=" + Uri.encode(rs.code) + "&id=" + Uri.encode(j.optString("identity")) + "&k=" + Uri.encode(j.optString("rateKey"))) } },
         connect = { rs.connect?.optString("link")?.let { open(it) }; connectDone() }, connectLater = { connectDone() },
+        det = { k, v -> rs.det = rs.det + (k to v) }, consent = { rs.consent = !rs.consent }, entry = { rs.entryIn = it.take(12) }, buyer = { rs.buyer = it.take(200) },
+        buy = { buyTicket() }, membership = { rs.membersOf?.optString("handle")?.ifEmpty { null }?.let { open(api.base + "/meet/h/" + Uri.encode(it) + "/join") } },
+        signIn = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) },
+        regName = { rs.reg.name = it.take(60) }, regEmail = { rs.reg.email = it.take(200) }, register = { req -> register(req) },
         start = { startActivity(Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish() },
         saveHeld = { com.olexweb.meet.app.call.RecHold.finish(rs.code) { f -> rs.held = 0L
             say(if (f?.first != null) "Recording saved to this device: ${f.first}" else "Nothing was recorded.")
@@ -317,7 +322,10 @@ class Meeting : ComponentActivity() {
                 val againKey = "olex-meet-again:" + rs.code
                 val again = prefs.getString(againKey, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { System.currentTimeMillis() - it.optLong("t") < 12 * 3600_000L }
                 val body = JSONObject().put("code", rs.code).put("name", n).put("key", d.pub).put("v", 2)   // the call rules this app follows
+                if (rs.entryIn.isNotBlank()) prefs.edit().putString("olex-meet-pass:" + rs.code, rs.entryIn.trim().uppercase()).apply()
                 prefs.getString("olex-meet-pass:" + rs.code, null)?.let { body.put("pass", it) }
+                val form = rs.info?.optJSONObject("form")
+                if (form != null && rs.info?.optBoolean("host") != true) body.put("details", JSONObject().put("phone", rs.det["phone"]).put("email", rs.det["email"]).put("org", rs.det["org"]).put("answer", rs.det["answer"]).put("consent", rs.consent))
                 if (again != null) { body.put("again", JSONObject().put("as", again.optString("as")).put("seat", again.optString("seat"))); again.optString("hold").ifEmpty { null }?.let { body.put("hold", it) } }
                 if (takeOver) body.put("takeOver", true)
                 val j = withContext(Dispatchers.IO) { api.call("/api/meet", body) }
@@ -325,9 +333,9 @@ class Meeting : ComponentActivity() {
                 if (j.optString("identity").isNotEmpty() && j.optString("seat").isNotEmpty())
                     prefs.edit().putString(againKey, JSONObject().put("as", j.optString("identity")).put("seat", j.optString("seat")).put("hold", j.optString("hold")).put("t", System.currentTimeMillis()).toString()).apply()
                 when (j.optString("state")) {
-                    "register" -> { rs.phase = "lobby"; rs.error = "Register to join. You\u2019ll get your own entry code."; return@launch }
-                    "ticket" -> { rs.phase = "lobby"; rs.error = "This is a paid meeting. Get your ticket to join."; return@launch }
-                    "members" -> { rs.phase = "lobby"; val h = j.optString("host").ifEmpty { "the host" }; rs.error = if (j.optBoolean("signedIn")) "This meeting is for members of $h\u2019s community." else "This meeting is for members of $h\u2019s community. Sign in to join."; return@launch }
+                    "register" -> { if (!rs.reg.named) { rs.reg.named = true; if (rs.reg.name.isEmpty()) rs.reg.name = n }; rs.needReg = true; rs.phase = "lobby"; rs.error = if (rs.entryIn.isNotBlank()) "That entry code isn\u2019t right for this meeting. Check it, or register below." else "Register to join. You\u2019ll get your own entry code."; return@launch }
+                    "ticket" -> { rs.needTicket = true; rs.phase = "lobby"; rs.error = "This is a paid meeting. Get your ticket to join."; return@launch }
+                    "members" -> { rs.membersOf = j; rs.phase = "lobby"; val h = j.optString("host").ifEmpty { "the host" }; rs.error = if (j.optBoolean("signedIn")) "This meeting is for members of $h\u2019s community." else "This meeting is for members of $h\u2019s community. Sign in to join."; return@launch }
                     "waiting" -> { rs.phase = "waiting"; waitForHost(); return@launch }
                     "ended" -> { rs.phase = "ended"; return@launch }
                     "unavailable" -> { rs.phase = "unavailable"; return@launch }
@@ -474,6 +482,34 @@ class Meeting : ComponentActivity() {
             "elsewhere" -> rs.phase = "away"
             else -> rs.phase = "left"
         }
+    }
+
+    /** RegisterBox submit: POST /api/meet/register; a required one gives this phone its own entry code */
+    private fun register(required: Boolean) {
+        val r = rs.reg; r.busy = true; r.err = ""
+        val body = JSONObject().put("code", rs.code).put("name", r.name).put("email", r.email)
+        lifecycleScope.launch {
+            val x = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/register", body) } }
+            r.busy = false
+            x.onSuccess { j -> r.done = j; val e = j.optString("entry"); if (required && e.isNotEmpty()) { prefs.edit().putString("olex-meet-pass:" + rs.code, e.replace("-", "")).apply(); rs.myEntry = e; rs.error = "" } }
+            x.onFailure { e -> r.err = (e as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "Something went wrong on our side." }
+        }
+    }
+    /** buyTicket: Paystack opens in the browser (the entry code also comes by email, to type in here) */
+    private fun buyTicket() {
+        rs.buying = true; rs.error = ""
+        val body = JSONObject().put("action", "ticket").put("code", rs.code).put("name", rs.name).put("email", rs.buyer)
+        lifecycleScope.launch {
+            val x = withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/earn", body) } }
+            x.onSuccess { j -> rs.buying = false; j.optString("url").takeIf { it.startsWith("https://") }?.let { open(it) } }
+            x.onFailure { e -> rs.buying = false; rs.error = (e as? Api.Fail)?.body?.optString("error")?.ifEmpty { null } ?: "Something went wrong on our side." }
+        }
+    }
+    /** the entry code this phone was given (kept per meeting): a long pass is swapped for the short code to show */
+    private fun loadEntry() {
+        val p = prefs.getString("olex-meet-pass:" + rs.code, null) ?: return
+        if (p.length != 22) { rs.myEntry = p; return }
+        lifecycleScope.launch { withContext(Dispatchers.IO) { runCatching { api.call("/api/meet/earn", JSONObject().put("action", "my-entry").put("code", rs.code).put("pass", p)) } }.getOrNull()?.optString("entry")?.ifEmpty { null }?.let { rs.myEntry = it } }
     }
 
     /** "connect with the creator" (lib/meet/connect.js): once per device, never for the meeting's host */

@@ -44,6 +44,27 @@ class RoomState(val code: String) {
     var rating by mutableStateOf(false)
     var rateErr by mutableStateOf("")
     var connect by mutableStateOf<JSONObject?>(null)       // "connect with the creator" (name, link), once per device
+    // the host's details form, entry codes, registering, tickets and members-only meetings (MeetRoom.jsx lobby)
+    var det by mutableStateOf(mapOf("phone" to "", "email" to "", "org" to "", "answer" to ""))
+    var consent by mutableStateOf(false)
+    var entryIn by mutableStateOf("")
+    var myEntry by mutableStateOf("")
+    var needReg by mutableStateOf(false)
+    var needTicket by mutableStateOf(false)
+    var buyer by mutableStateOf("")
+    var buying by mutableStateOf(false)
+    var membersOf by mutableStateOf<JSONObject?>(null)
+    val reg = RegState()
+}
+
+/** RegisterBox: sign up for a scheduled meeting (reminders by email), or register for your own entry code */
+class RegState {
+    var name by mutableStateOf("")
+    var email by mutableStateOf("")
+    var done by mutableStateOf<JSONObject?>(null)
+    var err by mutableStateOf("")
+    var busy by mutableStateOf(false)
+    var named = false                                      // the lobby's name was copied in once (name = prop default)
 }
 
 class RoomActions(
@@ -54,7 +75,33 @@ class RoomActions(
     val saveHeld: () -> Unit = {}, val makeNotes: () -> Unit = {}, val notesA: NotesActions = NotesActions(),
     val star: (Int) -> Unit = {}, val review: (String) -> Unit = {}, val share: () -> Unit = {}, val rate: () -> Unit = {},
     val cert: () -> Unit = {}, val connect: () -> Unit = {}, val connectLater: () -> Unit = {}, val start: () -> Unit = {},
+    val det: (String, String) -> Unit = { _, _ -> }, val consent: () -> Unit = {}, val entry: (String) -> Unit = {}, val buyer: (String) -> Unit = {},
+    val buy: () -> Unit = {}, val membership: () -> Unit = {}, val signIn: () -> Unit = {},
+    val regName: (String) -> Unit = {}, val regEmail: (String) -> Unit = {}, val register: (Boolean) -> Unit = {},
 )
+
+private fun dashed(e: String) = if (e.length == 8) e.take(4) + "-" + e.drop(4) else e
+private fun keepWords(k: Int) = if (k != 0) (if (k == 365) "1 year" else "$k days") else "until the host deletes them"
+
+/** RegisterBox (MeetRoom.jsx) */
+private fun E.registerBox(r: RegState, required: Boolean, a: RoomActions) {
+    val d = r.done
+    if (d != null) { h("div", "mt-p mt-thanks") {
+        val entry = d.optString("entry")
+        when {
+            entry.isNotEmpty() -> { t("You\u2019re registered. Your entry code is "); h("b", "mt-code") { t(entry) }; t(". It\u2019s just for you and works for the whole meeting." + if (d.optBoolean("emailed")) " We emailed it to you too." else " Keep it safe.") }
+            d.optBoolean("again") -> t(if (d.optBoolean("emailed")) "You\u2019re already registered. We\u2019ve emailed your entry code again." else "You\u2019re already registered. Use the entry code you were given.")
+            else -> t("You\u2019re signed up. We\u2019ll email you before it starts.")
+        } }; return }
+    h(if (required) "div" else "form", "mt-reg", attrs = if (required) mapOf("role" to "group", "aria-label" to "Register") else emptyMap()) {
+        h("p", "mt-lab") { t(if (required) "Register to join" else "Get a reminder by email") }
+        h("input", "mt-in", attrs = mapOf("maxlength" to "60", "placeholder" to "Your name")).field = Field(r.name, "text", a.regName, null, "reg-name")
+        h("input", "mt-in", attrs = mapOf("type" to "email", "maxlength" to "200", "placeholder" to "you@example.com")).field = Field(r.email, "email", a.regEmail, null, "reg-email")
+        if (r.err.isNotEmpty()) h("p", "mt-err", attrs = mapOf("role" to "alert")) { t(r.err) }
+        h("button", "mt-btn", attrs = (if (required) mapOf("type" to "button") else emptyMap()) + if (r.busy) mapOf("disabled" to "") else emptyMap(), click = if (r.busy) null else ({ a.register(required) })) {
+            t(if (required) (if (r.busy) "Registering\u2026" else "Register and get my code") else (if (r.busy) "Signing up\u2026" else "Remind me")) }
+    }
+}
 
 /** WrapHead: the top of the thank-you page: a mark, the meeting, how long it ran and how many came */
 private fun E.wrapHead(title: String, from: Long, peak: Int, eyebrow: String, now: Long) {
@@ -189,6 +236,10 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
             "waiting" -> {
                 h("h1", "mt-h") { t(title) }
                 if (startsAt != null) whenBox(startsAt, minutes, host, s.now, a)
+                if (info.optBoolean("regRequired") && !host) {
+                    if (s.myEntry.isNotEmpty()) h("p", "mt-p mt-thanks") { t("You\u2019re registered. Your entry code: "); h("b", "mt-code") { t(dashed(s.myEntry)) } } else registerBox(s.reg, true, a)
+                } else if (startsAt != null && (iso(startsAt)?.time ?: 0L) > s.now) registerBox(s.reg, false, a)
+                h("p", "mt-p mt-wait") { h("span", "mt-pulse", attrs = mapOf("aria-hidden" to "true")) {}; t("Waiting for the host to start the meeting. You\u2019ll go in by yourself when they do.") }
                 h("div", "mt-row") { h("button", "mt-btn", click = a.toLobby) { t("Back") } }
             }
             else -> h("form", "mt-lobby") {
@@ -214,13 +265,46 @@ fun roomPage(s: RoomState, a: RoomActions, ctx: Ctx): E = h("div", "mt mt-solo")
                     if (s.saver) h("p", "mt-hint") { t("Data saver: you\u2019ll hear everyone and see shared screens, but not cameras. Best on a weak or costly connection.") }
                 }
                 h("div", "mt-gr") {
+                    if (host && s.held > s.now) h("p", "mt-hint", attrs = mapOf("role" to "status")) { t("Your recording of this meeting is paused. Start again within 10 minutes of leaving and it carries on in the same file.") }
                     h("span", "mt-eyebrow") { t(if (host) "You\u2019re the host" else "You\u2019re invited") }
                     h("h1", "mt-h") { t(title) }
                     if (startsAt != null) whenBox(startsAt, minutes, host, s.now, a)
-                    h("p", "mt-p") { t(if (host) "You\u2019re the host. Joining starts the meeting for everyone with the link." else if (speakers == "invited") "You\u2019ll join as a listener. Raise your hand to ask to speak, and use the chat anytime." else "Check your name, mic and camera, then join.") }
+                    val form = info.optJSONObject("form"); val asks = form != null && !host
+                    h("p", "mt-p") { t(if (host) "You\u2019re the host. Joining starts the meeting for everyone with the link." else if (speakers == "invited") "You\u2019ll join as a listener. Raise your hand to ask to speak, and use the chat anytime." else if (asks) "The host asks for a few details before you join. Then check your mic and camera." else "Check your name, mic and camera, then join.") }
                     h("label", "mt-lab", attrs = mapOf("for" to "mt-name")) { t("Your name") }
                     h("input", "mt-in", attrs = mapOf("id" to "mt-name", "maxlength" to "40", "placeholder" to "How others will see you")).field = Field(s.name, "text", a.name, a.join, "mt-name")
+                    if (asks && form != null) h("div", "mt-asks") {
+                        fun opt(k: String) = form.optString(k)
+                        if (opt("phone") != "off") { h("label", "mt-lab", attrs = mapOf("for" to "mt-phone")) { t("Phone number" + if (opt("phone") == "optional") " (optional)" else "") }
+                            h("input", "mt-in", attrs = mapOf("id" to "mt-phone", "type" to "tel", "maxlength" to "30", "placeholder" to "+234 801 234 5678")).field = Field(s.det["phone"] ?: "", "tel", { a.det("phone", it) }, null, "mt-phone") }
+                        if (opt("email") != "off") { h("label", "mt-lab", attrs = mapOf("for" to "mt-email")) { t("Email" + if (opt("email") == "optional") " (optional)" else "") }
+                            h("input", "mt-in", attrs = mapOf("id" to "mt-email", "type" to "email", "maxlength" to "200", "placeholder" to "you@example.com")).field = Field(s.det["email"] ?: "", "email", { a.det("email", it) }, null, "mt-email") }
+                        if (form.optBoolean("org")) { h("label", "mt-lab", attrs = mapOf("for" to "mt-org")) { t("Organisation or role (optional)") }
+                            h("input", "mt-in", attrs = mapOf("id" to "mt-org", "maxlength" to "100")).field = Field(s.det["org"] ?: "", "text", { a.det("org", it) }, null, "mt-org") }
+                        if (opt("question").isNotEmpty()) { h("label", "mt-lab", attrs = mapOf("for" to "mt-ans")) { t(opt("question") + " (optional)") }
+                            h("input", "mt-in", attrs = mapOf("id" to "mt-ans", "maxlength" to "500")).field = Field(s.det["answer"] ?: "", "text", { a.det("answer", it) }, null, "mt-ans") }
+                        val keep = form.optInt("keep", 0)
+                        h("label", "mt-consent", click = a.consent) { h("input", attrs = mapOf("type" to "checkbox") + if (s.consent) mapOf("checked" to "") else emptyMap())
+                            h("span") { t("Share these details with the host of this meeting. Only the host sees them. They\u2019re kept ${keepWords(keep)}${if (keep != 0) " after the meeting" else ""}, then deleted.") } }
+                    }
                     if (s.error.isNotEmpty()) h("p", "mt-err", attrs = mapOf("role" to "alert")) { t(s.error) }
+                    s.membersOf?.let { mo -> h("div", "mt-asks") {
+                        if (mo.optString("handle").isNotEmpty()) h("a", "mt-btn", click = a.membership) { t("See the membership") }
+                        if (!mo.optBoolean("signedIn")) h("a", "mt-btn", click = a.signIn) { t("Sign in") }
+                    } }
+                    val price = info.optInt("price", 0); val regRequired = info.optBoolean("regRequired")
+                    if (!host && (regRequired || price > 0 || s.needReg)) h("div", "mt-asks") {
+                        h("label", "mt-lab", attrs = mapOf("for" to "mt-entry")) { t(if (s.myEntry.isNotEmpty()) "Your entry code: ${dashed(s.myEntry)}" else "Have an entry code? (from your email)") }
+                        if (s.myEntry.isEmpty()) h("input", "mt-in", attrs = mapOf("id" to "mt-entry", "maxlength" to "12", "autocapitalize" to "characters", "placeholder" to "ABCD-2345")).field = Field(s.entryIn, "caps", a.entry, null, "mt-entry")
+                    }
+                    if (!host && (regRequired || s.needReg) && s.myEntry.isEmpty()) registerBox(s.reg, true, a)
+                    if (s.needTicket || (price > 0 && !host)) h("div", "mt-asks") {
+                        val naira = java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(price)
+                        h("p", "mt-lab") { t("Ticket: \u20a6$naira" + if (s.needTicket) "" else " (if you already have one, just join)") }
+                        h("input", "mt-in", attrs = mapOf("type" to "email", "maxlength" to "200", "placeholder" to "Your email (for your ticket)")).field = Field(s.buyer, "email", a.buyer, null, "mt-buyer")
+                        val off = s.buying || s.name.isBlank() || s.buyer.isBlank()
+                        h("button", "mt-btn", attrs = mapOf("type" to "button") + if (off) mapOf("disabled" to "") else emptyMap(), click = if (off) null else a.buy) { t(if (s.buying) "Opening Paystack\u2026" else "Buy a ticket (\u20a6$naira)") }
+                    }
                     if (host && info.optString("kind") != "one") h("p", "mt-hint") { t("Up to 100 people join free. If more come, you choose whether to let them in: each extra person is billed for every 30 minutes they stay, on one invoice after the meeting. You\u2019ll be told at 80 and 90 people.") }
                     val joining = phase == "joining"
                     h("button", "mt-btn mt-go", attrs = mapOf("type" to "submit") + if (joining) mapOf("disabled" to "") else emptyMap(), click = if (joining) null else a.join) { t(if (joining) "Joining\u2026" else if (host) "Start the meeting" else "Join the meeting") }
