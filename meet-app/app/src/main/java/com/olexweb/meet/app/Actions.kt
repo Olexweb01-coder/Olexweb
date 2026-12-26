@@ -245,7 +245,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
             .joinToString("&") { (k, v) -> k + "=" + java.net.URLEncoder.encode(v, "UTF-8") }
     }
     // ---- the light and dark look (MeetApp.jsx toggleTheme)
-    fun loadTheme() { prefs.getString("meet-theme", null)?.takeIf { it == "light" || it == "dark" }?.let { s.theme = it } }
+    fun loadTheme() { (prefs.getString("meet-theme", null) ?: prefs.getString("theme", null))?.takeIf { it == "light" || it == "dark" }?.let { s.theme = it } }   // "theme": the light/dark choice made in the app before this one
     fun toggleTheme() { val t = if (s.theme == "dark") "light" else "dark"; s.theme = t; prefs.edit().putString("meet-theme", t).apply() }
 
     // ---- the watermark window (Mark.jsx MarkSheet)
