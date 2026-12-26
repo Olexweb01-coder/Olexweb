@@ -932,7 +932,7 @@ private fun MiniView(c: CallState) {
             val s = size.width / 640f
             drawCircle(androidx.compose.ui.graphics.Color(0xFF1F2A1C), 62 * s, androidx.compose.ui.geometry.Offset(320 * s, 165 * s))
             drawContext.canvas.nativeCanvas.drawText(name.trim().take(1).uppercase(), 320 * s, 168 * s + 58 * s * 0.35f, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF8FE36A.toInt(); textSize = 58 * s; textAlign = android.graphics.Paint.Align.CENTER; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 800, false) })
+                color = 0xFF8FE36A.toInt(); textSize = 58 * s; textAlign = android.graphics.Paint.Align.CENTER; typeface = if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 800, false) else android.graphics.Typeface.DEFAULT_BOLD })
         }
         androidx.compose.foundation.layout.Box(Modifier.align(androidx.compose.ui.Alignment.BottomStart).fillMaxWidth().height((48 * k).dp).background(androidx.compose.ui.graphics.Color(0xB30A0B0A))) {
             androidx.compose.foundation.text.BasicText(name, Modifier.align(androidx.compose.ui.Alignment.CenterStart).padding(start = (18 * k).dp),

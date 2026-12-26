@@ -12,27 +12,43 @@ android {
         val site = (project.findProperty("site") as String?) ?: "https://meet.olexweb.com"
         buildConfigField("String", "SITE", "\"$site\"")
         manifestPlaceholders["cleartext"] = if (site.startsWith("http://")) "true" else "false"
-        // a test name while the person tries it: installs beside the current app; takes over com.olexweb.meet at the switch
-        applicationId = "com.olexweb.meet.next"
-        minSdk = 26
+        // the Olexweb Meet app itself: installs over the app people have, keeping their sign-in. The version comes from the
+        // GitHub build (its run number), so every new build installs over the last one, as before.
+        applicationId = "com.olexweb.meet"
+        minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.0-preview4"
+        val code = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
+        versionCode = code
+        versionName = "1.0.$code"
         ndk { abiFilters += (project.findProperty("abis") as String?)?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a") }   // phones (x86_64 for the emulator checks)
     }
     buildFeatures { compose = true; buildConfig = true }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    // java.time on Android 7 too (built in from Android 8)
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17; isCoreLibraryDesugaringEnabled = true }
     kotlinOptions { jvmTarget = "17" }
     testOptions { unitTests { isIncludeAndroidResources = true; all { t -> (project.findProperty("nativeLibs") as String?)?.let { t.systemProperty("java.library.path", it) } } } }
     ndkVersion = "27.2.12479018"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
-    // the test version for the phone: a full-speed build, signed with the build machine's test key (the real key comes at the switch)
-    buildTypes { getByName("release") { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }
+    // signed with the app's own key on GitHub (secrets ANDROID_KEYSTORE + _PASSWORD), as before; without it, the build
+    // machine's test key (checks only: phones won't install that over the real app)
+    signingConfigs { create("app") { System.getenv("APP_KEYSTORE_FILE")?.let { ks ->
+        storeFile = file(ks); storeType = "pkcs12"; storePassword = System.getenv("APP_KEYSTORE_PASSWORD")
+        keyAlias = System.getenv("APP_KEY_ALIAS") ?: "olexweb-meet"; keyPassword = System.getenv("APP_KEYSTORE_PASSWORD") } } }
+    buildTypes { getByName("release") { isMinifyEnabled = false
+        signingConfig = if (System.getenv("APP_KEYSTORE_FILE") != null) signingConfigs.getByName("app") else signingConfigs.getByName("debug") } }
+    // direct: the app from meet.olexweb.com/app.apk, which can update itself. store: for app stores (Google Play,
+    // Uptodown), which update apps themselves, so it has no updater and doesn't ask to install apps.
+    flavorDimensions += "dist"
+    productFlavors {
+        create("direct") { dimension = "dist"; buildConfigField("boolean", "UPDATER", "true") }
+        create("store") { dimension = "dist"; buildConfigField("boolean", "UPDATER", "false") }
+    }
 }
 
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(bom)
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

@@ -1,6 +1,7 @@
 package com.olexweb.meet.app
 
 import android.content.Intent
+import com.olexweb.meet.app.update.Updater
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
@@ -51,7 +52,7 @@ class Main : ComponentActivity() {
         enableEdgeToEdge()
         Fonts.init(assets)
         api = Api(this)
-        com.olexweb.meet.app.notify.Faults.watch(this); com.olexweb.meet.app.notify.Faults.sendWaiting(this, api, "Meet app (new)")
+        com.olexweb.meet.app.notify.Faults.watch(this); com.olexweb.meet.app.notify.Faults.sendWaiting(this, api, "Meet app")
         // a recording left unfinished when the app closed is saved now, so nothing is lost
         kotlin.concurrent.thread { val l = runCatching { com.olexweb.meet.app.call.Recorder.rescue(applicationContext) }.getOrDefault(emptyList()); if (l.isNotEmpty()) runOnUiThread { act.toast("Recording saved to this device: " + l.first()) } }
         act = Actions(this, api, st)
@@ -75,7 +76,7 @@ class Main : ComponentActivity() {
                 when { st.tour.i >= 0 -> act.tourEnd(); st.bell -> st.bell = false; st.notes != null -> act.notesA.close(); st.att != null -> st.att = null; st.mark != null -> st.mark = null; st.del != null -> { if (st.del?.busy != true) st.del = null }; st.bill.one.isNotEmpty() -> st.bill.one = ""; st.prof.edit != null -> st.prof.edit = null; st.prof.banner != null -> st.prof.banner = null; st.sched != null -> st.sched = null; st.newMenu -> st.newMenu = false; st.drawer -> st.drawer = false; else -> st.page = "home" }
             }
             // read here, outside the measured part, so every change redraws the page
-            val h = st.home; val l = st.list; val pg = st.page; val dr = st.drawer; val tt = st.toast; val nm = st.newMenu; val sc = st.sched; val mp = st.morePast; val busy = st.busy; val bell = st.bell; val jt = st.join
+            val upd = st.update; val h = st.home; val l = st.list; val pg = st.page; val dr = st.drawer; val tt = st.toast; val nm = st.newMenu; val sc = st.sched; val mp = st.morePast; val busy = st.busy; val bell = st.bell; val jt = st.join
             val ps = st.pops; ps.queue; ps.news; ps.ann; ps.never; ps.read; ps.msg
             val tr = st.tour; tr.i; tr.box; tr.steps
             val pz = st.paused; pz.text; pz.busy
@@ -109,7 +110,7 @@ class Main : ComponentActivity() {
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
                         morePast = mp, meet = act.meetings, mem = st.mem, toastText = tt, newMenu = nm, setNewMenu = { st.newMenu = it }, askPro = act::askPro,
                         sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, bill = bl, billA = act.billA, leaders = lbs, cmty = cm, comA = act.comA, help = hp, helpA = act.helpA, earn = en, earnA = act.earnA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
-                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA, localNotes = st.localNotes)
+                        bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA, localNotes = st.localNotes, update = upd, doUpdate = { com.olexweb.meet.app.update.Updater.start(this@Main) })
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
                 Page(tree, screen, Modifier.fillMaxSize().imePadding())
@@ -117,7 +118,9 @@ class Main : ComponentActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); if (::act.isInitialized) { lifecycleScope.launch { act.afterPay() }; act.pushResume() } }
+    override fun onResume() { super.onResume(); if (::act.isInitialized) { lifecycleScope.launch { act.afterPay() }; act.pushResume() }
+        // the app from meet.olexweb.com: once a day, is there a newer version? (shown on Home, never during a call)
+        st.update = Updater.offer(this); Updater.check(this) { st.update = Updater.offer(this) } }
     override fun onStop() { super.onStop(); if (::act.isInitialized) act.pushStop() }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
@@ -161,6 +164,12 @@ class Main : ComponentActivity() {
             if (to.host != Uri.parse(api.base).host && to.host?.endsWith("olexweb.com") != true) return
             val code = to.path?.trim('/')?.substringAfterLast('/')?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) }
             if (code != null) act.openMeeting(code) else act.openLink(to.toString())
+            return
+        }
+        // a meeting link (meet.olexweb.com/abc-defg-hjk or /meet/abc-defg-hjk) opened from a message or the browser
+        if (u.scheme == "https" && u.host == "meet.olexweb.com") {
+            val code = u.path?.trim('/')?.substringAfterLast('/')?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) }
+            if (code != null) act.openMeeting(code)
             return
         }
         if (u.scheme == "olexwebmeet" && u.host == "signin") {

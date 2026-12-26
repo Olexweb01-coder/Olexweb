@@ -10,7 +10,11 @@ class Api(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE)
     var base = site
 
-    companion object { var site = com.olexweb.meet.app.BuildConfig.SITE }   // the tests point it at the local copy of the website
+    companion object {
+        var site = com.olexweb.meet.app.BuildConfig.SITE   // the tests point it at the local copy of the website
+        /** the app and its version in every request, as the app before this one said it (the website reads it: lib/meet/appVersion.js) */
+        val AGENT = "OlexwebMeetApp/" + com.olexweb.meet.app.BuildConfig.VERSION_NAME + if (com.olexweb.meet.app.BuildConfig.UPDATER) " (Android; upd)" else " (Android; store)"
+    }
     var token: String?
         get() = prefs.getString("token", null)?.takeIf { it.isNotBlank() }
         set(v) { prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply() }
@@ -21,7 +25,7 @@ class Api(ctx: Context) {
         val c = URL(if (path.startsWith("http")) path else base + path).openConnection() as HttpURLConnection
         c.requestMethod = method; c.connectTimeout = 10000; c.readTimeout = 20000
         c.setRequestProperty("Origin", base)   // Meet only answers its own pages and the app (same origin)
-        c.setRequestProperty("x-olexweb-app", "1")
+        c.setRequestProperty("x-olexweb-app", "1"); c.setRequestProperty("User-Agent", AGENT)
         c.setRequestProperty("Accept", "application/json")
         token?.let { c.setRequestProperty("Cookie", "__Host-meet_sess=$it") }
         if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toString().toByteArray()) } }
@@ -38,7 +42,7 @@ class Api(ctx: Context) {
         val b = "----meet" + System.nanoTime().toString(36)
         val c = URL(base + path).openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.connectTimeout = 10000; c.readTimeout = 120000; c.doOutput = true; c.setChunkedStreamingMode(64 * 1024)
-        c.setRequestProperty("Origin", base); c.setRequestProperty("x-olexweb-app", "1"); c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("Origin", base); c.setRequestProperty("x-olexweb-app", "1"); c.setRequestProperty("User-Agent", AGENT); c.setRequestProperty("Accept", "application/json")
         c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
         token?.let { c.setRequestProperty("Cookie", "__Host-meet_sess=$it") }
         c.outputStream.use { o ->

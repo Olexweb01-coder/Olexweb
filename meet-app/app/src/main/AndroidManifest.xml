@@ -17,22 +17,42 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- to find the phone's web browser for signing in (Android 11+ hides other apps unless asked) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <application android:usesCleartextTraffic="${cleartext}" android:label="Meet (new)" android:theme="@style/Meet" android:supportsRtl="true">
+    <application android:usesCleartextTraffic="${cleartext}" android:label="Olexweb Meet" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@style/Meet" android:supportsRtl="true">
         <activity android:name=".Main" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="olexwebmeet" android:host="signin" />
-
             </intent-filter>
         </activity>
+        <!-- the app's front door keeps the name it had before (MainActivity), so home-screen shortcuts made with the earlier
+             app keep working after the update; it opens the app above -->
+        <activity-alias android:name="com.olexweb.meet.MainActivity" android:targetActivity=".Main" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- meeting links (meet.olexweb.com/abc-defg-hjk) open straight in the app: verified with
+                 meet.olexweb.com/.well-known/assetlinks.json (app/api/meet/assetlinks), as before -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="meet.olexweb.com" android:pathPattern="/...-....-..." />
+                <data android:scheme="https" android:host="meet.olexweb.com" android:pathPattern="/meet/...-....-..." />
+            </intent-filter>
+        </activity-alias>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
         </provider>

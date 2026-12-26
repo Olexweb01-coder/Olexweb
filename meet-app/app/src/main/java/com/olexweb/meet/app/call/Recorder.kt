@@ -218,7 +218,7 @@ class Recorder(private val ctx: Context, val title: String, val audioOnly: Boole
     // ---------- one picture of the stage, laid out like the host's screen ----------
     /** the website draws with Hubot Sans at its normal width (the canvas has no font-stretch) */
     private val faces = HashMap<Int, Typeface>()
-    private fun face(w: Int) = faces.getOrPut(w) { runCatching { Typeface.Builder(ctx.assets, "fonts/hubot.ttf").setFontVariationSettings("'wght' $w").build() }.getOrNull() ?: Typeface.DEFAULT_BOLD }
+    private fun face(w: Int) = faces.getOrPut(w) { if (android.os.Build.VERSION.SDK_INT < 26) return@getOrPut Typeface.DEFAULT_BOLD; runCatching { Typeface.Builder(ctx.assets, "fonts/hubot.ttf").setFontVariationSettings("'wght' $w").build() }.getOrNull() ?: Typeface.DEFAULT_BOLD }
     private fun paint(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c }
     private fun draw() {
         val s = surface ?: return; val st = stage?.invoke()

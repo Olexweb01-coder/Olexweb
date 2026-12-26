@@ -66,6 +66,7 @@ object Phone {
     }
 
     private fun channels(c: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return   // Android 7 has no channels: every notification simply shows
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
         for ((id, name) in KINDS) nm.createNotificationChannel(NotificationChannel(id, name, if (id == "reminder") NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT))
     }

@@ -77,7 +77,7 @@ object BoxPaint {
     fun drawShadows(c: Canvas, rect: RectF, s: Spec) {
         if (s.shadows.none { !it.inset && it.color ushr 24 != 0 }) return
         // the browser never draws an outer shadow under the box itself (a see-through box shows what's behind, not its shadow)
-        c.save(); c.clipOutPath(path(rect, s))
+        c.save(); if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(path(rect, s)) else @Suppress("DEPRECATION") c.clipPath(path(rect, s), android.graphics.Region.Op.DIFFERENCE)
         for (sh in s.shadows.reversed()) {
             if (sh.inset || sh.color ushr 24 == 0) continue
             val r = RectF(rect); r.offset(sh.x * s.density, sh.y * s.density)

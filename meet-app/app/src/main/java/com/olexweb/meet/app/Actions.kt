@@ -490,7 +490,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         askYes = { val p = s.push; p.busy = true
             turnOn { ok -> p.busy = false; if (ok) toast("Done. You’ll get reminders on this phone. Change what you get in Settings.") else toast("Notifications are blocked for Meet on this device. The steps to allow them are on screen."); p.ask = false } },
         askLater = { s.push.ask = false; if (com.olexweb.meet.app.look.Focus.name == "push-yes") com.olexweb.meet.app.look.Focus.name = null },
-        openSettings = { runCatching { act.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, act.packageName)) } },
+        openSettings = { runCatching { act.startActivity(if (android.os.Build.VERSION.SDK_INT >= 26) Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, act.packageName)
+            else Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + act.packageName))) } },
         closeWhy = { s.push.why = false })
 
     // ---- Settings (HelpPage.jsx SettingsPage)
