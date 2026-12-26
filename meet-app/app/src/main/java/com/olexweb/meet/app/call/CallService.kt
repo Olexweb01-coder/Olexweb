@@ -32,6 +32,8 @@ class CallService : Service() {
     companion object {
         const val CHANNEL = "call"
         const val ID = 7
+        /** a call is on (no app update is offered or installed meanwhile) */
+        @Volatile var inCall = false; private set
         private var lastTitle: String? = null
         fun start(c: Context, title: String?, cam: Boolean) {
             val i = Intent(c, CallService::class.java).putExtra("title", title ?: "").putExtra("cam", cam)
@@ -62,6 +64,7 @@ class CallService : Service() {
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        inCall = true
         intent?.getStringExtra("title")?.let { lastTitle = it }
         val title = lastTitle?.ifEmpty { null } ?: "Olexweb Meet"
         val n = notification(title)
@@ -145,6 +148,7 @@ class CallService : Service() {
 
     @Suppress("DEPRECATION")
     override fun onDestroy() {
+        inCall = false
         runCatching { cpu?.let { if (it.isHeld) it.release() } }
         runCatching { wifi?.let { if (it.isHeld) it.release() } }
         audio?.let { a ->

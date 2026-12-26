@@ -39,6 +39,8 @@ class AppState {
     val mem = MemoryState()
     var bell by mutableStateOf(false)
     var join by mutableStateOf("")
+    /** a newer version of the app is ready (Updater) */
+    var update by mutableStateOf<String?>(null)
     val pops = com.olexweb.meet.app.screens.PopState()
     val tour = com.olexweb.meet.app.screens.TourState()
     val paused = com.olexweb.meet.app.screens.PausedState()

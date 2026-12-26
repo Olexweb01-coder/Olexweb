@@ -38,6 +38,8 @@ class Ctx(
     val paused: PausedState = PausedState(), val appeal: () -> Unit = {},
     val push: PushState? = null, val pushA: PushActions = PushActions(),
     val localNotes: Set<String> = emptySet(),
+    /** the app downloaded from meet.olexweb.com: a newer version is ready (its line, e.g. "Version 1.0.60 · 28 MB. You stay signed in.") */
+    val update: String? = null, val doUpdate: () -> Unit = {},
 )
 
 internal fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k)
@@ -199,6 +201,12 @@ fun E.home(ctx: Ctx, now: Date = Date()) {
     val winners = comm.optJSONObject("spotlight")?.optJSONObject("winners")?.let { w -> w.keys().asSequence().mapNotNull { w.optJSONObject(it) }.toList() } ?: emptyList()
     h("div", "wrap") {
         joinBox(ctx, "search joinm")
+        // the app's own update, as the app before this one showed it (never during a call)
+        ctx.update?.let { line -> h("section", "card") {
+            h("h3") { t("A new version of Meet is ready") }
+            h("p", "dim") { t(line) }
+            h("button", "btn", style = mapOf("margin-top" to "12px"), click = ctx.doUpdate) { t("Update") }
+        } }
         h("section", "hello") {
             h("div", style = mapOf("position" to "relative", "z-index" to "1", "min-width" to "0")) {
                 h("h1") { t("$hello, $first") }
