@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -213,7 +214,7 @@ class Meeting : ComponentActivity() {
             if (mini && c != null) { MiniView(c); return@setContent }
             BackHandler(enabled = true) { if (c != null) { if (c.zoom.full) full(c, false) else if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
             LaunchedEffect(Unit) { while (true) { delay(30_000); rs.now = System.currentTimeMillis() } }
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
                 val screen = Screen(maxWidth.value, maxHeight.value)
                 val ctx = Ctx(null, emptyList(), theme)
                 val tree = if (c != null) { readCall(c); callPage(c, callActions(c), ctx) } else { readRoom(); roomPage(rs, roomActions(), ctx) }

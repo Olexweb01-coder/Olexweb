@@ -8,6 +8,10 @@ android {
     namespace = "com.olexweb.meet.app"
     compileSdk = 35
     defaultConfig {
+        // the website the app talks to: meet.olexweb.com, or the local copy for checks on the emulator (-Psite=http://10.0.2.2:3100)
+        val site = (project.findProperty("site") as String?) ?: "https://meet.olexweb.com"
+        buildConfigField("String", "SITE", "\"$site\"")
+        manifestPlaceholders["cleartext"] = if (site.startsWith("http://")) "true" else "false"
         // a test name while the person tries it: installs beside the current app; takes over com.olexweb.meet at the switch
         applicationId = "com.olexweb.meet.next"
         minSdk = 26

@@ -10,7 +10,7 @@ class Api(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE)
     var base = site
 
-    companion object { var site = "https://meet.olexweb.com" }   // the tests point it at the local copy of the website
+    companion object { var site = com.olexweb.meet.app.BuildConfig.SITE }   // the tests point it at the local copy of the website
     var token: String?
         get() = prefs.getString("token", null)?.takeIf { it.isNotBlank() }
         set(v) { prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply() }

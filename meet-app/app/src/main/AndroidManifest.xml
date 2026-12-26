@@ -19,7 +19,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <application android:label="Meet (new)" android:theme="@style/Meet" android:supportsRtl="true">
+    <application android:usesCleartextTraffic="${cleartext}" android:label="Meet (new)" android:theme="@style/Meet" android:supportsRtl="true">
         <activity android:name=".Main" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,7 +101,7 @@ class Main : ComponentActivity() {
             val pushReady = h != null && ps.queue.isEmpty() && ps.news == null && ps.ann == "" && pg != "settings" && tr.i < 0
             LaunchedEffect(pushReady) { if (pushReady) act.pushCheck() }
             LaunchedEffect(pg) { if (pg == "settings") act.loadPush() }
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
                 val screen = Screen(maxWidth.value, maxHeight.value); tr.vw = screen.width; tr.vh = screen.height
                 val tree = if (inside) {
                     val ctx = Ctx(h, l, th, toggleTheme = act::toggleTheme, nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else if (p == "whatsnew") act.whatsNew() else st.page = p },

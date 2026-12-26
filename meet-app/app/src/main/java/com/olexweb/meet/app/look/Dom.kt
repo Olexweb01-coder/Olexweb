@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.Measurable
@@ -342,6 +344,15 @@ private class Item(val s: S) : ParentDataModifier {
  * parents, earlier brothers and sisters, its parent's styles, and what :has() looks for) gets exactly the same styles,
  * so its boxes from last time are kept. Parts holding a typed field or a drawn picture are always styled again.
  */
+/** Typed letters waiting to reach the app (sent once typing pauses, a button is pressed, or the box goes away). */
+object Typing {
+    const val PAUSE_MS = 300L
+    private val waiting = LinkedHashMap<Any, () -> Unit>()
+    fun later(box: Any, send: () -> Unit) { waiting[box] = send }
+    fun flush(box: Any) { waiting.remove(box)?.invoke() }
+    fun flush() { if (waiting.isEmpty()) return; val all = waiting.values.toList(); waiting.clear(); all.forEach { it() } }
+}
+
 object StyleMemo {
     @Volatile var off = false
     @JvmField var hits = 0
@@ -638,7 +649,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         m = m.scrollable(androidx.compose.foundation.gestures.rememberScrollableState { dd -> val old = sc.off; sc.off = (old - dd).coerceIn(0f, sc.limit); old - sc.off }, androidx.compose.foundation.gestures.Orientation.Vertical)
         s.e.onScrollEnd?.let { _ -> val k = 8f * d; androidx.compose.runtime.LaunchedEffect(sc) { androidx.compose.runtime.snapshotFlow { sc.laid && sc.limit - sc.off <= k }.collect { if (it) (s.live?.value ?: s.e).onScrollEnd?.invoke() } } }
     } }
-    if (s.e.onClick != null && !hidden) m = m.clickable(interactionSource = src, indication = null) { s.e.onClick?.invoke() }
+    if (s.e.onClick != null && !hidden) m = m.clickable(interactionSource = src, indication = null) { Typing.flush(); s.e.onClick?.invoke() }
     // the content box
     val inset = floatArrayOf(pad[0] + bw[0], pad[1] + bw[1], pad[2] + bw[2], pad[3] + bw[3])
 
@@ -716,21 +727,25 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 drawLine(c, androidx.compose.ui.geometry.Offset(x - 7f * k, y), androidx.compose.ui.geometry.Offset(x, y - 7f * k), 1f * k)
                 drawLine(c, androidx.compose.ui.geometry.Offset(x - 3f * k, y), androidx.compose.ui.geometry.Offset(x, y - 3f * k), 1f * k) } else m
             val picker = s.e.attrs["type"].let { it == "date" || it == "time" }
+            // a tap anywhere on the box (its padding too) puts the keyboard there, as in the browser
+            val req = remember { androidx.compose.ui.focus.FocusRequester() }
+            val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            val typed = f != null && s.e.tag != "select"
             val m3 = if (picker) m2.drawWithContent { drawContent(); Checkbox.picker(this, st, inset, s.e.attrs["type"] == "time") } else m2
-            Flow(s, inset, if (arrow) m3.drawBehind { Checkbox.arrow(this, st, inset) } else m3) {
+            val m4 = if (typed) m3.pointerInput(Unit) { detectTapGestures { runCatching { req.requestFocus() }; kb?.show() } } else m3
+            Flow(s, inset, if (arrow) m4.drawBehind { Checkbox.arrow(this, st, inset) } else m4) {
                 // Chrome starts a drop-down list's words a little further in (3 px)
                 // a <textarea> is "rows" lines tall (2 by default) and its words wrap
                 val area = s.e.tag == "textarea"
                 val rowsH = if (area) (s.e.attrs["rows"]?.toIntOrNull() ?: 2) * st.lineHeight() else 0f
                 Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp, end = if (arrow) 16.dp else 0.dp) else Modifier)
-                    .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else Modifier)) {
+                    .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else if (typed) Modifier.fillMaxWidth() else Modifier)) {
                     Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
                     // a drop-down list is as wide as its longest choice (each one measured, none of them drawn)
                     s.e.attrs["options"]?.takeIf { s.e.tag == "select" }?.split("\n")?.forEach { o -> if (o != shown) Txt(AnnotatedString(o), st, Modifier.alpha(0f), maxLines = 1, softWrap = false) }
                     if (f != null) {
                         // the typing itself: Android's own text box, see-through, over the drawn text (so the letters stay where the website puts them)
                         val ts = remember(s) { Dom.textStyle(st).copy(color = Color.Transparent) }
-                        val req = remember { androidx.compose.ui.focus.FocusRequester() }
                         if (f.autofocus) androidx.compose.runtime.LaunchedEffect(f.name) { runCatching { req.requestFocus() } }
                         // the caret starts after the words, like the browser's focus()
                         var tfv by remember(f.name) { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
@@ -739,12 +754,17 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         val sent = remember(f.name) { ArrayDeque<String>() }
                         if (tfv.text != value) {
                             val echo = sent.indexOf(value)
-                            if (echo >= 0) repeat(echo + 1) { sent.removeFirst() }   // the app is catching up: keep what is typed
-                            else { sent.clear(); tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it })) }
+                            if (echo >= 0) repeat(echo) { sent.removeFirst() }   // the app is catching up: keep what is typed (older values can't come back)
+                            else { android.util.Log.d("MeetType", "reset ${f.name} '${tfv.text}' -> '$value' sent=$sent"); sent.clear(); tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it })) }
                         } else sent.clear()
+                        androidx.compose.runtime.LaunchedEffect(tfv.text) { kotlinx.coroutines.delay(Typing.PAUSE_MS); Typing.flush(req) }
+                        androidx.compose.runtime.DisposableEffect(f.name) { onDispose { Typing.flush(req) } }
                         androidx.compose.foundation.text.BasicTextField(
-                            tfv, { nv -> val old = tfv.text; tfv = nv
-                                if (nv.text != old) { if (sent.isEmpty()) sent.addLast(value); sent.addLast(nv.text); while (sent.size > 64) sent.removeFirst(); f.onChange(nv.text) } },
+                            tfv, { nv -> val old = tfv.text; android.util.Log.d("MeetType", "ime '${old}' -> '${nv.text}' ${nv.selection}"); tfv = nv
+                                // the app hears about the letters once typing pauses (or a button is pressed): every letter on its own
+                                // would redraw the page under the keyboard, and a slow phone's keyboard then drops letters
+                                if (nv.text != old) { if (sent.isEmpty()) sent.addLast(value); sent.addLast(nv.text); while (sent.size > 64) sent.removeFirst()
+                                    val live = s.live; Typing.later(req) { ((live?.value ?: s.e).field ?: f).onChange(nv.text) } } },
                             Modifier.matchParentSize().focusRequester(req).onFocusChanged { if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
                             textStyle = ts, singleLine = !area,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
@@ -754,7 +774,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                                 autoCorrectEnabled = f.kind != "caps",
                                 keyboardType = when (f.kind) { "email" -> androidx.compose.ui.text.input.KeyboardType.Email; "password" -> androidx.compose.ui.text.input.KeyboardType.Password; "number", "code" -> androidx.compose.ui.text.input.KeyboardType.Number; "tel" -> androidx.compose.ui.text.input.KeyboardType.Phone; else -> androidx.compose.ui.text.input.KeyboardType.Text },
                                 imeAction = if (area) androidx.compose.ui.text.input.ImeAction.Default else if (f.onDone != null) androidx.compose.ui.text.input.ImeAction.Go else androidx.compose.ui.text.input.ImeAction.Next),
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { f.onDone?.invoke() }),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { Typing.flush(); ((s.live?.value ?: s.e).field ?: f).onDone?.invoke() }),
                         )
                     }
                 }
@@ -849,7 +869,9 @@ fun Txt(text: AnnotatedString, st: Style, modifier: Modifier, softWrap: Boolean 
         }
     }
     val deco = remember(st) { Deco.of(st) }
-    Layout({ atoms.forEach { Render(it) } }, modifier.drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])); deco?.let { dc -> with(dc) { lines(r, dy[0]) } } } }, policy)
+    // the words are read out by TalkBack (and found by the checks), as a browser exposes a page's text
+    val said = if (text.isNotBlank()) Modifier.semantics { this.text = text } else Modifier
+    Layout({ atoms.forEach { Render(it) } }, modifier.then(said).drawBehind { last[0]?.let { r -> drawText(r, topLeft = androidx.compose.ui.geometry.Offset(0f, dy[0])); deco?.let { dc -> with(dc) { lines(r, dy[0]) } } } }, policy)
 }
 
 private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Shape {
