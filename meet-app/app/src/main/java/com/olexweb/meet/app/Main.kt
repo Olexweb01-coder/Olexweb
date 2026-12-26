@@ -39,20 +39,16 @@ class Main : ComponentActivity() {
     private val st = AppState()
     private lateinit var act: Actions
     private val sign = SignIn()
-    private val vis = com.olexweb.meet.app.screens.Visitor()
     internal val loaded get() = st.home != null && st.list.isNotEmpty()
     internal val state get() = st          // for the tests
     internal val actions get() = act
     internal val signState get() = sign   // for the speed test
-    internal val visitor get() = vis
 
     override fun onCreate(b: Bundle?) {
         com.olexweb.meet.app.call.Power.app = applicationContext
         super.onCreate(b)
         enableEdgeToEdge()
         Fonts.init(assets)
-        // the front page rises in as you scroll, unless the phone has animations removed (the website does the same for reduced motion)
-        com.olexweb.meet.app.look.Dom.reveal = runCatching { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f) != 0f
         api = Api(this)
         com.olexweb.meet.app.notify.Faults.watch(this); com.olexweb.meet.app.notify.Faults.sendWaiting(this, api, "Meet app (new)")
         // a recording left unfinished when the app closed is saved now, so nothing is lost
@@ -67,22 +63,11 @@ class Main : ComponentActivity() {
         Photos.base = api.base; Photos.cookie = { api.token }
         st.signedIn = api.token != null
         handle(intent)
-        // the window's ✕ closes it over the front page, like the website
-        val actions = SignActions(provider = ::signInOutside, email = ::email, link = { open(it) }, close = { vis.sheet = false })
-        val visA = com.olexweb.meet.app.screens.VisitorActions(signIn = { vis.drawer = false; vis.sheet = true }, join = { Meeting.open(this, it) },
-            page = { p -> open(if (p.startsWith("http")) p else api.base + p) },
-            pickSell = { com.olexweb.meet.app.look.Focus.name = "calc-sell"
-                android.app.AlertDialog.Builder(this).setTitle("What you sell").setSingleChoiceItems(com.olexweb.meet.app.screens.SELL.map { it.second }.toTypedArray(), com.olexweb.meet.app.screens.SELL.indexOfFirst { it.first == vis.sell }) { d, i -> vis.sell = com.olexweb.meet.app.screens.SELL[i].first; d.dismiss() }
-                    .setOnDismissListener { if (com.olexweb.meet.app.look.Focus.name == "calc-sell") com.olexweb.meet.app.look.Focus.name = null }.show() })
+        val actions = SignActions(provider = ::signInOutside, email = ::email, link = { open(it) }, close = { moveTaskToBack(true) })
         setContent {
             val inside = st.signedIn
             LaunchedEffect(inside) { if (inside) load() else providers() }
             LaunchedEffect(sign.wait) { if (sign.wait > 0) { delay(1000); sign.wait-- } }
-            // the front page for visitors (read here, so every change redraws it)
-            val vSheet = vis.sheet; vis.code; vis.find; vis.toast; vis.tab; vis.drawer; vis.sticky; vis.price; vis.sell; vis.pricing; vis.winners
-            LaunchedEffect(vis.toastAt) { if (vis.toastAt > 0) { delay(6000); vis.toast = "" } }
-            com.olexweb.meet.app.look.Dom.onScroll = if (inside) null else { y, max, view, d -> vis.sticky = y > view * 0.9f && view + y < max + view - 400 * d }
-            BackHandler(!inside && (vSheet || vis.drawer)) { if (vis.drawer) vis.drawer = false else vis.sheet = false }
             val toastAt = st.toastAt
             LaunchedEffect(toastAt) { if (toastAt > 0) { delay(6000); st.toast = "" } }
             BackHandler(st.tour.i >= 0 || st.drawer || st.page != "home" || st.sched != null || st.mark != null || st.del != null || st.bill.one.isNotEmpty() || st.prof.edit != null || st.prof.banner != null || st.notes != null || st.att != null || st.newMenu || st.bell) {
@@ -124,7 +109,7 @@ class Main : ComponentActivity() {
                         sched = sc, schedA = if (sc != null) act.sched else null, mark = mk, markA = if (mk != null) act.mark else null, origin = api.base, prof = pf, profA = act.profA, user = st.user, del = dl, setA = act.setA, bill = bl, billA = act.billA, leaders = lbs, cmty = cm, comA = act.comA, help = hp, helpA = act.helpA, earn = en, earnA = act.earnA, notes = ns, notesA = if (ns != null) act.notesA else null, att = at, attA = if (at != null) act.attA else null,
                         bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA, localNotes = st.localNotes)
                     meetApp(ctx, pg, dr) { st.drawer = it }
-                } else com.olexweb.meet.app.screens.visitorScreen(vis, sign, actions, visA)
+                } else signInScreen(sign, actions)
                 Page(tree, screen, Modifier.fillMaxSize())
             }
         }
@@ -143,9 +128,6 @@ class Main : ComponentActivity() {
     }
     private suspend fun providers() {
         withContext(Dispatchers.IO) { runCatching { api.me().optJSONArray("providers").objs() } }.onSuccess { sign.providers = it }
-        // the prices and hosts of the month, as the website's own front page shows them
-        withContext(Dispatchers.IO) { runCatching { api.page("/").takeIf { it.contains("class=\"ms\"") } ?: api.page("/meet") } }.onSuccess { html ->
-            com.olexweb.meet.app.screens.FrontPage.pricing(html)?.let { vis.pricing = it }; vis.winners = com.olexweb.meet.app.screens.FrontPage.winners(html) }
     }
 
     private fun email(body: JSONObject, done: (JSONObject) -> Unit) {
