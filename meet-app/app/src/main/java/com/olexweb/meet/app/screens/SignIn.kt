@@ -111,6 +111,13 @@ fun E.sheet(title: String, onClose: (() -> Unit)?, wide: Boolean = false, body: 
 /** Landing.jsx's sign-in window, which is the app's first screen when nobody is signed in. On the website it opens
  *  inside the public site (Site.jsx's div.ms), whose styles reach into it, so it sits in the same place here. */
 fun signInScreen(s: SignIn, a: SignActions): E = h("div", "ms") { h("div", "ma", attrs = mapOf("data-theme" to "dark", "id" to "meet-app"), style = mapOf("display" to "contents")) {
+    signInSheet(s, a)
+    h("div", "mesh")
+}
+}
+
+/** Landing.jsx: the sign-in window (Sheet) */
+fun E.signInSheet(s: SignIn, a: SignActions) {
     sheet("Sign in to Olexweb Meet", a.close) {
         h("p", "dim", style = mapOf("margin" to "0")) { t("New here? The same buttons create your free account. You need one to host; people joining your meetings never do.") }
         if (s.providers.isNotEmpty()) h("div", "providers") {
@@ -125,6 +132,4 @@ fun signInScreen(s: SignIn, a: SignActions): E = h("div", "ms") { h("div", "ma",
             t(" and "); h("a", click = { a.link("https://olexweb.com/privacy") }) { t("privacy policy") }; t(".")
         }
     }
-    h("div", "mesh")
-}
 }

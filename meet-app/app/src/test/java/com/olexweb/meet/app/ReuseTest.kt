@@ -62,6 +62,12 @@ class ReuseTest {
     @Test fun signedOutTyping() {
         val s = rule.activity.signState
         rule.waitUntil(20000) { s.providers.isNotEmpty() }
+        val v = rule.activity.visitor
+        sameAsFresh("front")
+        for (t in listOf("a", "ab", "abc-defg-hij")) change { v.code = t }
+        change { v.find = "yoga" }; change { v.price = "12000" }; change { v.tab = "church" }; change { v.drawer = true }
+        sameAsFresh("front-changed")
+        change { v.drawer = false }; change { v.sheet = true }
         for (t in listOf("a", "ad", "ade", "ade@x.co")) change { s.email = t }
         change { s.password = "secret12" }; change { s.showPw = true }
         sameAsFresh("signin-typed")

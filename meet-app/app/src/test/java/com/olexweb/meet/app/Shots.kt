@@ -280,8 +280,30 @@ class Shots {
     @Test fun signin() {
         val s = com.olexweb.meet.app.screens.SignIn()
         s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }
-        shotOf("signin") { com.olexweb.meet.app.screens.signInScreen(s, com.olexweb.meet.app.screens.SignActions({}, { _, _ -> }, {})) }
+        shotOf("signin") { visitor(sheet = true, s = s) }
     }
+    /** the front page for visitors, with the prices and hosts of the month the website's own page shows */
+    private val front by lazy { java.net.URL(System.getProperty("site", "http://localhost:3100") + "/meet").readText() }
+    private fun visitor(sheet: Boolean = false, s: com.olexweb.meet.app.screens.SignIn = com.olexweb.meet.app.screens.SignIn(), sticky: Boolean = false): com.olexweb.meet.app.look.E {
+        val v = com.olexweb.meet.app.screens.Visitor(); v.sheet = sheet; v.sticky = sticky
+        com.olexweb.meet.app.screens.FrontPage.pricing(front)?.let { v.pricing = it }; v.winners = com.olexweb.meet.app.screens.FrontPage.winners(front)
+        if (s.providers.isEmpty()) s.providers = listOf("google" to "Google", "linkedin" to "LinkedIn", "github" to "GitHub").map { JSONObject().put("id", it.first).put("name", it.second) }
+        return com.olexweb.meet.app.screens.visitorScreen(v, s, com.olexweb.meet.app.screens.SignActions({}, { _, _ -> }, {}), com.olexweb.meet.app.screens.VisitorActions({}, {}, {}, {}))
+    }
+    private fun land(y: Int) { com.olexweb.meet.app.look.Dom.startScroll = y.toFloat(); moving = 5000; try { shotOf("land-$y") { visitor(sticky = y > 844 * 0.9f && 844 + y < 9228 + 844 - 400) } } finally { com.olexweb.meet.app.look.Dom.startScroll = 0f; moving = null } }
+    @Test fun land0() = land(0)
+    @Test fun land800() = land(800)
+    @Test fun land1600() = land(1600)
+    @Test fun land2400() = land(2400)
+    @Test fun land3200() = land(3200)
+    @Test fun land4000() = land(4000)
+    @Test fun land4800() = land(4800)
+    @Test fun land5600() = land(5600)
+    @Test fun land6400() = land(6400)
+    @Test fun land7200() = land(7200)
+    @Test fun land8000() = land(8000)
+    @Test fun land8800() = land(8800)
+    @Test fun land9228() = land(9228)
 
     /** The pop-ups, with the same made-up home data the website's pictures were taken with (/tmp/fx/pops). */
     private fun pop(fxName: String, ann: String = "", name: String = fxName) = shotOf(name) {

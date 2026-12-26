@@ -55,6 +55,12 @@ class Api(ctx: Context) {
         return json ?: JSONObject()
     }
 
+    /** a page of the website, as a visitor sees it (no sign-in) */
+    fun page(path: String): String {
+        val c = URL(base + path).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 20000
+        return c.inputStream.use { it.readBytes().decodeToString() }
+    }
     fun home() = call("/api/meet/home")
     fun mine() = call("/api/meet/mine", JSONObject().put("action", "list"))
     fun me() = call("/api/meet/me")
