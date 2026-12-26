@@ -46,6 +46,13 @@ object Faults {
                     val lines = trace?.lines()?.filter { it.contains("pc ") || it.startsWith("signal") || it.startsWith("Abort") }?.take(8)?.joinToString("\n") ?: ""
                     out += "Native crash: ${x.description ?: ""}\n$lines"
                 }
+                // "isn't responding": where the app's main thread was busy at that moment (the lines from the app's own code first)
+                for (x in am.getHistoricalProcessExitReasons(null, 0, 5).filter { it.timestamp > seen && it.reason == ApplicationExitInfo.REASON_ANR }) {
+                    val trace = runCatching { x.traceInputStream?.use { s -> String(s.readBytes().take(400000).toByteArray()) } }.getOrNull() ?: ""
+                    val main = trace.substringAfter("\"main\"", "").lines().drop(1).takeWhile { it.isNotBlank() }.filter { it.trimStart().startsWith("at ") }.map { it.trim().removePrefix("at ") }
+                    val ours = main.filter { it.startsWith("com.olexweb") }.take(8)
+                    out += "Not responding: ${x.description ?: ""}\n" + (ours.ifEmpty { main.take(8) }).joinToString("\n") { it.replace("com.olexweb.meet.app.", "") }
+                }
                 am.getHistoricalProcessExitReasons(null, 0, 1).firstOrNull()?.let { prefs.edit().putLong("fault-seen", maxOf(seen, it.timestamp)).apply() }
             }
             val agent = "Meet app ${runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: ""} (Android ${Build.VERSION.RELEASE}; ${Build.MANUFACTURER} ${Build.MODEL})"
