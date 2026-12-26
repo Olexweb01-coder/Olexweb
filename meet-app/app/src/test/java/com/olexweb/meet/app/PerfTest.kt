@@ -49,8 +49,6 @@ class PerfTest {
         println("PERF $name settle " + frames(60))
         println("PERF $name still " + frames(60))
         if (name == "signed-out") {
-            for (k in listOf("a", "ab", "abc")) { rule.runOnUiThread { rule.activity.visitor.code = k }; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); println("PERF $name front typed " + frames(2)) }
-            rule.runOnUiThread { rule.activity.visitor.code = ""; rule.activity.visitor.sheet = true }; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); println("PERF $name sheet opens " + frames(30))
             rule.runOnUiThread { com.olexweb.meet.app.look.Focus.name = "email" }; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); println("PERF $name focused " + frames(30))
             com.olexweb.meet.app.look.Perf.trace = mutableListOf(); rule.runOnUiThread { rule.activity.signState.email = "z" }; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); frames(2)
             com.olexweb.meet.app.look.Perf.trace!!.groupingBy { it }.eachCount().entries.sortedBy { it.key }.forEach { println("TRACE ${it.value} ${it.key}") }; com.olexweb.meet.app.look.Perf.trace = null
