@@ -69,6 +69,10 @@ class Sealer {
     private val derived = ConcurrentHashMap<String, SFrame.Key>()
     private var ctr = (Math.random() * (1L shl 24)).toLong() * (1L shl 24)   // never repeats for this person and key
     val stats = longArrayOf(0, 0, 0, 0)                                    // sealed, opened, dropped, no key
+    /** when something last arrived (and could be opened) on each receiving lane: the engine's guard reads it */
+    val arrived = ConcurrentHashMap<Int, Long>()
+    /** people whose sound came sealed with a key this device doesn't have (the engine asks them for it) */
+    val miss: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun key(kid: Long, raw: ByteArray) { meeting[kid] = raw }
     fun forget(kid: Long) { meeting.remove(kid); derived.keys.removeAll { it.startsWith("$kid:") } }
@@ -92,7 +96,7 @@ class Sealer {
     }
     /** null = drop it (never played as noise) */
     fun open(data: ByteArray, peer: String, video: Boolean, vp8: Boolean, keyFrame: Boolean): ByteArray? {
-        fun read(n: Int): ByteArray? = if (data.size <= n + 17) null else SFrame.open({ kid -> personKey(kid, peer) }, data.copyOfRange(n, data.size), data.copyOfRange(0, n))?.let { data.copyOfRange(0, n) + it }
+        fun read(n: Int): ByteArray? = if (data.size <= n + 17) null else SFrame.open({ kid -> if (!meeting.containsKey(kid)) miss += peer; personKey(kid, peer) }, data.copyOfRange(n, data.size), data.copyOfRange(0, n))?.let { data.copyOfRange(0, n) + it }
         var plain = read(minOf(clear(video, vp8, keyFrame), data.size))
         // some browsers don't say which format a picture is in, so the other side may have left a different start readable
         if (plain == null && video) for (n in listOf(0, if (keyFrame) 10 else 3)) { plain = read(minOf(n, data.size)); if (plain != null) break }

@@ -15,6 +15,13 @@ object Hub {
      * may pass on voices to 2 others; x short names (hid) of devices it can't reach. m = false: no meta at all.
      */
     data class Card(val i: String, val j: Double, val h: Boolean, val c: String?, val v: Double = 0.0, val u: Int? = null, val r: Int = 0, val x: List<Int> = emptyList(), val m: Boolean = true)
+    /** a card from the meeting point's list (or this phone's own) */
+    fun cardOf(o: org.json.JSONObject): Card {
+        val m = o.optJSONObject("m")
+        return Card(o.optString("i"), o.optDouble("j", 0.0), o.opt("h").let { it == true || (it is Number && it.toInt() == 1) }, m?.optString("c")?.ifEmpty { null },
+            m?.optDouble("v", 0.0) ?: 0.0, m?.opt("u")?.let { (it as? Number)?.toDouble()?.takeIf { d -> d % 1.0 == 0.0 && !d.isInfinite() }?.toInt() }, m?.optInt("r") ?: 0,
+            m?.optJSONArray("x")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(), m != null)
+    }
     class Roles(val on: Boolean = false, val tree: Boolean = false, val stuck: Boolean = false,
                 val core: MutableSet<String> = HashSet(), val parent: MutableMap<String, String> = HashMap(), val hubs: MutableSet<String> = HashSet(),
                 val v: Int = 1, val short: Boolean = false, val level: MutableMap<String, Int> = HashMap(), val room: MutableMap<String, Int> = LinkedHashMap())

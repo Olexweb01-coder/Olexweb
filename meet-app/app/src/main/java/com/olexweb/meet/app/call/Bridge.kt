@@ -15,31 +15,63 @@ import kotlinx.coroutines.launch
  * joins the bridge room, where the bridges of all the cells link to each other. The bridge passes on, both ways: the
  * voices of whoever is talking, the cameras and screens people in other cells watch, messages, and the host's signed
  * commands. It opens what it receives and seals it again for the other side, so nothing travels unsealed.
+ * The next in line for the job waits in the bridge room too, linked but passing nothing (its details there say w: 1). When
+ * the bridge leaves or stops answering, it takes over at once and the cell hardly notices.
  */
 internal class Bridge(private val cell: Engine) {
     private var x: Engine? = null
-    private val origin = HashMap<String, String>(); private val active = HashSet<String>(); private val peers = HashSet<String>(); private val wantSent = HashMap<String, String>()
+    private val origin = HashMap<String, String>(); private val active = HashSet<String>(); private val peers = HashMap<String, Engine.Link?>(); private val lost = HashMap<String, Long>()
+    private var on: Boolean? = null; private var waiting = false; private var n = 0; private var missed = 0L; private var looked = 0L; private val wantSent = HashMap<String, String>()
     private var timer: Job? = null
 
     init {
         cell.onOut = { O, m, to -> out(O, m, to) }
-        timer = cell.loop(700) { tick() }
+        timer = cell.loop(300) { n++; if (n % 2 == 0 || (cell.bridgeOver != null && cell.amBridge != on)) tick() else if (waiting) watch() }
     }
     fun stop() { timer?.cancel(); timer = null; close() }
-    private fun close() {
+    internal fun close() {
         val b = x ?: return
         x = null
         b.lentMic = null; b.lentCam = null; b.lentScreen = null   // the cell's own tracks: not the bridge room's to stop
         b.leave("left")
-        cell.ext.clear(); cell.extNeed = null; peers.clear(); active.clear(); wantSent.clear()
+        cell.ext.clear(); cell.extNeed = null; peers.clear(); active.clear(); wantSent.clear(); on = null
         cell.mapFwd()
     }
     private fun tick() {
         if (cell.closed) return stop()
         val ev = cell.info.optJSONObject("event")
-        val want = ev?.optJSONObject("bridge") != null && cell.amBridge && cell.cellCount > 1 && cell.wsUp
-        if (want && x == null) open() else if (!want && x != null && !cell.amBridge) close()
-        if (x != null) sync()
+        val c = cell
+        val line = Hub.carriers(c.cards()).map { it.i }; val next = line.firstOrNull { it != c.bridgeId && c.people.size > 2 }
+        val wait = !c.amBridge && next == c.me && c.people.containsKey(c.bridgeId ?: "")
+        val want = ev?.optJSONObject("bridge") != null && (c.amBridge || wait) && c.cellCount > 1 && c.wsUp
+        waiting = wait; if (wait) watch()
+        if (want && x == null) open() else if (!want && x != null && !c.amBridge) close()
+        if (x != null && on != c.amBridge) turn(c.amBridge)
+        if (x != null && on == true) sync()
+    }
+    /** start (or stop) being the bridge */
+    private fun turn(be: Boolean) {
+        val b = x ?: return; on = be; peers.clear(); active.clear()
+        if (!be) { cell.ext.clear(); cell.extNeed = null; cell.mapFwd() }
+        b.post {
+            if (!be) { b.lentMic = null; b.lentCam = null; b.lentScreen = null; b.state = b.state.copy(mic = false, cam = false, screen = false); b.fillAll(); b.sendStateAll() }
+            b.wait = !be; b.newMeta()
+            if (be) { for (p in b.people.values.toList()) if (!p.remote) b.ctl(p, JSONObject().put("t", "awake")); b.reroute() }   // straight to the others: they start sending now
+        }
+    }
+    /** the bridge isn't answering (asked 3 times a second, no answer for 0.9 s), and my own line is fine: take over, and tell the cell */
+    private fun watch() {
+        val c = cell; if (c.closed || c.amBridge) return
+        val bid = c.bridgeId ?: return
+        val B = c.people[bid]; val L = B?.link; val t = System.currentTimeMillis()
+        if (B == null || L == null || !c.linkUp(B)) { if (B == null || t - (if (missed == 0L) t else missed) < 2500) { if (missed == 0L) missed = t; return } } else {
+            missed = 0
+            if (L.asked == 0L || t - L.asked > 280) { L.asked = t; if (L.askFrom == 0L || L.beat >= L.askFrom || t - looked > 1000) L.askFrom = t; c.say(L, JSONObject().put("t", "hq")) }
+            looked = t
+            if (L.beat >= L.askFrom || t - L.askFrom < 900 || t - c.stalled < 2000) return
+        }
+        if (c.people.values.none { it.id != bid && c.linkUp(it) && t - (it.link?.beat ?: 0L) < 1500 } && !(c.pongAt > t - 6000)) { for (p in c.people.values.toList()) if (c.linkUp(p)) c.say(p.link!!, JSONObject().put("t", "hq")); return }
+        missed = 0; c.tell(bid); c.newBridge(bid, c.me); tick()
     }
     private fun open() {
         val ev = cell.info.getJSONObject("event"); val br = ev.getJSONObject("bridge")
@@ -50,12 +82,13 @@ internal class Bridge(private val cell: Engine) {
         b.onIn = { O, m, to, via -> into(O, m, to, via) }
         b.leftFn = { id -> cell.post { bridgeLeft(id) } }
         x = b
+        on = null; turn(cell.amBridge)
         b.start(false, false)
     }
 
     // ---------- my cell → the other cells ----------
     private fun out(O: String, m0: JSONObject, to: String?) {
-        val b = x ?: return; var m = m0
+        val b = x ?: return; if (on != true) return; var m = m0
         b.post {
             val links = b.people.values.filter { !it.remote && b.linkUp(it) }
             if (to != null) { for (X in links) b.ctl(X, JSONObject().put("t", "via").put("f", O).put("to", to).put("m", m)); return@post }
@@ -75,13 +108,15 @@ internal class Bridge(private val cell: Engine) {
         cell.post {
             if (O == cell.me) return@post
             origin[O] = via
+            if (on != true) return@post                                  // only waiting: the bridge hands it in
             if (to != null) cell.inTo(O, to, m) else cell.inject(O, m)
         }
     }
-    /** another cell's bridge left: its people come back with the next one */
+    /** another cell's bridge left: its people come back with the next one; gone after 15 s without one */
     private fun bridgeLeft(id: String) {
-        for ((O, via) in origin.toList()) if (via == id) { origin.remove(O); cell.dropRemote(O) }
-        cell.dropRemote(id); peers.remove(id)
+        val t = System.currentTimeMillis()
+        for ((O, via) in origin.toList()) if (via == id) { origin.remove(O); lost[O] = t }
+        lost[id] = t; peers.remove(id)
     }
 
     private fun active(m: JSONObject) = Engine.truthy(m.opt("mic")) || Engine.truthy(m.opt("cam")) || Engine.truthy(m.opt("screen")) || Engine.truthy(m.opt("hand"))
@@ -90,6 +125,11 @@ internal class Bridge(private val cell: Engine) {
     // ---------- voices, pictures and wishes, every 0.7 s ----------
     private fun sync() {
         val b = x ?: return; val c = cell
+        val t = System.currentTimeMillis()
+        for ((id, at) in lost.toList()) if (origin.containsKey(id) || b.people[id]?.remote == false) lost.remove(id) else if (t - at > 15_000) { lost.remove(id); c.dropRemote(id) }
+        // who in my cell is doing something: also those who began before this device was the bridge
+        for (O in c.people.values.toList()) { val st = O.lastState; if (!O.remote && st != null && active(O.st) && O.id !in active) out(O.id, st, null) }
+        active.retainAll { c.people.containsKey(it) }
         // both engines are read on their own threads: the cell's side is gathered here, then handed over
         val mine = Triple(if (c.state.mic || c.music) c.micTrack else null, if (c.state.cam) c.myCam else null, if (c.state.screen) c.screenOut else null)
         val hand = c.state.hand
@@ -117,14 +157,14 @@ internal class Bridge(private val cell: Engine) {
             for (p in b.people.values.toList()) if (p.remote && p.id !in keep) b.dropRemote(p.id)
             // a bridge that just arrived hears who in my cell is doing something
             for (X in b.people.values.toList()) {
-                if (X.remote || !b.linkUp(X) || X.id in peers) continue
-                peers += X.id
+                if (X.remote || !b.linkUp(X) || (X.id in peers && peers[X.id] === X.link)) continue
+                peers[X.id] = X.link
                 for ((id, st) in states) b.ctl(X, JSONObject().put("t", "via").put("f", id).put("m", st))
             }
             // the other cells' voices and pictures, handed to my cell (the bridges themselves, and what they pass on)
             val ext = HashMap<String, Engine.Ext>(); val seen = ArrayList<Triple<String, String?, Engine.St>>()
             for (B in b.people.values) {
-                if (B.remote || !b.linkUp(B)) continue
+                if (B.remote || !b.linkUp(B) || B.card.optJSONObject("m")?.has("w") == true) continue    // one that only waits is just a person of its cell
                 val tr = B.link?.tx?.getOrNull(0)?.receiver?.track() as? org.webrtc.AudioTrack
                 ext[B.id] = Engine.Ext(B.mic ?: tr, B.cam, B.screen, B.level); seen += Triple(B.id, B.n, B.st)
             }

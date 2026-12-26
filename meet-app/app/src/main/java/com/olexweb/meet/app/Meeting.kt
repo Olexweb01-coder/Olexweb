@@ -189,6 +189,7 @@ class Meeting : ComponentActivity() {
     private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> val f = askCb; askCb = null; f?.invoke(r.values.all { it }) }
 
     override fun onCreate(b: Bundle?) {
+        com.olexweb.meet.app.call.Power.app = applicationContext
         super.onCreate(b)
         val code = intent.getStringExtra("code")?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) } ?: run { finish(); return }
         live?.let { other -> if (other !== this && other.cs != null) { if (other.rs.code == code) { finish(); return } } }
@@ -420,7 +421,7 @@ class Meeting : ComponentActivity() {
             "video-on" -> toast(c, "Video is on. Everyone can turn on their camera now.")
             "key-warning" -> toast(c, "Warning: $d\u2019s security key isn\u2019t one Olexweb vouched for. Tap the lock at the top for the safety check before sharing anything private.")
             "key-changed" -> toast(c, "$d\u2019s security key changed (they may have rejoined). Compare the safety code again.")
-            "moving" -> toast(c, "Someone can\u2019t connect directly. Moving this call to Olexweb\u2019s servers\u2026")
+            "alone" -> toast(c, "This network is blocking the call. Meet keeps trying. Switching between Wi-Fi and mobile data usually fixes it.")
             "host-back" -> toast(c, "$d (the host) is back.")
             "host-gone" -> toast(c, "The host hasn\u2019t come back yet. The meeting carries on.")
             "mic-lost" -> toast(c, "Your phone stopped the microphone. Tap Unmute to talk again.")
@@ -692,7 +693,7 @@ class Meeting : ComponentActivity() {
             val info = e?.info ?: JSONObject()
             val next = JSONObject(info.toString()); for (key in j.keys()) next.put(key, j.get(key))
             next.put("speaker", j.opt("speaker") ?: info.opt("speaker")); next.put("cohosts", org.json.JSONArray(c.people.filter { it.co }.map { it.id }))
-            c.br?.let { next.put("breakout", it) } ?: next.remove("breakout"); next.put("back", k == 0 && c.inRoom != 0)
+            (if (fromEnded && k == 0) null else c.br)?.let { next.put("breakout", it) } ?: next.remove("breakout"); next.put("back", k == 0 && c.inRoom != 0)
             val me = c.people.firstOrNull { it.me }
             moving = Move(k, me?.mic == true, me?.camOn == true, next, e?.name ?: rs.name)
             if (fromEnded) ended(c, "room") else e?.leave("left")

@@ -12,7 +12,10 @@ import javax.net.ssl.SSLSocketFactory
  * A plain WebSocket (RFC 6455) to the meeting point, like the browser's: text messages in and out, the close code
  * when it ends (4001 joined elsewhere, 4003 removed, 4004 ended, 4009 full; 1006 when the line just dropped).
  */
-class Socket(url: String, private val onOpen: (Socket) -> Unit, private val onText: (Socket, String) -> Unit, private val onClosed: (Socket, Int) -> Unit) {
+/** a line to a meeting point: Cloudflare's (a WebSocket) or Meet's own second one (SitePoint.kt) */
+interface Point { val isOpen: Boolean; fun send(text: String): Boolean; fun close(code: Int, reason: String) }
+
+class Socket(url: String, private val onOpen: (Point) -> Unit, private val onText: (Point, String) -> Unit, private val onClosed: (Point, Int) -> Unit) : Point {
     private val uri = URI(url)
     @Volatile private var out: OutputStream? = null
     @Volatile private var sock: java.net.Socket? = null
@@ -39,6 +42,7 @@ class Socket(url: String, private val onOpen: (Socket) -> Unit, private val onTe
             if (!status.contains(" 101")) throw IllegalStateException(status)
             while (line(inp).isNotEmpty()) {}
             if (done) return
+            ready = true
             onOpen(this)
             val msg = java.io.ByteArrayOutputStream(); var msgOp = 0
             while (!done) {
@@ -80,8 +84,10 @@ class Socket(url: String, private val onOpen: (Socket) -> Unit, private val onTe
         o.write(h.toByteArray() + body); o.flush()
     }
     /** false when the line isn't open */
-    fun send(text: String): Boolean = if (done || out == null) false else runCatching { frame(0x1, text.toByteArray()) }.isSuccess
-    fun close(code: Int, reason: String) {
+    @Volatile private var ready = false
+    override val isOpen get() = ready && !done
+    override fun send(text: String): Boolean = if (done || out == null) false else runCatching { frame(0x1, text.toByteArray()) }.isSuccess
+    override fun close(code: Int, reason: String) {
         if (done) return
         runCatching { frame(0x8, byteArrayOf((code shr 8).toByte(), code.toByte()) + reason.toByteArray()) }
         done = true

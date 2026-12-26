@@ -44,6 +44,7 @@ class Main : ComponentActivity() {
     internal val actions get() = act
 
     override fun onCreate(b: Bundle?) {
+        com.olexweb.meet.app.call.Power.app = applicationContext
         super.onCreate(b)
         enableEdgeToEdge()
         Fonts.init(assets)

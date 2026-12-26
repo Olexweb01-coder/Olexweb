@@ -10,12 +10,7 @@ import java.io.File
 /** Who carries whom by measured speed (rules 2): the same answers as Meet's hub.js for its 99 worked cases. */
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class HubSpeedTest {
-    private fun card(o: JSONObject): Hub.Card {
-        val m = o.optJSONObject("m")
-        return Hub.Card(o.getString("i"), o.getDouble("j"), o.optInt("h") == 1, m?.optString("c")?.ifEmpty { null },
-            m?.optDouble("v", 0.0) ?: 0.0, m?.opt("u")?.let { if (it is Int) it else null }, m?.optInt("r") ?: 0,
-            m?.optJSONArray("x")?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: emptyList(), m != null)
-    }
+    private fun card(o: JSONObject) = Hub.cardOf(o)   // the same reading the phone uses for the meeting point's list
     private fun strs(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
 
     @Test fun sameAsTheBrowser() {
