@@ -944,9 +944,7 @@ private class RadiiShape(val b: BoxPaint.Spec, val inside: Boolean = false) : Sh
 @Composable
 private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composable () -> Unit) {
     val st = s.st
-    // kept while the box and its padding stay the same: a new one each redraw would make Compose measure it (and every box
-    // around it that asked its size) again, so one typed letter re-measured the whole page
-    val policy = remember(s, inset.toList()) { object : androidx.compose.ui.layout.MeasurePolicy {
+    val policy = object : androidx.compose.ui.layout.MeasurePolicy {
     // the sizes a parent asks about before measuring (each one measures everything inside), worked out once per box that
     // can't change by itself (see S.still); what the parent gives it (its width and the like) is part of the question
     private val self = this
@@ -1324,7 +1322,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
             all.sortedWith(compareBy({ layer((it.first.parentData as? Item)?.s) }, { dom[(it.first.parentData as? Item)?.s] ?: 0 })).forEach { (p, x, y) -> p.place(x, y) }
         }
     }
-    } }
+    }
     Layout(content, modifier, policy)
 }
 
