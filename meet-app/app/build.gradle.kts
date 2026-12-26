@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "2.0.0-preview4"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }   // phones
+        ndk { abiFilters += (project.findProperty("abis") as String?)?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a") }   // phones (x86_64 for the emulator checks)
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
