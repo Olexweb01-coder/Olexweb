@@ -49,6 +49,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.ParentDataModifier
@@ -182,6 +183,8 @@ object Dom {
     /** told when the page scrolls: (scrolled px, most px, screen height px, density) */
     var onScroll: ((Float, Float, Float, Float) -> Unit)? = null
     val spots = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.geometry.Rect>()
+    /** where the page sits on the screen (below the status bar), so the boxes found above are in the page's own places */
+    @Volatile var pageAt = androidx.compose.ui.geometry.Offset.Zero
     /** The front page's sections rise in as they scroll into view (.rv, like the website's SiteMotion); off when the phone has animations removed. */
     @Volatile var reveal = false
     /** .rv boxes already shown (by their place in the markup), so they never rise in twice */
@@ -597,7 +600,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     // where the elements a selector asks about are on the screen (the guided tour lights them up)
     val watched = Dom.watch.let { w -> remember(s, w) { w.filter { Css.select(it, s.node) } } }
     if (watched.isNotEmpty()) androidx.compose.runtime.DisposableEffect(watched) { onDispose { watched.forEach { Dom.spots.remove(it) } } }
-    if (watched.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot(); val r = androidx.compose.ui.geometry.Rect(o.x / d, o.y / d, (o.x + c.size.width) / d, (o.y + c.size.height) / d); watched.forEach { k -> if (Dom.spots[k] != r) Dom.spots[k] = r } }
+    if (watched.isNotEmpty()) m = m.onGloballyPositioned { c -> val o = c.positionInRoot() - Dom.pageAt; val r = androidx.compose.ui.geometry.Rect(o.x / d, o.y / d, (o.x + c.size.width) / d, (o.y + c.size.height) / d); watched.forEach { k -> if (Dom.spots[k] != r) Dom.spots[k] = r } }
     // visibility:hidden keeps its place but draws nothing; a "visibility 0s <delay>" transition waits that long first (a panel sliding away)
     val hide = st["visibility"] == "hidden"
     val hideAfter = if (hide) st["transition"]?.let { t -> Regex("visibility\\s+[\\d.]+m?s\\s+(?:[a-z-]+\\s+)?([\\d.]+)(m?s)").find(t)?.let { val v = it.groupValues[1].toFloat(); if (it.groupValues[2] == "ms") v.toLong() else (v * 1000).toLong() } } ?: 0L else 0L
@@ -1450,7 +1453,7 @@ fun PageRender(body: S, modifier: Modifier = Modifier) {
             .verticalScroll(scroll)) { androidx.compose.runtime.CompositionLocalProvider(LocalStickies provides sticks) { Render(body, Modifier.padding(start = mg[3].dp, top = mg[0].dp, end = mg[1].dp, bottom = mg[2].dp)) } }
         sticks.at.forEach { (k, v) -> StickyOver(k, v, sticks, blurred, if (under >= 0) behind else Modifier) }
         fixed.forEachIndexed { i, it -> if (it.z >= 0) androidx.compose.runtime.key(it.path) { Render(it, Modifier.then(Item(it)).then(if (i < under) behind else Modifier)) } }
-    }, modifier) { ms, c ->
+    }, modifier.onPlaced { c -> Dom.pageAt = c.positionInRoot() }) { ms, c ->
         Perf.layouts++
         val w = c.maxWidth.toFloat(); val h = c.maxHeight.toFloat(); viewH[0] = h
         val ps = ms.map { m -> val k = m.parentData as? Item; if (k == null) Triple(m.measure(c), 0, 0) else Abs.place(m, k.s, w, h, 0f, 0f, density) }

@@ -62,7 +62,8 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
 }
 
 @Composable
-fun Page(tree: E, screen: Screen, modifier: Modifier = Modifier) {
+/** [inner]: room kept clear inside the page's colour (the phone's status and navigation bars, the keyboard), like a browser's page sits between its bars */
+fun Page(tree: E, screen: Screen, modifier: Modifier = Modifier, inner: Modifier = Modifier) {
     val body = E("body").also { it.kids += tree }
     // app/layout.js colours the page edge on <html> (style="background-color:#0a0b0a"); Meet's light look overrides it
     val inline = mapOf("background-color" to "#0a0b0a")
@@ -72,5 +73,5 @@ fun Page(tree: E, screen: Screen, modifier: Modifier = Modifier) {
     val styled = if (last[1] == screen) com.olexweb.meet.app.look.Reuse.mergePage(fresh, last[0] as? com.olexweb.meet.app.look.S) else fresh
     last[0] = styled; last[1] = screen
     val canvas = com.olexweb.meet.app.look.Css.of(html, screen, null, inline)["background-color"]?.let { com.olexweb.meet.app.look.CssValue.color(it) }
-    PageRender(styled, if (canvas != null) modifier.background(androidx.compose.ui.graphics.Color(canvas)) else modifier)
+    PageRender(styled, (if (canvas != null) modifier.background(androidx.compose.ui.graphics.Color(canvas)) else modifier).then(inner))
 }

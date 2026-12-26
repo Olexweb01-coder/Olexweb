@@ -17,6 +17,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -216,10 +218,12 @@ class Meeting : ComponentActivity() {
             BackHandler(enabled = true) { if (c != null) { if (c.zoom.full) full(c, false) else if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
             LaunchedEffect(Unit) { while (true) { delay(30_000); rs.now = System.currentTimeMillis() } }
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val screen = Screen(maxWidth.value, maxHeight.value)
+                // the page's screen is what the phone's bars leave, as a browser's is
+                val bars = androidx.compose.foundation.layout.WindowInsets.Companion.systemBars; val dd = androidx.compose.ui.platform.LocalDensity.current
+                val screen = Screen(maxWidth.value, maxHeight.value - (bars.getTop(dd) + bars.getBottom(dd)) / dd.density)
                 val ctx = Ctx(null, emptyList(), theme)
                 val tree = if (c != null) { readCall(c); callPage(c, callActions(c), ctx) } else { readRoom(); roomPage(rs, roomActions(), ctx) }
-                Page(tree, screen, Modifier.fillMaxSize().imePadding())
+                Page(tree, screen, Modifier.fillMaxSize(), inner = Modifier.systemBarsPadding().imePadding())
             }
         }
     }

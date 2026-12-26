@@ -11,6 +11,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -104,7 +106,9 @@ class Main : ComponentActivity() {
             LaunchedEffect(pg) { if (pg == "settings") act.loadPush() }
             // the keyboard shrinks the page, not the screen sizes the styles are worked out for (like a phone browser), so opening it restyles nothing
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val screen = Screen(maxWidth.value, maxHeight.value); tr.vw = screen.width; tr.vh = screen.height
+                // the page's screen is what the phone's bars leave, as a browser's is
+                val bars = androidx.compose.foundation.layout.WindowInsets.Companion.systemBars; val dd = androidx.compose.ui.platform.LocalDensity.current
+                val screen = Screen(maxWidth.value, maxHeight.value - (bars.getTop(dd) + bars.getBottom(dd)) / dd.density); tr.vw = screen.width; tr.vh = screen.height
                 val tree = if (inside) {
                     val ctx = Ctx(h, l, th, toggleTheme = act::toggleTheme, nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else if (p == "whatsnew") act.whatsNew() else st.page = p },
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
@@ -113,7 +117,7 @@ class Main : ComponentActivity() {
                         bell = bell, onBell = act::bell, joinText = jt, setJoin = { st.join = it }, copyLink = act::copyLink, openLink = act::openLink, pops = ps, popA = act.pops, tour = tr, tourA = act.tourA, paused = pz, appeal = act::appeal, push = pu, pushA = act.pushA, localNotes = st.localNotes, update = upd, doUpdate = { com.olexweb.meet.app.update.Updater.start(this@Main) })
                     meetApp(ctx, pg, dr) { st.drawer = it }
                 } else signInScreen(sign, actions)
-                Page(tree, screen, Modifier.fillMaxSize().imePadding())
+                Page(tree, screen, Modifier.fillMaxSize(), inner = Modifier.systemBarsPadding().imePadding())
             }
         }
     }
