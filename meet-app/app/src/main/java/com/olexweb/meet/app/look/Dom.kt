@@ -653,7 +653,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         m = m.scrollable(androidx.compose.foundation.gestures.rememberScrollableState { dd -> val old = sc.off; sc.off = (old - dd).coerceIn(0f, sc.limit); old - sc.off }, androidx.compose.foundation.gestures.Orientation.Vertical)
         s.e.onScrollEnd?.let { _ -> val k = 8f * d; androidx.compose.runtime.LaunchedEffect(sc) { androidx.compose.runtime.snapshotFlow { sc.laid && sc.limit - sc.off <= k }.collect { if (it) (s.live?.value ?: s.e).onScrollEnd?.invoke() } } }
     } }
-    if (s.e.onClick != null && !hidden) m = m.clickable(interactionSource = src, indication = null) { Typing.flush(); s.e.onClick?.invoke() }
+    // pointer-events: none (a see-through cover such as the menu's dimmer while the menu is shut) lets taps through to what is under it
+    if (s.e.onClick != null && !hidden && st["pointer-events"] != "none") m = m.clickable(interactionSource = src, indication = null) { Typing.flush(); s.e.onClick?.invoke() }
     // the content box
     val inset = floatArrayOf(pad[0] + bw[0], pad[1] + bw[1], pad[2] + bw[2], pad[3] + bw[3])
 
@@ -768,12 +769,12 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         if (tfv.text != value) {
                             val echo = sent.indexOf(value)
                             if (echo >= 0) repeat(echo) { sent.removeFirst() }   // the app is catching up: keep what is typed (older values can't come back)
-                            else { android.util.Log.d("MeetType", "reset ${f.name} '${tfv.text}' -> '$value' sent=$sent"); sent.clear(); tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it })) }
+                            else { sent.clear(); tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it })) }
                         } else sent.clear()
                         androidx.compose.runtime.LaunchedEffect(tfv.text) { kotlinx.coroutines.delay(Typing.PAUSE_MS); Typing.flush(req) }
                         androidx.compose.runtime.DisposableEffect(f.name) { onDispose { Typing.flush(req) } }
                         androidx.compose.foundation.text.BasicTextField(
-                            tfv, { nv -> val old = tfv.text; android.util.Log.d("MeetType", "ime '${old}' -> '${nv.text}' ${nv.selection}"); tfv = nv
+                            tfv, { nv -> val old = tfv.text; tfv = nv
                                 // the app hears about the letters once typing pauses (or a button is pressed): every letter on its own
                                 // would redraw the page under the keyboard, and a slow phone's keyboard then drops letters
                                 if (nv.text != old) { if (sent.isEmpty()) sent.addLast(value); sent.addLast(nv.text); while (sent.size > 64) sent.removeFirst()
