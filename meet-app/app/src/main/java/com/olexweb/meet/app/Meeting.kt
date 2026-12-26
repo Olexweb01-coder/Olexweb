@@ -197,13 +197,13 @@ class Meeting : ComponentActivity() {
         super.onCreate(b)
         val code = intent.getStringExtra("code")?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) } ?: run { finish(); return }
         live?.let { other -> if (other !== this && other.cs != null) { if (other.rs.code == code) { finish(); return } } }
-        enableEdgeToEdge()
         Fonts.init(assets)
         Rtc.app = applicationContext
         api = Api(this)
         com.olexweb.meet.app.notify.Faults.watch(this)
         Photos.base = api.base; Photos.cookie = { api.token }
-        theme = prefs.getString("meet-theme", null)?.takeIf { it == "light" || it == "dark" } ?: "dark"
+        theme = (prefs.getString("meet-theme", null) ?: prefs.getString("theme", null))?.takeIf { it == "light" || it == "dark" } ?: "dark"
+        bars(theme == "light")
         rs = RoomState(code)
         rs.name = prefs.getString(SAVED_NAME, "") ?: ""
         fx().let { rs.noise = it.optBoolean("noise", true); rs.blur = it.optBoolean("blur", false) }

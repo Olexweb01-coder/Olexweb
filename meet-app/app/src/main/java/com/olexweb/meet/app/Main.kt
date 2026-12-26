@@ -51,7 +51,7 @@ class Main : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         com.olexweb.meet.app.call.Power.app = applicationContext
         super.onCreate(b)
-        enableEdgeToEdge()
+        bars(false)
         Fonts.init(assets)
         api = Api(this)
         com.olexweb.meet.app.notify.Faults.watch(this); com.olexweb.meet.app.notify.Faults.sendWaiting(this, api, "Meet app")
@@ -84,6 +84,7 @@ class Main : ComponentActivity() {
             val pz = st.paused; pz.text; pz.busy
             val mk = st.mark; mk?.apply { loaded; kind; style; fade; text; src; data; fileName; busy; err }
             val th = st.theme
+            LaunchedEffect(th) { bars(th == "light") }
             val pf = st.prof; pf.edit; pf.banner; pf.busy
             val bl = st.bill; bl.busy; bl.choose; bl.one
             val lbs = st.leaders; lbs.lb; lbs.k

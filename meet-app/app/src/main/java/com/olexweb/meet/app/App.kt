@@ -1,5 +1,6 @@
 package com.olexweb.meet.app
 
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
@@ -74,4 +75,11 @@ fun Page(tree: E, screen: Screen, modifier: Modifier = Modifier, inner: Modifier
     last[0] = styled; last[1] = screen
     val canvas = com.olexweb.meet.app.look.Css.of(html, screen, null, inline)["background-color"]?.let { com.olexweb.meet.app.look.CssValue.color(it) }
     PageRender(styled, (if (canvas != null) modifier.background(androidx.compose.ui.graphics.Color(canvas)) else modifier).then(inner))
+}
+
+/** The phone's own top and bottom bars in the page's colours, their icons readable on it (light icons on the dark look, dark on the light) */
+fun androidx.activity.ComponentActivity.bars(light: Boolean) {
+    val t = android.graphics.Color.TRANSPARENT
+    val style = if (light) androidx.activity.SystemBarStyle.light(t, 0x801b1b1b.toInt()) else androidx.activity.SystemBarStyle.dark(t)
+    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
 }
