@@ -35,6 +35,8 @@ class CallService : Service() {
         /** a call is on (no app update is offered or installed meanwhile) */
         @Volatile var inCall = false; private set
         private var lastTitle: String? = null
+        /** told once the call's notification is showing */
+        @Volatile var whenUp: (() -> Unit)? = null
         fun start(c: Context, title: String?, cam: Boolean) {
             val i = Intent(c, CallService::class.java).putExtra("title", title ?: "").putExtra("cam", cam)
             runCatching { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) }
@@ -82,6 +84,7 @@ class CallService : Service() {
             } else if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or (if (sharing) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0))
             else startForeground(ID, n)
         }.onFailure { runCatching { startForeground(ID, n) } }
+        whenUp?.invoke(); whenUp = null
         if (!started) { started = true; hold(); route() }
         if (shot != null) {   // after startForeground, as Android requires
             val ready = onScreen; onScreen = null; val end = onScreenEnd

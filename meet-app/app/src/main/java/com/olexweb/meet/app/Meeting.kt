@@ -84,6 +84,9 @@ class Meeting : ComponentActivity() {
     internal val room get() = rs          // for the tests
     // a state, so the page switches from the room to the call the moment the call starts (and back when it ends)
     private var cs by androidx.compose.runtime.mutableStateOf<CallState?>(null)
+    // the call page is drawn once the call's notification is up (Android allows it only a few seconds after asking, and a
+    // slow phone busy drawing the page could miss that); until then the room page stays, saying it is joining
+    private var callDrawn by androidx.compose.runtime.mutableStateOf(true)
     private var engine: Engine? = null
     private var files: com.olexweb.meet.app.call.Files? = null
     // FileShare.jsx: pick a file to share; save a received one where the person chooses
@@ -222,7 +225,7 @@ class Meeting : ComponentActivity() {
                 val bars = androidx.compose.foundation.layout.WindowInsets.Companion.systemBars; val dd = androidx.compose.ui.platform.LocalDensity.current
                 val screen = Screen(maxWidth.value, maxHeight.value - (bars.getTop(dd) + bars.getBottom(dd)) / dd.density)
                 val ctx = Ctx(null, emptyList(), theme)
-                val tree = if (c != null) { readCall(c); callPage(c, callActions(c), ctx) } else { readRoom(); roomPage(rs, roomActions(), ctx) }
+                val tree = if (c != null && callDrawn) { readCall(c); callPage(c, callActions(c), ctx) } else { readRoom(); roomPage(rs, roomActions(), ctx) }
                 Page(tree, screen, Modifier.fillMaxSize(), inner = Modifier.systemBarsPadding().imePadding())
             }
         }
@@ -376,9 +379,14 @@ class Meeting : ComponentActivity() {
         c.saver = rs.saver; c.noise = rs.noise; c.blur = rs.blur
         c.inRoom = nextRoom; nextRoom = 0; c.br = info.optJSONObject("breakout"); brSeen = c.br?.optLong("v") ?: 0L; brEnding = false
         monthCarried = 0L; c.monthBytes = month(0)
+        // the call's notification first: Android gives it only a few seconds, and drawing the call page comes after
+        callDrawn = false
+        val draw = Runnable { if (cs === c) callDrawn = true }
+        CallService.whenUp = { runOnUiThread(draw) }
+        window.decorView.postDelayed(draw, 4000)
+        CallService.start(this, title, rs.cam)
         cs = c; live = this
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        CallService.start(this, title, rs.cam)
         val e = Engine(api, info, d, n, rs.code, phoneLike = true, fxNoise = rs.noise) { t, x -> runOnUiThread { onEvent(c, t, x) } }
         engine = e
         files = com.olexweb.meet.app.call.Files(this, e) { l -> runOnUiThread { if (cs === c) c.files = l } }.also { it.start() }
