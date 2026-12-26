@@ -734,9 +734,17 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         if (f.autofocus) androidx.compose.runtime.LaunchedEffect(f.name) { runCatching { req.requestFocus() } }
                         // the caret starts after the words, like the browser's focus()
                         var tfv by remember(f.name) { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
-                        if (tfv.text != value) tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it }))
+                        // what this box has told the app so far: the app's value catches up a little later, and a value it
+                        // already had (an echo from before the latest letters) must never undo letters typed since
+                        val sent = remember(f.name) { ArrayDeque<String>() }
+                        if (tfv.text != value) {
+                            val echo = sent.indexOf(value)
+                            if (echo >= 0) repeat(echo + 1) { sent.removeFirst() }   // the app is catching up: keep what is typed
+                            else { sent.clear(); tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it })) }
+                        } else sent.clear()
                         androidx.compose.foundation.text.BasicTextField(
-                            tfv, { tfv = it; if (it.text != value) f.onChange(it.text) },
+                            tfv, { nv -> val old = tfv.text; tfv = nv
+                                if (nv.text != old) { if (sent.isEmpty()) sent.addLast(value); sent.addLast(nv.text); while (sent.size > 64) sent.removeFirst(); f.onChange(nv.text) } },
                             Modifier.matchParentSize().focusRequester(req).onFocusChanged { if (it.isFocused) Focus.name = f.name else if (Focus.name == f.name) Focus.name = null },
                             textStyle = ts, singleLine = !area,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(st.color() ?: 0xff000000.toInt())),
