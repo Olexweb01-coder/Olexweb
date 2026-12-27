@@ -986,7 +986,9 @@ class Engine(
                 if (L.offerer) return
                 val sdp = unpackSdp(d) ?: return
                 if (!set(L.pc, false, SessionDescription(SessionDescription.Type.OFFER, sdp)) || L.dead) return
-                val all = L.pc.transceivers; val had = L.tx?.size ?: 0
+                val all = L.pc.transceivers; val had = minOf(L.tx?.size ?: 0, all.size)
+                // asking for the list closed the parts held before: the fresh ones take their place
+                if (had > 0) L.tx = all.take(had).toMutableList()
                 if (all.size > had) {
                     val add = all.drop(had).mapIndexed { k, tx -> val i = had + k; tx.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV; prepTx(L, tx, p.id, i == 2) }
                     L.tx = ((L.tx ?: mutableListOf()) + add).toMutableList()
@@ -1162,7 +1164,9 @@ class Engine(
     fun voiceKbps() = if (people.size + 1 <= 10) 28 else if (people.size + 1 <= 25) 20 else 16
     private fun gotTrack(p: Person, t: RtpTransceiver) {
         val L = p.link ?: return; if (L.dead) return
-        val idx = L.pc.transceivers.indexOfFirst { it.mid == t.mid }
+        // found among the link's own parts: asking the connection for its list again would close the ones the link holds
+        val mid = runCatching { t.mid }.getOrNull()
+        val idx = L.tx?.indexOfFirst { x -> runCatching { x.mid }.getOrNull().let { it != null && it == mid } } ?: -1
         if (idx >= 3) { mapFwd(); return }
         if (L.spare) { L.woke = false; return }
         when (idx) { 0 -> p.mic = t.receiver.track() as? AudioTrack; 1 -> p.cam = t.receiver.track() as? VideoTrack; 2 -> p.screen = t.receiver.track() as? VideoTrack }
@@ -1219,8 +1223,8 @@ class Engine(
         for (p in people.values.toList()) {
             val L = lk(p) ?: continue
             if (L.dead) continue
-            // a link closed a moment ago has no parts left to ask: skip it, so the others still get counted
-            val mids = runCatching { L.tx?.map { it.mid } }.getOrNull() ?: continue
+            // a part of a link closed a moment ago can't be asked any more: it is left out, so the rest still gets counted
+            val mids = L.tx?.map { t -> runCatching { t.mid }.getOrNull() } ?: continue
             runCatching { L.pc.getStats { rep ->
                 var lvl = 0.0; val slot = DoubleArray(A); var n = 0L; var inn = 0L; var relayed = false; var room = 0.0
                 for (s in rep.statsMap.values) {
