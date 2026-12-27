@@ -1,0 +1,9 @@
+<resources>
+    <!-- Android 12 and up show a starting screen while the app opens: Meet's dark page colour behind the icon, not white -->
+    <style name="Meet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0a0b0a</item>
+        <item name="android:statusBarColor">#0a0b0a</item>
+        <item name="android:navigationBarColor">#0a0b0a</item>
+        <item name="android:windowSplashScreenBackground">#0a0b0a</item>
+    </style>
+</resources>
