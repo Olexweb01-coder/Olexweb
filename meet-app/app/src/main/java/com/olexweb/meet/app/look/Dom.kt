@@ -1643,7 +1643,6 @@ fun Steady(letters: Int, content: @Composable () -> Unit) {
     val widest = remember { HashMap<Int, Int>() }
     val now = remember { intArrayOf(0) }; now[0] = letters
     val asked = remember { HashMap<Long, Int>() }
-    val last = remember { intArrayOf(0) }
     val policy = remember { object : androidx.compose.ui.layout.MeasurePolicy {
         override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
             val p = ms.map { it.measure(c) }
