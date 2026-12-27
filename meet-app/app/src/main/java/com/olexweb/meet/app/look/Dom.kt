@@ -701,7 +701,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
         s.e.custom != null -> {
             // a picture (photo, logo): it fills its own box and is cut to the box's rounded corners, like <img>
             val shape = remember(s) { RadiiShape(box) }
-            Layout({ (s.live?.value ?: s.e).custom?.invoke(Modifier) }, m.clip(shape)) { ms, c ->
+            // what it draws is never asked its size (a video with its own zoom box can't answer); the box's size comes from the styles
+            Layout({ NoAsk { (s.live?.value ?: s.e).custom?.invoke(Modifier) } }, m.clip(shape)) { ms, c ->
                 val nat = (s.live?.value ?: s.e).nat
                 var w: Int; var h: Int
                 if (nat != null && st["width"] == null && st["height"] == null) {
@@ -1650,14 +1651,30 @@ fun Steady(letters: Int, content: @Composable () -> Unit) {
             // the width it was given: by length, the most it needed (a 1 is narrower than an 8)
             val key = now[0]
             val w = maxOf(w0, widest[key] ?: 0).also { widest[key] = it }.coerceIn(c.minWidth, c.maxWidth)
-            last[0] = w
             return layout(w, h.coerceIn(c.minHeight, c.maxHeight)) { p.forEach { it.place(0, 0) } }
         }
-        private fun once(kind: Int, x: Int, ask: () -> Int): Int { val v = asked.getOrPut(kind.toLong() shl 32 or (x.toLong() and 0xffffffffL)) { ask() }; return if (kind < 2) maxOf(v, last[0]) else v }
+        // asked once for each number of letters (a clock going from 9:59 to 10:00 is asked again)
+        private fun once(kind: Int, x: Int, ask: () -> Int): Int { val v = asked.getOrPut((kind.toLong() * 64 + now[0]) shl 32 or (x.toLong() and 0xffffffffL)) { ask() }; return if (kind < 2) maxOf(v, widest[now[0]] ?: 0) else v }
         override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = once(0, height) { ms.maxOfOrNull { it.minIntrinsicWidth(height) } ?: 0 }
         override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = once(1, height) { ms.maxOfOrNull { it.maxIntrinsicWidth(height) } ?: 0 }
         override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = once(2, width) { ms.maxOfOrNull { it.minIntrinsicHeight(width) } ?: 0 }
         override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = once(3, width) { ms.maxOfOrNull { it.maxIntrinsicHeight(width) } ?: 0 }
+    } }
+    Layout(content, Modifier, policy)
+}
+
+/** Its insides are measured only for real, never asked their size beforehand (the box around them knows its own size) */
+@Composable
+fun NoAsk(content: @Composable () -> Unit) {
+    val policy = remember { object : androidx.compose.ui.layout.MeasurePolicy {
+        override fun androidx.compose.ui.layout.MeasureScope.measure(ms: List<androidx.compose.ui.layout.Measurable>, c: Constraints): androidx.compose.ui.layout.MeasureResult {
+            val p = ms.map { it.measure(c) }
+            return layout(maxOf(c.minWidth, p.maxOfOrNull { it.width } ?: 0), maxOf(c.minHeight, p.maxOfOrNull { it.height } ?: 0)) { p.forEach { it.place(0, 0) } }
+        }
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = 0
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int) = 0
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = 0
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(ms: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int) = 0
     } }
     Layout(content, Modifier, policy)
 }
