@@ -23,6 +23,10 @@ object Fonts {
     @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
     private fun family(file: String, stretch: Float): FontFamily = families.getOrPut("$file@$stretch") {
         val a = assets ?: return@getOrPut FontFamily.Default
+        // Android 7 can't set a font's weight and width itself: it gets ready-made copies (widths 100 and 110, weights 400 to 900), the nearest to what the style asks
+        if (android.os.Build.VERSION.SDK_INT < 26) return@getOrPut FontFamily((100..900 step 10).map { w ->
+            Font("fonts/old/$file-${if (stretch < 105f) 100 else 110}-${(((w + 50) / 100) * 100).coerceIn(400, 900)}.ttf", a, FontWeight(w))
+        })
         FontFamily((100..900 step 10).map { w ->
             Font("fonts/$file.ttf", a, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w.coerceIn(200, 900)), FontVariation.width(stretch.coerceIn(75f, 125f))))
         })
