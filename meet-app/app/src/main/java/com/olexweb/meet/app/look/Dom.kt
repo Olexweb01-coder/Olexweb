@@ -1207,7 +1207,10 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                 }
                 contentW = innerMax; contentH = yAt(rows) - gapRow
             } else {
-                var tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size)
+                // grid-auto-flow: column with no columns set (the people row under a shared screen): one row, a column for each
+                val colsCss = if ((st["grid-auto-flow"] ?: "row").startsWith("column") && (st["grid-template-columns"] ?: "none") == "none" && flow.isNotEmpty())
+                    "repeat(${flow.size}, ${st["grid-auto-columns"]?.takeIf { it != "auto" } ?: "minmax(0,1fr)"})" else st["grid-template-columns"] ?: "none"
+                var tracks = Grid.tracks(colsCss, innerMax, gapCol, fs, dp, flow.size)
                 val n = max(1, tracks.size)
                 // shrink-to-fit (a badge, a floating box): as wide as its content, like the browser
                 var innerMax = innerMax
@@ -1215,7 +1218,7 @@ private fun Flow(s: S, inset: FloatArray, modifier: Modifier, content: @Composab
                     val cols = FloatArray(n)
                     flow.forEachIndexed { idx, (m, k) -> val mg = margins(k); cols[idx % n] = max(cols[idx % n], (childW(k, innerMax) ?: m.maxIntrinsicWidth(Constraints.Infinity).toFloat()) + mg[1] + mg[3]) }
                     val natural = max(cols.sum() + gapCol * (n - 1), (len("min-width", maxW)?.takeIf { it.isFinite() } ?: 0f) - padL - padR)
-                    if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(st["grid-template-columns"] ?: "none", innerMax, gapCol, fs, dp, flow.size) }
+                    if (natural < innerMax) { innerMax = natural; tracks = Grid.tracks(colsCss, innerMax, gapCol, fs, dp, flow.size) }
                 }
                 // a fixed height: the rows share it (one row takes it all, like align-content: normal)
                 val arH = st["aspect-ratio"]?.takeIf { it != "auto" && !innerMax.isInfinite() }?.split("/")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.isNotEmpty() && it[0] > 0f }?.let { p -> (innerMax + padL + padR) * p.getOrElse(1) { 1f } / p[0] }
