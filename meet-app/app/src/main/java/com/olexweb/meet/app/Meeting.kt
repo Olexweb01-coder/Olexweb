@@ -221,9 +221,9 @@ class Meeting : ComponentActivity() {
             BackHandler(enabled = true) { if (c != null) { if (c.zoom.full) full(c, false) else if (c.pop != null) c.pop = null else if (c.panel != null) c.panel = null else c.leaving = true } else finish() }
             LaunchedEffect(Unit) { while (true) { delay(30_000); rs.now = System.currentTimeMillis() } }
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                // the page's screen is what the phone's bars leave, as a browser's is
+                // the page's screen is what the phone's bars leave, as a browser's is (worked out from the phone's own density, so changing the display size restyles it)
                 val bars = androidx.compose.foundation.layout.WindowInsets.Companion.systemBars; val dd = androidx.compose.ui.platform.LocalDensity.current
-                val screen = Screen(maxWidth.value, maxHeight.value - (bars.getTop(dd) + bars.getBottom(dd)) / dd.density)
+                val screen = Screen(constraints.maxWidth / dd.density, (constraints.maxHeight - bars.getTop(dd) - bars.getBottom(dd)) / dd.density)
                 val ctx = Ctx(null, emptyList(), theme)
                 val tree = if (c != null && callDrawn) { readCall(c); callPage(c, callActions(c), ctx) } else { readRoom(); roomPage(rs, roomActions(), ctx) }
                 Page(tree, screen, Modifier.fillMaxSize(), inner = Modifier.systemBarsPadding().imePadding())
