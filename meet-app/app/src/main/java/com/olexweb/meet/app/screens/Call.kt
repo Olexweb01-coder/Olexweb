@@ -428,7 +428,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
                 if (!host) item("mt.close", "Report this meeting", go = a.report)
             }
         }
-        h("button", "mt-c mt-leave", click = a.leave) { i("mt.leave", ""); h("span") { t("Leave") } }
+        h("button", "mt-c mt-leave", click = { if (host) s.leaving = true else a.leave() }) { i("mt.leave", ""); h("span") { t("Leave") } }
     }
 
     if (s.leaving && host) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-label" to "Leave the meeting")) {
