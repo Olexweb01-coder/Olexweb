@@ -2,6 +2,8 @@ package com.olexweb.meet.app
 
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import com.olexweb.meet.app.look.Dom
@@ -82,4 +84,19 @@ fun androidx.activity.ComponentActivity.bars(light: Boolean) {
     val t = android.graphics.Color.TRANSPARENT
     val style = if (light) androidx.activity.SystemBarStyle.light(t, 0x801b1b1b.toInt()) else androidx.activity.SystemBarStyle.dark(t)
     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+}
+
+/** The phone's "Remove animations" (animation scale off): Chrome on Android then tells pages prefers-reduced-motion, so Meet's styles stop their movement. Followed live. */
+@Composable
+fun noMotion(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cr = ctx.contentResolver
+    fun read() = runCatching { android.provider.Settings.Global.getFloat(cr, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    var off by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(read()) }
+    androidx.compose.runtime.DisposableEffect(cr) {
+        val o = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) { override fun onChange(self: Boolean) { off = read() } }
+        runCatching { cr.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, o) }
+        onDispose { runCatching { cr.unregisterContentObserver(o) } }
+    }
+    return off
 }
