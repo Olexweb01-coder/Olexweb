@@ -138,7 +138,13 @@ class Main : ComponentActivity() {
         act.refresh()
     }
     private suspend fun providers() {
-        withContext(Dispatchers.IO) { runCatching { api.me().optJSONArray("providers").objs() } }.onSuccess { sign.providers = it }
+        // asked again until it answers (the phone may still be finding its network as the app opens), so the Google, LinkedIn and GitHub buttons always come
+        var wait = 2000L
+        while (true) {
+            val r = withContext(Dispatchers.IO) { runCatching { api.me().optJSONArray("providers").objs() } }
+            if (r.isSuccess) { sign.providers = r.getOrThrow(); return }
+            kotlinx.coroutines.delay(wait); wait = minOf(wait * 2, 30_000L)
+        }
     }
 
     private fun email(body: JSONObject, done: (JSONObject) -> Unit) {
