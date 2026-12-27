@@ -74,18 +74,52 @@ object BoxPaint {
         p.addRoundRect(r, rr, Path.Direction.CW); return p
     }
 
+    /** A blurred shape. Before Android 9 the phone's fast drawing ignores blur (it would draw a hard-edged shape), so there
+     *  the blur is made once in memory, kept for the next frames, and laid down as a picture. */
+    fun blurred(c: Canvas, path: Path, p: android.graphics.Paint, radius: Float, hole: Path? = null) {
+        if (old(c) == false) { if (radius > 0f) p.maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL); c.drawPath(path, p); return }
+        val b = RectF(); path.computeBounds(b, true)
+        val pad = radius * 2f + (if (p.style == android.graphics.Paint.Style.STROKE) p.strokeWidth else 0f)
+        val w = Math.ceil((b.width() + pad * 2).toDouble()).toInt(); val h = Math.ceil((b.height() + pad * 2).toDouble()).toInt()
+        if (w <= 0 || h <= 0 || w.toLong() * h > 4_000_000L) { if (radius > 0f) p.maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL); c.drawPath(path, p); return }
+        val local = Path(path); local.offset(pad - b.left, pad - b.top)
+        val gap = hole?.let { Path(it).apply { offset(pad - b.left, pad - b.top) } }
+        val key = "$w:$h:$radius:${p.style}:${p.strokeWidth}:" + shapeKey(local) + (gap?.let { ":" + shapeKey(it) } ?: "")
+        val bm = blurs.getOrPut(key) {
+            val m = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ALPHA_8)
+            val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = p.style; strokeWidth = p.strokeWidth; color = -0x1000000; if (radius > 0f) maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
+            val mc = Canvas(m); mc.drawPath(local, q)
+            gap?.let { mc.drawPath(it, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }) }
+            m
+        }
+        val dp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply { color = p.color }
+        c.drawBitmap(bm, b.left - pad, b.top - pad, dp)
+    }
+    /** before Android 9 the fast drawing has no blur and cuts "everything but this shape" down to the box: those are done in memory */
+    private fun old(c: Canvas) = android.os.Build.VERSION.SDK_INT < 28 && c.isHardwareAccelerated
+    private val blurs = object : java.util.LinkedHashMap<String, android.graphics.Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, android.graphics.Bitmap>?) = size > 48 }
+    /** what tells two shapes apart: a few points along their outline */
+    private fun shapeKey(p: Path): String {
+        val pm = android.graphics.PathMeasure(p, true); val len = pm.length; val xy = FloatArray(2); val sb = StringBuilder().append(Math.round(len))
+        for (i in 0 until 16) { pm.getPosTan(len * i / 16f, xy, null); sb.append(',').append(Math.round(xy[0])).append(',').append(Math.round(xy[1])) }
+        return sb.toString()
+    }
+
     fun drawShadows(c: Canvas, rect: RectF, s: Spec) {
         if (s.shadows.none { !it.inset && it.color ushr 24 != 0 }) return
         // the browser never draws an outer shadow under the box itself (a see-through box shows what's behind, not its shadow)
-        c.save(); if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(path(rect, s)) else @Suppress("DEPRECATION") c.clipPath(path(rect, s), android.graphics.Region.Op.DIFFERENCE)
+        val under = path(rect, s); val old = old(c)
+        c.save(); if (!old) { if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(under) else @Suppress("DEPRECATION") c.clipPath(under, android.graphics.Region.Op.DIFFERENCE) }
         for (sh in s.shadows.reversed()) {
             if (sh.inset || sh.color ushr 24 == 0) continue
             val r = RectF(rect); r.offset(sh.x * s.density, sh.y * s.density)
             val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
             p.color = sh.color
-            if (sh.blur > 0) p.maskFilter = BlurMaskFilter(Shadow.radius(sh.blur * s.density / 2), BlurMaskFilter.Blur.NORMAL)
             // spread grows the box and its corners alike
-            c.drawPath(path(r, s, -sh.spread * s.density), p)
+            val sp = path(r, s, -sh.spread * s.density)
+            if (old) blurred(c, sp, p, if (sh.blur > 0) Shadow.radius(sh.blur * s.density / 2) else 0f, hole = under)
+            else if (sh.blur > 0) blurred(c, sp, p, Shadow.radius(sh.blur * s.density / 2)) else c.drawPath(sp, p)
         }
         c.restore()
     }
@@ -114,8 +148,7 @@ object BoxPaint {
         for (sh in s.shadows) if (sh.inset && sh.color ushr 24 != 0) {
             val q = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); q.style = android.graphics.Paint.Style.STROKE
             q.strokeWidth = maxOf(1f, (sh.spread + sh.blur / 2) * s.density) * 2; q.color = sh.color
-            if (sh.blur > 0) q.maskFilter = BlurMaskFilter(Shadow.radius(sh.blur * s.density / 2), BlurMaskFilter.Blur.NORMAL)
-            c.drawPath(clip, q)
+            if (sh.blur > 0) blurred(c, clip, q, Shadow.radius(sh.blur * s.density / 2)) else c.drawPath(clip, q)
         }
         c.restore()
         val w = s.borderWidth
