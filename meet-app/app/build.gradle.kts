@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.olexweb.meet.app"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         // the website the app talks to: meet.olexweb.com, or the local copy for checks on the emulator (-Psite=http://10.0.2.2:3100)
         val site = (project.findProperty("site") as String?) ?: "https://meet.olexweb.com"
@@ -18,7 +18,7 @@ android {
         // GitHub build (its run number), so every new build installs over the last one, as before.
         applicationId = "com.olexweb.meet"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         val code = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
         versionCode = code
         versionName = "1.0.$code"
