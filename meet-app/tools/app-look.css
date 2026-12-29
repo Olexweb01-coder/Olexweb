@@ -1,0 +1,27 @@
+/* Meet's phone app only (the website is unchanged). Comes after Meet's own style sheets. */
+/* the page runs edge to edge: no browser margin round it, so the top bar meets both sides of the screen */
+body{margin:0}
+/* small headings keep a little more room between their words on phone screens */
+.ma h3,.ma h4{letter-spacing:-.005em}
+/* buttons: slim, glassy, in Meet's greens and light grey (no glow) */
+.ma .btn{border-radius:12px;font-weight:600;letter-spacing:0;border:1px solid rgba(255,255,255,.15);background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.04));color:#eef2ea;box-shadow:inset 0 1px 0 rgba(255,255,255,.13)}
+.ma .btn.go,.ma .btn.w{background:linear-gradient(180deg,rgba(143,221,108,.92),rgba(111,194,76,.92));color:#0b1a07;border:1px solid rgba(201,242,181,.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.44)}
+.ma .btn.go::before,.ma .btn.go::after{display:none}
+.ma .btn.sm{height:38px;min-height:38px;padding:0 16px;font-size:14px}
+.ma .btn.quiet{color:#c7cec3}
+/* a meeting's buttons: Start, share, and ⋯ for everything else */
+.ma .mrow.wrap-sm .acts.one,.ma .acts.one{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.ma .mrow.wrap-sm .acts.one>.btn.go,.ma .acts.one .btn.go{flex:1 1 auto;width:auto}
+.ma .mrow.wrap-sm .acts.one>.btn.ibtn,.ma .acts.one .ibtn{width:38px;padding-inline:0;height:38px;flex:0 0 38px;padding:0;display:inline-grid;place-items:center}
+.ma .acts.one .ibtn svg{width:20px;height:20px}
+/* the ⋯ menu, a sheet from the bottom of the screen */
+.ma .msheet-bg{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6)}
+.ma .msheet{position:fixed;left:0;right:0;bottom:0;z-index:91;background:linear-gradient(180deg,#18201a,#111612);border-top:1px solid rgba(255,255,255,.13);border-radius:20px 20px 0 0;padding:8px 0 calc(16px + env(safe-area-inset-bottom))}
+.ma .msheet .grab{width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.2);margin:4px auto 10px}
+.ma .msheet h4{margin:0 20px 2px;font-size:15px;font-weight:600;color:#eef2ea}
+.ma .msheet small{display:block;margin:0 20px 10px;color:#9aa39a;font-size:13px}
+.ma .msheet button{display:flex;align-items:center;gap:14px;width:calc(100% - 24px);margin:2px 12px;padding:13px 8px;border-radius:12px;background:none;border:0;color:#eef2ea;font:inherit;font-size:15px;font-weight:500;text-align:left}
+.ma .msheet button svg{width:20px;height:20px;opacity:.85}
+.ma .msheet hr{border:0;border-top:1px solid rgba(255,255,255,.08);margin:6px 0}
+.ma .msheet .red{color:#ff7a6e}
+.ma .msheet button[disabled]{opacity:.45}

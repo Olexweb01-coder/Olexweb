@@ -20,6 +20,8 @@ class Ctx(
     val toastText: String = "", val newMenu: Boolean = false, val setNewMenu: (Boolean) -> Unit = {}, val askPro: (String) -> Unit = {},
     val overlay: (com.olexweb.meet.app.look.E.() -> Unit)? = null,   // a window over the app
     val sched: Sched? = null, val schedA: SchedActions? = null,
+    /** the meeting whose ⋯ menu is open (phone app only) */
+    val moreFor: JSONObject? = null,
     val mark: MarkState? = null, val markA: MarkActions? = null, val toggleTheme: () -> Unit = {},
     /** The website address the app talks to (the website's location.origin). */
     val origin: String = "http://localhost:3100",

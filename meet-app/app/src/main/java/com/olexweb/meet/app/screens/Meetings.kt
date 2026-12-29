@@ -28,6 +28,8 @@ class MeetingActions(
     val delete: (JSONObject) -> Unit = {},
     val notes: (JSONObject, Boolean) -> Unit = { _, _ -> },
     val attendance: (JSONObject) -> Unit = {},
+    val share: (JSONObject) -> Unit = {},          // the phone's share sheet (phone app only)
+    val more: (JSONObject?) -> Unit = {},          // opens or closes the ⋯ menu for a meeting (phone app only)
 )
 
 /** MeetingsPage.jsx (Meetings, and Recordings and notes), element by element. */
@@ -60,15 +62,11 @@ fun E.meetings(ctx: Ctx, a: MeetingActions, notes: Boolean = false, busy: Boolea
                         (if (m.has("form") && !m.isNull("form") && m.opt("form") != false) " \u00b7 asks for details" else ""))
                 }
             }
-            h("div", "acts") {
+            // phone app: Start, share, and ⋯ (every other action is in the ⋯ menu, nothing left out)
+            h("div", "acts one") {
                 h("a", "btn go sm", click = { a.start(m) }) { t(if (live) "Join" else "Start") }
-                h("button", "btn sm", click = { a.copy(m) }) { t(if (at != null) "Copy invite" else "Copy link") }
-                h("button", "btn sm", click = { a.whatsapp(m) }) { t("WhatsApp") }
-                h("button", "btn sm", click = { a.watermark(m) }) { t("Watermark" + if (locked) " \u00b7 Pro" else "") }
-                if (at != null) h("a", "btn sm", click = { a.flyer(m) }) { t("Flyer") }
-                if (!live) h("button", "btn sm", click = { a.schedule(m) }) { t(if (at != null) "Change" else "Schedule") }
-                h("button", "btn sm quiet", attrs = if (busy) mapOf("disabled" to "") else emptyMap(), click = { if (!busy) a.end(m) }) { t("End") }
-                if (!live) h("button", "btn sm quiet", attrs = if (busy) mapOf("disabled" to "") else emptyMap(), click = { if (!busy) a.delete(m) }) { t("Delete") }
+                h("button", "btn sm ibtn", attrs = mapOf("aria-label" to "Share"), click = { a.share(m) }) { i("app.share") }
+                h("button", "btn sm ibtn", attrs = mapOf("aria-label" to "More"), click = { a.more(m) }) { i("app.more") }
             }
         } else empty("cal", "No meetings yet", "Start one now, or schedule one and share the invite.")
     }
@@ -92,6 +90,7 @@ fun E.meetings(ctx: Ctx, a: MeetingActions, notes: Boolean = false, busy: Boolea
         val more = ctx.morePast
         if (more > 0) h("p", "dim") { t("$more older meeting${if (more == 1) "" else "s"} and ${if (more == 1) "its transcript" else "their transcripts"} are kept for you. Pro shows them all.") }
     }
+    ctx.moreFor?.let { m -> moreSheet(m, a, locked, busy) }
     val mk = ctx.mark; val ma = ctx.markA
     if (mk != null && ma != null) markSheet(mk, locked, ma)
     val sc = ctx.sched; val sa = ctx.schedA
@@ -134,5 +133,26 @@ fun E.memory(h0: JSONObject?, s: MemoryState, go: () -> Unit, open: (JSONObject)
                 }
             }
         } else h("p", "dim") { t("Nothing found for \u201c${s.text.trim()}\u201d. Only meetings with AI notes can be searched.") }
+    }
+}
+
+/** The ⋯ menu of a meeting (phone app only): every action the website shows as buttons, as rows of a bottom sheet. */
+internal fun E.moreSheet(m: JSONObject, a: MeetingActions, locked: Boolean, busy: Boolean) {
+    val live = !m.isNull("startedAt"); val at = iso(m.str("startsAt"))
+    fun pick(go: () -> Unit) = { a.more(null); go() }
+    h("div", "msheet-bg", click = { a.more(null) }) {}
+    h("div", "msheet", attrs = mapOf("role" to "dialog", "aria-label" to m.optString("title"))) {
+        h("div", "grab") {}
+        h("h4") { t(m.optString("title")) }
+        h("small") { t(if (live) "Happening now" else if (at != null) fmt(at) else "Ready when you are") }
+        h("button", click = pick { a.copy(m) }) { i("link"); t(if (at != null) "Copy invite" else "Copy link") }
+        h("button", click = pick { a.whatsapp(m) }) { i("app.wa"); t("Share on WhatsApp") }
+        h("button", click = pick { a.watermark(m) }) { i("app.image"); t("Watermark" + if (locked) " \u00b7 Pro" else "") }
+        if (at != null) h("button", click = pick { a.flyer(m) }) { i("app.image"); t("Flyer") }
+        if (!live) h("button", click = pick { a.schedule(m) }) { i("cal"); t(if (at != null) "Change time or details" else "Schedule") }
+        h("hr") {}
+        val off = if (busy) mapOf("disabled" to "") else emptyMap()
+        h("button", "red", attrs = off, click = if (busy) null else pick { a.end(m) }) { i("app.stop"); t("End meeting") }
+        if (!live) h("button", "red", attrs = off, click = if (busy) null else pick { a.delete(m) }) { i("app.trash"); t("Delete meeting") }
     }
 }

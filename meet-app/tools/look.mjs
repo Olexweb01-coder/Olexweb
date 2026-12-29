@@ -24,6 +24,8 @@ for (const f of walk('components/meet')) {
   const found = [...js.matchAll(/(?:__html:\s*(?:[A-Z_]+\s*\+\s*)?|const\s+[A-Z_]*CSS\s*=\s*)`([^`]*)`/g), ...js.matchAll(/<style>\{'([^']*)'\}<\/style>/g)].map((m) => m[1])
   for (const css of found) if (!css.includes('${') && /\{[^}]*:[^}]*\}/.test(css)) { try { root.append(postcss.parse(css).nodes) } catch (e) { console.error('skipped a style in', f, e.message) } }
 }
+// the app's own touches, after everything of the website's (meet-app/tools/app-look.css): only what a phone app needs
+if (fs.existsSync('meet-app/tools/app-look.css')) root.append(postcss.parse(fs.readFileSync('meet-app/tools/app-look.css', 'utf8')).nodes)
 root.walkRules((r) => {
   let media = '', p = r.parent
   while (p && p.type !== 'root') { if (p.type === 'atrule' && p.name === 'media') media = p.params; if (p.type === 'atrule' && p.name === 'keyframes') return; p = p.parent }
@@ -52,6 +54,13 @@ let ic = '// Written by tools/look.mjs from components/meet/app/icons.jsx. Do no
 const mr = fs.readFileSync('components/meet/MeetRoom.jsx', 'utf8').match(/\nconst I = \{\n(.*?)\n\}\n/s)[1]
 for (const m of mr.matchAll(/^\s*(\w+): <svg[^>]*>(.*?)<\/svg>,?$/gm)) P['mt.' + m[1]] = m[2].replace(/className=/g, 'class=').replace(/([a-z])([A-Z])([a-z]*)=/g, (x, a, b, c) => a + '-' + b.toLowerCase() + c + '=').replace(/ \/>/g, '/>')
 P['mt.back'] = '<path d="M15 5l-7 7 7 7"/>'   // BackButton.jsx
+// the phone app's own drawings: share (to other apps) and More (the ⋯ menu)
+P['app.share'] = '<path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>'
+P['app.more'] = '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'
+P['app.stop'] = '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/>'
+P['app.trash'] = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'
+P['app.image'] = '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15l3-3 3 3 2-2 3 3"/>'
+P['app.wa'] = '<path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"/>'
 ic += Object.entries(P).map(([k, v]) => `        ${kt(k)} to ${kt(v)}`).join(',\n') + '\n    ) }\n}\n'
 fs.writeFileSync(OUT + 'IconData.kt', ic)
 

@@ -23,6 +23,8 @@ class AppState {
     var newMenu by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var sched by mutableStateOf<Sched?>(null)
+    /** the meeting whose ⋯ menu is open */
+    var more by mutableStateOf<org.json.JSONObject?>(null)
     var mark by mutableStateOf<com.olexweb.meet.app.screens.MarkState?>(null)
     val prof = com.olexweb.meet.app.screens.ProfileState()
     val bill = com.olexweb.meet.app.screens.BillState()

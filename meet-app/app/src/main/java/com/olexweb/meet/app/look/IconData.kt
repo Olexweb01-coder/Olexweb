@@ -60,6 +60,12 @@ internal object IconData {
         "mt.blur" to "<circle cx=\"12\" cy=\"9\" r=\"3.5\"/><path d=\"M5.5 20a6.5 6.5 0 0 1 13 0\"/><path d=\"M3 5.5h.01M3 12h.01M3 18.5h.01M21 5.5h.01M21 12h.01M21 18.5h.01\" stroke-width=\"2.6\"/>",
         "mt.pause" to "<rect x=\"7\" y=\"5.5\" width=\"3.5\" height=\"13\" rx=\"1\" class=\"mt-fill\"/><rect x=\"13.5\" y=\"5.5\" width=\"3.5\" height=\"13\" rx=\"1\" class=\"mt-fill\"/>",
         "mt.clock" to "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/>",
-        "mt.back" to "<path d=\"M15 5l-7 7 7 7\"/>"
+        "mt.back" to "<path d=\"M15 5l-7 7 7 7\"/>",
+        "app.share" to "<path d=\"M12 3v12M7 8l5-5 5 5\"/><path d=\"M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6\"/>",
+        "app.more" to "<circle cx=\"5\" cy=\"12\" r=\"1.2\"/><circle cx=\"12\" cy=\"12\" r=\"1.2\"/><circle cx=\"19\" cy=\"12\" r=\"1.2\"/>",
+        "app.stop" to "<circle cx=\"12\" cy=\"12\" r=\"9\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/>",
+        "app.trash" to "<path d=\"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13\"/>",
+        "app.image" to "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M7 15l3-3 3 3 2-2 3 3\"/>",
+        "app.wa" to "<path d=\"M4 20l1.3-3.9A8 8 0 1 1 8 19z\"/>"
     ) }
 }

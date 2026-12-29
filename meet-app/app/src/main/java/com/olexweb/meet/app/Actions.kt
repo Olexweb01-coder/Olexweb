@@ -218,6 +218,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         delete = { m -> confirm(if (!m.isNull("endedAt")) "Delete \u201c${m.optString("title")}\u201d? This can\u2019t be undone." else "Delete \u201c${m.optString("title")}\u201d? Use this for a meeting made by mistake: its link stops working. This can\u2019t be undone.") { change(m, "delete") } },
         notes = { m, make -> notes(m, make) },
         attendance = { attendance(it) },
+        share = { share(waText(it).replace("*", ""), "") },
+        more = { s.more = it },
     )
     private fun change(m: JSONObject, action: String) {
         s.busy = true
