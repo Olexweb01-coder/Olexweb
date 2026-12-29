@@ -8,6 +8,7 @@ import java.net.URL
 /** Talks to Meet the same way the current app does: the sign-in token as Meet's own cookie, Meet's address as origin. */
 class Api(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("olexweb-meet", Context.MODE_PRIVATE)
+    init { Saved.init(ctx.applicationContext) }
     var base = site
 
     companion object {
@@ -17,7 +18,10 @@ class Api(ctx: Context) {
     }
     var token: String?
         get() = prefs.getString("token", null)?.takeIf { it.isNotBlank() }
-        set(v) { prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply() }
+        set(v) {
+            if (v != prefs.getString("token", null)) Saved.forget()   // signed out, or another account: nothing of the last one stays
+            prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply()
+        }
 
     class Fail(val status: Int, val body: JSONObject?) : Exception(body?.optString("error")?.takeIf { it.isNotBlank() } ?: "HTTP $status")
 
@@ -59,7 +63,7 @@ class Api(ctx: Context) {
         return json ?: JSONObject()
     }
 
-    fun home() = call("/api/meet/home")
-    fun mine() = call("/api/meet/mine", JSONObject().put("action", "list"))
-    fun me() = call("/api/meet/me")
+    fun home() = call("/api/meet/home").also { if (token != null) Saved.put("home", it) }
+    fun mine() = call("/api/meet/mine", JSONObject().put("action", "list")).also { if (token != null) Saved.put("mine", it) }
+    fun me() = call("/api/meet/me").also { if (token != null) Saved.put("me", it) }
 }

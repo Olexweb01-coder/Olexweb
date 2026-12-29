@@ -26,6 +26,7 @@ import com.olexweb.meet.app.look.Screen
 import com.olexweb.meet.app.net.Api
 import com.olexweb.meet.app.screens.Ctx
 import com.olexweb.meet.app.screens.Photos
+import com.olexweb.meet.app.net.Saved
 import com.olexweb.meet.app.screens.SignActions
 import com.olexweb.meet.app.screens.SignIn
 import com.olexweb.meet.app.screens.objs
@@ -64,7 +65,7 @@ class Main : ComponentActivity() {
         var allowCb: ((Boolean) -> Unit)? = null
         val allow = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> val f = allowCb; allowCb = null; f?.invoke(ok) }
         act.askNotifications = { done -> if (android.os.Build.VERSION.SDK_INT >= 33 && !com.olexweb.meet.app.notify.Phone.allowed(this)) { allowCb = done; allow.launch(android.Manifest.permission.POST_NOTIFICATIONS) } else done(com.olexweb.meet.app.notify.Phone.allowed(this)) }
-        Photos.base = api.base; Photos.cookie = { api.token }
+        Photos.base = api.base; Photos.cookie = { api.token }; Photos.dir = java.io.File(cacheDir, "pics")
         st.signedIn = api.token != null
         handle(intent)
         val actions = SignActions(provider = ::signInOutside, email = ::email, link = { open(it) }, close = { moveTaskToBack(true) })
@@ -134,6 +135,12 @@ class Main : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
     private suspend fun load() {
+        // what was seen last time shows at once; Meet is asked again behind it
+        if (st.signedIn) withContext(Dispatchers.IO) { listOf(Saved.get("home"), Saved.get("mine"), Saved.get("me")) }.let { (h, l, u) ->
+            if (st.home == null && h != null) st.home = h
+            if (st.list.isEmpty() && l != null) act.showList(l)
+            if (st.user == null) u?.optJSONObject("user")?.let { st.user = it }
+        }
         val h = withContext(Dispatchers.IO) { runCatching { api.home() } }
         h.onSuccess { st.home = it; act.onHome(it) }.onFailure { if (api.token == null) st.signedIn = false }
         if (st.signedIn) withContext(Dispatchers.IO) { runCatching { api.me().optJSONObject("user") } }.onSuccess { st.user = it }

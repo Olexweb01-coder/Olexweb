@@ -204,7 +204,7 @@ class Meeting : ComponentActivity() {
         Rtc.app = applicationContext
         api = Api(this)
         com.olexweb.meet.app.notify.Faults.watch(this)
-        Photos.base = api.base; Photos.cookie = { api.token }
+        Photos.base = api.base; Photos.cookie = { api.token }; Photos.dir = java.io.File(cacheDir, "pics")
         theme = (prefs.getString("meet-theme", null) ?: prefs.getString("theme", null))?.takeIf { it == "light" || it == "dark" } ?: "dark"
         bars(theme == "light")
         rs = RoomState(code)

@@ -153,7 +153,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     fun toast(t: String) { s.toast = t; s.toastAt = System.currentTimeMillis() }
     private fun go(block: suspend () -> Unit) { act.lifecycleScope.launch { runCatching { block() }.onFailure { e -> toast((e as? Api.Fail)?.message ?: "That didn\u2019t work. Try again.") } } }
     private suspend fun call(path: String, body: JSONObject) = withContext(Dispatchers.IO) { api.call(path, body) }
-    suspend fun refresh() { runCatching { withContext(Dispatchers.IO) { api.mine() } }.onSuccess { s.localNotes = com.olexweb.meet.app.call.MakeNotes.waiting(act); s.list = it.optJSONArray("meetings").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i) } }; s.morePast = it.optInt("morePast") } }
+    suspend fun refresh() { runCatching { withContext(Dispatchers.IO) { api.mine() } }.onSuccess { showList(it) } }
+    fun showList(it: JSONObject) { s.localNotes = com.olexweb.meet.app.call.MakeNotes.waiting(act); s.list = it.optJSONArray("meetings").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i) } }; s.morePast = it.optInt("morePast") }
     fun confirm(text: String, yes: () -> Unit) { AlertDialog.Builder(act).setMessage(text).setPositiveButton("OK") { _, _ -> yes() }.setNegativeButton("Cancel", null).show() }
     fun open(url: String) = runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     private fun copyText(t: String) { (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Meet", t)) }
@@ -349,7 +350,10 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
             } })
 
     // ---- Leaderboard (LeadersPage.jsx): the boards read fresh each time the page opens
-    suspend fun loadLeaders() { runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/community?board=10") } }.onSuccess { r -> r.optJSONObject("leaderboard")?.let { s.leaders.lb = it } } }
+    suspend fun loadLeaders() {
+        if (s.leaders.lb == null) withContext(Dispatchers.IO) { com.olexweb.meet.app.net.Saved.get("leaders") }?.let { s.leaders.lb = it }   // the last one at once
+        runCatching { withContext(Dispatchers.IO) { api.call("/api/meet/community?board=10") } }.onSuccess { r -> r.optJSONObject("leaderboard")?.let { s.leaders.lb = it; withContext(Dispatchers.IO) { com.olexweb.meet.app.net.Saved.put("leaders", it) } } }
+    }
 
     // ---- Community (CommunityPage.jsx): each search seen before shows at once and is read again behind it
     private val comSeen = HashMap<String, JSONObject>()
@@ -531,7 +535,7 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     val profA get() = com.olexweb.meet.app.screens.ProfileActions(
         photo = { onPicked = { u -> val p = s.prof; p.busy = "photo"
             act.lifecycleScope.launch { runCatching { val d = withContext(Dispatchers.Default) { shrinkTo(u, 320, 320, 140_000) }; call("/api/meet/home", JSONObject().put("action", "photo").put("data", d)) }
-                .onSuccess { com.olexweb.meet.app.screens.Photos.cache.evictAll(); toast("Photo saved."); reloadHome() }.onFailure { toast(fail2(it)) }; p.busy = "" } }; pickImage() },
+                .onSuccess { com.olexweb.meet.app.screens.Photos.forget(); toast("Photo saved."); reloadHome() }.onFailure { toast(fail2(it)) }; p.busy = "" } }; pickImage() },
         bannerPicture = { onPicked = { u -> val p = s.prof; val b = p.banner
             act.lifecycleScope.launch { runCatching { val d = withContext(Dispatchers.Default) { shrinkTo(u, 1500, 420, 380_000) }
                     p.banner = b?.copy(kind = "image"); p.busy = "banner"
