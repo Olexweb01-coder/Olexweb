@@ -22,6 +22,7 @@ android {
         val code = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
         versionCode = code
         versionName = "1.0.$code"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"   // the checks that run on a phone (src/androidTest)
         ndk { abiFilters += (project.findProperty("abis") as String?)?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a") }   // phones (x86_64 for the emulator checks)
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -62,6 +63,8 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation(bom)
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.39.0")
