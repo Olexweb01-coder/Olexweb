@@ -20,9 +20,9 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '8.14.3' }
       - name: Android parts the app is built with
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" > /dev/null
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-36" > /dev/null
       - name: Build the test copy (test key, test-phone processor)
         run: gradle -p meet-app --no-daemon assembleDirectRelease -Pabis=x86_64 -x lintVitalAnalyzeDirectRelease -x lintVitalReportDirectRelease -x lintVitalDirectRelease
       - uses: actions/upload-artifact@v4
@@ -38,6 +38,7 @@ jobs:
           - { api: 24, target: default }       # Android 7, the oldest the app supports
           - { api: 30, target: default }       # Android 11
           - { api: 35, target: google_apis }   # Android 15
+          - { api: 36, target: default }       # Android 16, what Google Play requires the app to target
     steps:
       - uses: actions/download-artifact@v4
         with: { name: meet-app-test-copy, path: apk }
@@ -97,14 +98,18 @@ jobs:
     # call library as real calls (meet-app/app/src/androidTest/.../SealedCallTest.kt), on a full-speed test phone
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '8.14.3' }
       - name: Android parts the app is built with
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" > /dev/null
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-36" > /dev/null
       - name: Build the app and its call check
         run: gradle -p meet-app --no-daemon assembleDirectDebug assembleDirectDebugAndroidTest -Pabis=x86_64
       - name: Full-speed test phones (KVM)
@@ -114,7 +119,7 @@ jobs:
       - name: Call between two ends, encrypted
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: ${{ matrix.api }}
           target: default
           arch: x86_64
           profile: pixel_4
@@ -132,4 +137,4 @@ jobs:
             grep -q "^OK (1 test)" out/call.txt || { echo "The encrypted call check failed: see Artifacts."; exit 1; }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: meet-app-call, path: out, retention-days: 14 }
+        with: { name: 'meet-app-call-api${{ matrix.api }}', path: out, retention-days: 14 }

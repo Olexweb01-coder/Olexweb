@@ -33,10 +33,10 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - if: steps.ready.outputs.ok == '1'
         uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.9' }
+        with: { gradle-version: '8.14.3' }
       - name: Android parts the app is built with
         if: steps.ready.outputs.ok == '1'
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" > /dev/null
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-36" > /dev/null
       - name: Build and sign
         if: steps.ready.outputs.ok == '1'
         env: { KS: '${{ secrets.ANDROID_KEYSTORE }}', APP_KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}', APP_VERSION_CODE: '${{ github.run_number }}' }
@@ -46,12 +46,17 @@ jobs:
           export APP_KEYSTORE_FILE="$RUNNER_TEMP/app.p12"
           export APP_KEY_ALIAS="$(keytool -list -storetype pkcs12 -keystore "$APP_KEYSTORE_FILE" -storepass "$APP_KEYSTORE_PASSWORD" 2>/dev/null | grep -i 'PrivateKeyEntry' | head -1 | cut -d, -f1)"
           if [ -z "$APP_KEY_ALIAS" ]; then echo "The app key file or its password isn't right."; exit 1; fi
-          gradle -p meet-app --no-daemon assembleDirectRelease assembleStoreRelease -x lintVitalAnalyzeDirectRelease -x lintVitalReportDirectRelease -x lintVitalDirectRelease -x lintVitalAnalyzeStoreRelease -x lintVitalReportStoreRelease -x lintVitalStoreRelease
+          gradle -p meet-app --no-daemon assembleDirectRelease assembleStoreRelease bundleStoreRelease -x lintVitalAnalyzeDirectRelease -x lintVitalReportDirectRelease -x lintVitalDirectRelease -x lintVitalAnalyzeStoreRelease -x lintVitalReportStoreRelease -x lintVitalStoreRelease
           cp meet-app/app/build/outputs/apk/direct/release/app-direct-release.apk "$RUNNER_TEMP/olexweb-meet.apk"
           cp meet-app/app/build/outputs/apk/store/release/app-store-release.apk "$RUNNER_TEMP/olexweb-meet-store.apk"   # for app stores (Uptodown): no updater
+          mkdir -p "$RUNNER_TEMP/play" && cp meet-app/app/build/outputs/bundle/storeRelease/app-store-release.aab "$RUNNER_TEMP/play/olexweb-meet-play-1.0.${{ github.run_number }}.aab"   # for Google Play: no updater
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$BT/apksigner" verify --print-certs "$RUNNER_TEMP/olexweb-meet.apk" | grep -i 'SHA-256' || true
           rm -f "$APP_KEYSTORE_FILE"
+      - name: Keep the Google Play file with this run (uploading it to Play is a separate step by hand)
+        if: steps.ready.outputs.ok == '1'
+        uses: actions/upload-artifact@v4
+        with: { name: google-play-file, path: '${{ runner.temp }}/play', retention-days: 90 }
       - name: Put it on the Releases page as a test version (nobody gets it yet)
         if: steps.ready.outputs.ok == '1'
         env: { GH_TOKEN: '${{ github.token }}', N: '${{ github.run_number }}' }
