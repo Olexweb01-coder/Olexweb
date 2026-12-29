@@ -79,3 +79,57 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'meet-app-phone-api${{ matrix.api }}', path: out, retention-days: 14 }
+  hook:
+    # the call encryption hook (meet-app/app/src/main/cpp/seal.cpp) driven the way the phones' call library drives it, on
+    # 64-bit ARM with the library's own form of function tables (most phones, the Redmi included), 32-bit ARM and x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Android NDK and an ARM processor emulator
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q qemu-user-static
+      - name: Encryption hook on 64-bit ARM, 32-bit ARM and x86_64
+        run: ANDROID_NDK="$ANDROID_HOME/ndk/27.2.12479018" meet-app/tools/abi/run.sh
+  call:
+    # a call inside the app between two ends, encrypted sound and pictures both ways, through the same encryption hook and
+    # call library as real calls (meet-app/app/src/androidTest/.../SealedCallTest.kt), on a full-speed test phone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Android parts the app is built with
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" > /dev/null
+      - name: Build the app and its call check
+        run: gradle -p meet-app --no-daemon assembleDirectDebug assembleDirectDebugAndroidTest -Pabis=x86_64
+      - name: Full-speed test phones (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Call between two ends, encrypted
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_4
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
+          script: |
+            mkdir -p out
+            adb install -r -t meet-app/app/build/outputs/apk/direct/debug/app-direct-debug.apk
+            adb install -r -t meet-app/app/build/outputs/apk/androidTest/direct/debug/app-direct-debug-androidTest.apk
+            adb shell pm grant com.olexweb.meet android.permission.RECORD_AUDIO
+            adb logcat -c
+            adb shell am instrument -w -e class com.olexweb.meet.app.SealedCallTest com.olexweb.meet.test/androidx.test.runner.AndroidJUnitRunner | tee out/call.txt
+            adb logcat -d > out/call-log.txt
+            grep -h "SealedCallTest" out/call-log.txt | tail -3 || true
+            grep -q "^OK (1 test)" out/call.txt || { echo "The encrypted call check failed: see Artifacts."; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: meet-app-call, path: out, retention-days: 14 }
