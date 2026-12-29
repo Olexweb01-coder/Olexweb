@@ -11,6 +11,8 @@ android {
         // the website the app talks to: meet.olexweb.com, or the local copy for checks on the emulator (-Psite=http://10.0.2.2:3100)
         val site = (project.findProperty("site") as String?) ?: "https://meet.olexweb.com"
         buildConfigField("String", "SITE", "\"$site\"")
+        // where updates come from: meet.olexweb.com (another address only for the update checks on the emulator: -Pupd=...)
+        buildConfigField("String", "UPD", "\"${(project.findProperty("upd") as String?) ?: "https://meet.olexweb.com"}\"")
         manifestPlaceholders["cleartext"] = if (site.startsWith("http://")) "true" else "false"
         // the Olexweb Meet app itself: installs over the app people have, keeping their sign-in. The version comes from the
         // GitHub build (its run number), so every new build installs over the last one, as before.

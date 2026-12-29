@@ -2,11 +2,17 @@
 <!-- Only in the app downloaded from meet.olexweb.com: it may install its own updates. Store builds leave this out. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12 and up: Meet may install its own newer version without a second "Install?" window -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <application>
         <provider
             android:name="com.olexweb.meet.app.update.ApkProvider"
             android:authorities="${applicationId}.apk"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <receiver android:name="com.olexweb.meet.app.update.UpdateDone" android:exported="false" />
+        <receiver android:name="com.olexweb.meet.app.update.Updated" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
     </application>
 </manifest>

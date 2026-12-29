@@ -125,9 +125,11 @@ class Main : ComponentActivity() {
     }
 
     override fun onResume() { super.onResume(); if (::act.isInitialized) { lifecycleScope.launch { act.afterPay() }; act.pushResume() }
-        // the app from meet.olexweb.com: once a day, is there a newer version? (shown on Home, never during a call)
-        st.update = Updater.offer(this); Updater.check(this) { st.update = Updater.offer(this) } }
-    override fun onStop() { super.onStop(); if (::act.isInitialized) act.pushStop() }
+        // the app from meet.olexweb.com: each time Meet opens, is there a newer version? (card on Home and an "Update now"
+        // pop-up once per opening, never during a call; nothing once the newest is installed)
+        Updater.opened(this)
+        st.update = Updater.offer(this); Updater.ask(this); Updater.check(this) { st.update = Updater.offer(this); Updater.ask(this) } }
+    override fun onStop() { super.onStop(); if (::act.isInitialized) act.pushStop(); if (!isChangingConfigurations) Updater.asked = false }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
