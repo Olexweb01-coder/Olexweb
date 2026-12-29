@@ -1,0 +1,30 @@
+# Olexweb Meet for Android: gives a tested version to everyone. Run it from Actions → "Android app: make public" → Run
+# workflow, and type the version number the test build printed (the N in 1.0.N). It turns that test version into the
+# newest release: the website's "Get the Android app" button and the app's "new version" card then offer it (within
+# about 10 minutes). It builds nothing and changes no code.
+name: 'Android app: make public'
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: 'The N of version 1.0.N to give to everyone'
+        required: true
+concurrency:
+  group: android-app
+  cancel-in-progress: false
+permissions: { contents: write }
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Make it the newest release
+        env: { GH_TOKEN: '${{ github.token }}', N: '${{ inputs.number }}' }
+        run: |
+          set -e
+          case "$N" in ''|*[!0-9]*) echo "Type only the number, for example 21."; exit 1 ;; esac
+          tag="android-1.0.$N"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx olexweb-meet.apk || { echo "There is no version 1.0.$N with the app file. Nothing was changed."; exit 1; }
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Olexweb Meet for Android 1.0.$N" --prerelease=false --latest \
+            --notes "Download olexweb-meet.apk on your Android phone and open it to install. Or use the Get the Android app button on meet.olexweb.com."
+          echo "Version 1.0.$N is now the newest release. The website and the app offer it within about 10 minutes."
