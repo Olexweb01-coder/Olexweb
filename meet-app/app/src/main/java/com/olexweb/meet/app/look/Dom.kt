@@ -201,7 +201,7 @@ object Dom {
     fun bring(sel: String, screenH: Float): Boolean {
         val r = spots[sel] ?: return false
         val sc = scrollers.filter { val a = it.at; a != null && it.limit > 0f && r.left >= a.left - 1 && r.right <= a.right + 1 }.minByOrNull { it.at!!.width * it.at!!.height } ?: return false
-        val a = sc.at!!; val top = maxOf(a.top, 0f) + 8; val bottom = minOf(a.bottom, screenH) - 8
+        val a = sc.at!!; val top = maxOf(a.top, 0f) + 14; val bottom = minOf(a.bottom, screenH) - 14   // room for the light around it too
         val dy = if (r.bottom > bottom) r.bottom - bottom else if (r.top < top) r.top - top else 0f
         if (dy == 0f) return false
         val to = (sc.off + dy * sc.d).coerceIn(0f, sc.limit); if (to == sc.off) return false

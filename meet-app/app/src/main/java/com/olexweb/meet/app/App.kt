@@ -57,9 +57,10 @@ fun meetApp(ctx: Ctx, page: String, drawer: Boolean = false, onMenu: (Boolean) -
         h("button", "opt", click = { ctx.setNewMenu(false); ctx.openRoom() }) { h("span", "ni bg-v") { i("door") }; h("span") { h("b") { t("Open my room") }; h("br"); h("small") { t("Your own link that never changes") } } }
         h("button", "opt", click = { ctx.setNewMenu(false); ctx.nav("schedule") }) { h("span", "ni bg-o") { i("cal") }; h("span") { h("b") { t("Schedule a meeting") }; h("br"); h("small") { t("Pick a time, share the invite") } } }
     }
-    ctx.pops?.let { pops(ctx.h, it, ctx.popA) }
+    val touring = (ctx.tour?.i ?: -1) >= 0      // while the tour is open, badges and news wait until it ends
+    if (!touring) ctx.pops?.let { pops(ctx.h, it, ctx.popA) }
     ctx.tour?.let { tour(it, ctx.tourA) }
-    ctx.push?.let { if (page != "settings" && ctx.pops?.let { p -> p.queue.isEmpty() && p.news == null && p.ann == "" } != false) pushAsk(it, ctx.pushA) }
+    ctx.push?.let { if (page != "settings" && !touring && ctx.pops?.let { p -> p.queue.isEmpty() && p.news == null && p.ann == "" } != false) pushAsk(it, ctx.pushA) }
     if (ctx.toastText.isNotEmpty()) h("p", "toast", attrs = mapOf("role" to "status")) { t(ctx.toastText) }
     ctx.push?.let { pushWhy(it, ctx.pushA) }
 }
