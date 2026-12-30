@@ -25,10 +25,11 @@ const forScreen = () => ALL.filter((s) => { if (s.menu) return true; const el = 
 let openNow = null                                         // Help's "Take the tour" button calls this
 export function startTour() { if (openNow) openNow() }
 
-export default function Tour({ ready, setDrawer }) {
+export default function Tour({ ready, setDrawer, onOpen }) {
   const [i, setI] = useState(-1), [box, setBox] = useState(null), dir = useRef(1), [STEPS, setSteps] = useState(ALL), [run, setRun] = useState(0)
   // run: starting again while already on the first step (Help's button) still opens the menu and finds the place again
   const begin = () => { dir.current = 1; setSteps(forScreen()); setI(0); setRun((n) => n + 1) }
+  useEffect(() => { if (onOpen) onOpen(i >= 0) }, [i >= 0]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     openNow = () => { setDrawer(false); begin() }
     return () => { openNow = null }

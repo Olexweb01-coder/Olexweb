@@ -31,6 +31,7 @@ export default function MeetApp(props) { return <><MeetAppMain {...props} /><Why
 function MeetAppMain({ user, meetings: initial, pricing, morePast = 0, notice = '' }) {
   const [page, setPage] = useState('home'), [drawer, setDrawer] = useState(false), [theme, setTheme] = useState('dark')
   const [h, setH] = useState(null), [list, setList] = useState(initial || []), [bell, setBell] = useState(false), [toast, setToast] = useState(notice || ''), [newMenu, setNewMenu] = useState(false)
+  const [touring, setTouring] = useState(false)   // while the tour is open, badges and news wait until it ends
   const [queue, setQueue] = useState([]), [news, setNews] = useState(null), [install, setInstall] = useState(null), [ann, setAnn] = useState(null)   // ann: Install 67 (null = not checked yet)
   const load = useCallback(async () => {
     try {
@@ -134,12 +135,12 @@ function MeetAppMain({ user, meetings: initial, pricing, morePast = 0, notice = 
       <button className="opt" onClick={() => { setNewMenu(false); openRoom() }}><span className="ni bg-v"><I n="door" /></span><span><b>Open my room</b><br /><small>Your own link that never changes</small></span></button>
       <button className="opt" onClick={() => { setNewMenu(false); location.hash = 'meetings'; setTimeout(() => window.dispatchEvent(new Event('meet:schedule')), 50) }}><span className="ni bg-o"><I n="cal" /></span><span><b>Schedule a meeting</b><br /><small>Pick a time, share the invite</small></span></button>
     </Sheet> : null}
-    {queue.length ? <Celebrate c={queue[0]} me={me} onClose={closeCelebration} /> : null}
-    {!queue.length && news ? <WhatsNew news={news} onClose={closeNews} /> : null}
+    {queue.length && !touring ? <Celebrate c={queue[0]} me={me} onClose={closeCelebration} /> : null}
+    {!queue.length && !touring && news ? <WhatsNew news={news} onClose={closeNews} /> : null}
     <InstallSteps />
-    {!queue.length && !news && ann ? <Announce all={ann === 'all'} onClose={() => setAnn(false)} onTour={startTour} /> : null}
-    <Tour ready={!!h && !queue.length && !news && ann === false && new Date(h.me.since || 0) >= new Date(ANNOUNCE.newFrom)} setDrawer={setDrawer} />   {/* the tour starts by itself for new accounts; others open it from Help or the update */}
-    <PushAsk ready={!!h && !queue.length && !news && ann === false && page !== 'settings'} waitTour={!!h && new Date(h.me.since || 0) >= new Date(ANNOUNCE.newFrom)} setToast={setToast} />
+    {!queue.length && !touring && !news && ann ? <Announce all={ann === 'all'} onClose={() => setAnn(false)} onTour={startTour} /> : null}
+    <Tour ready={!!h && !queue.length && !news && ann === false && new Date(h.me.since || 0) >= new Date(ANNOUNCE.newFrom)} setDrawer={setDrawer} onOpen={setTouring} />   {/* the tour starts by itself for new accounts; others open it from Help or the update */}
+    <PushAsk ready={!!h && !touring && !queue.length && !news && ann === false && page !== 'settings'} waitTour={!!h && new Date(h.me.since || 0) >= new Date(ANNOUNCE.newFrom)} setToast={setToast} />
     {toast ? <p className="toast" role="status">{toast}</p> : null}
   </div>)
 }
