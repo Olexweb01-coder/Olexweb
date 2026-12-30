@@ -768,15 +768,15 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             // already had (an echo from before the latest letters) must never undo letters typed since
             val sent = if (f != null) remember(f.name) { ArrayDeque<String>() } else null
             if (box != null && sent != null) {
-                val tv = box.value
+                // read without watching: a letter typed redraws only the letters (Typed below), not this whole box
+                val tv = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { box.value }
                 if (tv.text != value) {
                     val echo = sent.indexOf(value)
                     if (echo >= 0) repeat(echo) { sent.removeFirst() }   // the app is catching up: keep what is typed (older values can't come back)
                     else { sent.clear(); box.value = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tv.selection.end, value.length).let { if (it == tv.text.length) value.length else it })) }
                 } else sent.clear()
             }
-            val now = box?.value?.text ?: value
-            val shown = if (f?.kind == "password") "\u2022".repeat(now.length) else now
+            val shown = if (f?.kind == "password") "\u2022".repeat(value.length) else value
             val arrow = s.e.tag == "select" && st["appearance"] != "none"
             // Chrome's date, time and drop-down boxes are a little taller inside than a text box (measured at 15 px: +1.5 and +0.5)
             val extra = when { s.e.tag == "select" -> 0.5f; s.e.attrs["type"] == "date" || s.e.attrs["type"] == "time" || s.e.attrs["type"] == "button" -> 1.5f; else -> 0f } * st.fontSize() / 15f
@@ -810,7 +810,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 Fence(f != null, s) {
                 Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp, end = if (arrow) 16.dp else 0.dp) else Modifier)
                     .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else if (typed) Modifier.fillMaxWidth() else Modifier)) {
-                    Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (now.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
+                    Typed(box, value, f?.kind == "password", s.e.attrs["placeholder"] ?: "", ph, st, area)
                     // a drop-down list is as wide as its longest choice (each one measured, none of them drawn)
                     s.e.attrs["options"]?.takeIf { s.e.tag == "select" }?.split("\n")?.forEach { o -> if (o != shown) Txt(AnnotatedString(o), st, Modifier.alpha(0f), maxLines = 1, softWrap = false) }
                     if (f != null) {
@@ -864,6 +864,14 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             s.after?.let { Render(it, Modifier.then(Item(it))) }
         }
     }
+}
+
+/** The words in an input box: what is typed, the moment it is typed (only this redraws for a letter), or the placeholder. */
+@Composable
+private fun Typed(box: androidx.compose.runtime.MutableState<androidx.compose.ui.text.input.TextFieldValue>?, value: String, password: Boolean, placeholder: String, ph: Style, st: Style, area: Boolean) {
+    val now = box?.value?.text ?: value
+    val shown = if (password) "\u2022".repeat(now.length) else now
+    Txt(AnnotatedString(shown.ifEmpty { placeholder }), if (now.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
 }
 
 /**
