@@ -524,7 +524,7 @@ fun callPage(s: CallState, a: CallActions, ctx: Ctx): E = h("div", "mt mt-in-roo
     if (s.askRec) h("div", "mt-modal", attrs = mapOf("role" to "dialog", "aria-modal" to "true", "aria-labelledby" to "mt-rec-h"), click = { s.askRec = false }) {
         h("div", "mt-card mt-dialog", click = {}) {
             h("h2", "mt-h2", attrs = mapOf("id" to "mt-rec-h")) { t("Record this meeting?") }
-            h("p", "mt-p") { t("Everyone sees that it\u2019s being recorded. When you stop, the file saves to this device and goes nowhere else. Keep this tab open while recording.") }
+            h("p", "mt-p") { t("Everyone sees that it\u2019s being recorded. When you stop, the file saves to this device and goes nowhere else. Keep the call open while recording (the mini window is fine).") }
             val audio = s.audioStart || s.recAudio
             if (s.audioStart) h("p", "mt-hint") { t("This meeting started as an audio call, so it records sound only, as an MP3.") }
             else h("div", "mt-seg", attrs = mapOf("role" to "group", "aria-label" to "What to record")) {
