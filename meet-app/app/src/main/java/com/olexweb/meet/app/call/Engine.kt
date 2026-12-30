@@ -117,6 +117,8 @@ class Engine(
                   val pic: String? = null, val ask: Boolean = false, val rec: String = "", val notes: Boolean = false, val cc: Boolean = false)
 
     inner class Link(val pc: PeerConnection, val s: String, val offerer: Boolean, var spare: Boolean = false) {
+        /** which passed-on voice lanes the hub map lets play (guardSound adds: only while that person's button says unmuted) */
+        var fwdOn: BooleanArray? = null
         var soft = 0L; var hb: DataChannel? = null; var beat = 0L; var offering = 0L; var again: Any? = null
         var let = false; var theirLet = false; var kid = false; var woke: Boolean? = null; var sentN = 0L; var asked = 0L; var askFrom = 0L
         val cands = ArrayList<IceCandidate>(); val out = JSONArray(); var outSoon = false
@@ -826,7 +828,9 @@ class Engine(
         }
         // a voice heard straight from the person is never played a second time through a hub
         for (X in people.values) { val L = X.link ?: continue; val tx = L.tx ?: continue; if (tx.size < 3 + A) continue
-            for (k in 0 until A) { val id = L.rmap?.first?.getOrNull(k); (tx[3 + k].receiver.track() as? AudioTrack)?.setEnabled(id != null && lk(X) != null && !mediaUp(people[id]) && m[id]?.via == X.id) } }
+            val on = BooleanArray(A); L.fwdOn = on
+            for (k in 0 until A) { val id = L.rmap?.first?.getOrNull(k); on[k] = id != null && lk(X) != null && !mediaUp(people[id]) && m[id]?.via == X.id
+                (tx[3 + k].receiver.track() as? AudioTrack)?.setEnabled(on[k] && people[id].let { q -> q?.lastState == null || q.st.mic }) } }
         changed()
     }
     private fun way(p: Person): Int { val L = lk(p) ?: return 0; return if (L.spare) 4 else if (!linkUp(p) || L.badSince != 0L) 1 else if (L.unneeded != 0L) 2 else 3 }
@@ -1177,6 +1181,7 @@ class Engine(
     fun setMic(on: Boolean) = go { setMicNow(on) }
     private fun setMicNow(on: Boolean) {
         if (on && !state.speak) return
+        if (on && held) { heldMic = true; return }      // during a phone call: on again once it ends
         if (on && mic == null) mic = runCatching { Rtc.Mic(noise) }.getOrElse { emit("error", "mic"); return }
         state = state.copy(mic = on)
         Music.voice = on
@@ -1218,7 +1223,37 @@ class Engine(
 
     /** who's talking, data used, links through the relay: one look at each link's numbers, twice a second */
     private var statsN = 0
+    /** twice a second, whatever happened before (joining muted, a reconnect, a new connection, sharing, the app in the
+     *  background): muted means the microphone is off and nothing goes out on my voice lane; and nobody's sound is played
+     *  while their own button says muted. The button and the sound can never disagree. */
+    internal var soundFixes = 0; private set
+    /** a phone call (or its ringing) took the sound: my microphone goes off and nobody is played until it ends; a microphone
+     *  that was on before comes back on by itself */
+    @Volatile var held = false; private set
+    private var heldMic = false
+    fun hold(on: Boolean) = go {
+        if (on == held || closed) return@go
+        held = on
+        if (on) { heldMic = state.mic; if (state.mic) setMicNow(false) } else if (heldMic) { heldMic = false; setMicNow(true) }
+        guardSound(); changed(); emit("hold", on)
+    }
+    internal fun guardSound() {
+        if (!soundOn) {
+            if (mic != null) { runCatching { mic?.stop() }; mic = null; soundFixes++ }
+            for (p in people.values) { val L = p.link ?: continue; if (L.dead) continue; val snd = L.tx?.getOrNull(0)?.sender ?: continue
+                if (runCatching { snd.track() }.getOrNull() != null) { runCatching { snd.setTrack(null, false) }; soundFixes++ } }
+        }
+        for (p in people.values) {
+            // only once their state has come (until then nothing is held back, as before)
+            if (held || p.lastState != null) p.mic?.let { tr -> val want = !held && p.st.mic; if (runCatching { tr.enabled() }.getOrDefault(want) != want) { runCatching { tr.setEnabled(want) } } }
+            val L = p.link ?: continue; val tx = L.tx ?: continue; val on = L.fwdOn ?: continue; if (L.dead || tx.size < 3 + A) continue
+            for (k in 0 until A) { val tr = runCatching { tx[3 + k].receiver.track() as? AudioTrack }.getOrNull() ?: continue
+                val q = people[L.rmap?.first?.getOrNull(k)]; val want = !held && on[k] && (q?.lastState == null || q.st.mic)
+                if (runCatching { tr.enabled() }.getOrDefault(want) != want) runCatching { tr.setEnabled(want) } }
+        }
+    }
     private fun levels() {
+        guardSound()
         statsN++; val fit = statsN % 8 == 0
         for (p in people.values.toList()) {
             val L = lk(p) ?: continue
@@ -1453,6 +1488,7 @@ class Engine(
                     m.opt("pic") as? String, truthy(m.opt("ask")),
                     rec = if (fromBoss) (if (m.opt("rec") == "paused") "paused" else if (truthy(m.opt("rec"))) "on" else "") else if (via) was.rec else "",
                     notes = if (fromBoss) truthy(m.opt("notes")) else if (via) was.notes else false, cc = if (fromBoss) truthy(m.opt("cc")) else if (via) was.cc else false)
+                if (was.mic != p.st.mic) guardSound()      // their sound plays the moment they unmute, and stops the moment they mute
                 if (direct) p.lastState = m
                 else if (via) p.lastState = JSONObject(m.toString()).apply { for (k in listOf("rec", "notes", "cc", "co", "cams", "video")) remove(k) }
                 if (fromBoss && was.rec != p.st.rec) emit("rec", JSONObject().put("who", if (p.host) "The host" else "${p.n ?: "A co-host"} (co-host)").put("rec", p.st.rec).put("was", was.rec))

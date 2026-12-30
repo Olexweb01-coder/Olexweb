@@ -37,6 +37,8 @@ class CallService : Service() {
         private var lastTitle: String? = null
         /** told once the call's notification is showing */
         @Volatile var whenUp: (() -> Unit)? = null
+        /** the call is put on hold while a phone call rings or goes on (Meeting passes it to the engine) */
+        @Volatile var onHold: ((Boolean) -> Unit)? = null
         fun start(c: Context, title: String?, cam: Boolean) {
             val i = Intent(c, CallService::class.java).putExtra("title", title ?: "").putExtra("cam", cam)
             runCatching { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) }
@@ -130,6 +132,28 @@ class CallService : Service() {
             override fun onAudioDevicesRemoved(d: Array<out AudioDeviceInfo>?) = pick()
         }
         a.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
+        focus(a)
+    }
+
+    // the sound focus: a phone call ringing or going on takes it for a while ("transient"); the call is then on hold, and
+    // back when the focus returns. Music or a video another app starts doesn't stop the call, and short sounds only duck.
+    private var focusAsk: Any? = null
+    private val onFocus = AudioManager.OnAudioFocusChangeListener { f ->
+        when (f) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> onHold?.invoke(true)
+            AudioManager.AUDIOFOCUS_GAIN -> onHold?.invoke(false)
+        }
+    }
+    @Suppress("DEPRECATION")
+    private fun focus(a: AudioManager) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 26) {
+                val r = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAcceptsDelayedFocusGain(false).setWillPauseWhenDucked(false).setOnAudioFocusChangeListener(onFocus, Handler(Looper.getMainLooper())).build()
+                focusAsk = r; a.requestAudioFocus(r)
+            } else a.requestAudioFocus(onFocus, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -156,6 +180,8 @@ class CallService : Service() {
         runCatching { wifi?.let { if (it.isHeld) it.release() } }
         audio?.let { a ->
             runCatching { devices?.let { a.unregisterAudioDeviceCallback(it) } }
+            @Suppress("DEPRECATION") runCatching { if (Build.VERSION.SDK_INT >= 26) (focusAsk as? android.media.AudioFocusRequest)?.let { a.abandonAudioFocusRequest(it) } else a.abandonAudioFocus(onFocus) }
+            onHold?.invoke(false)
             runCatching {
                 if (Build.VERSION.SDK_INT >= 31) a.clearCommunicationDevice()
                 else { a.isSpeakerphoneOn = false; if (a.isBluetoothScoOn) { a.isBluetoothScoOn = false; a.stopBluetoothSco() } }

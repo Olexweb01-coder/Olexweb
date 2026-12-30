@@ -399,6 +399,7 @@ class Meeting : ComponentActivity() {
         c.proPrice = info.optString("proPrice"); c.monthPrice = info.optString("monthPrice")
         if (rs.saver) e.setSaver(true)
         if (rs.blur) e.setBlur(true)
+        com.olexweb.meet.app.call.CallService.onHold = { on -> e.hold(on) }
         e.start(rs.mic, rs.cam)
         if (info.optBoolean("back")) lifecycleScope.launch { delay(300); toast(c, "You\u2019re back in the main room.") }
         watchNetwork(e)
@@ -443,6 +444,7 @@ class Meeting : ComponentActivity() {
             "react" -> { val m = d as? JSONObject ?: return; float(c, m.optString("e"), m.optString("who")) }
             "peer-ready" -> (d as? String)?.let { files?.onJoin(it); c.live?.onJoin(it) }
             "muted-by-host" -> toast(c, "The host muted your microphone.")
+            "hold" -> toast(c, if (d == true) "Your phone call has the sound. Meet is on hold: nobody hears you and you hear nobody until it ends." else "Back in the meeting.")
             "may-speak" -> toast(c, "The host let you speak. Turn on your microphone when you\u2019re ready.")
             "stop-speak" -> toast(c, "The host stopped you speaking.")
             "cohost" -> toast(c, if (d == true) "The host made you a co-host. You can now mute, remove, record and take AI notes." else "You\u2019re no longer a co-host.")
@@ -892,6 +894,7 @@ class Meeting : ComponentActivity() {
             if (r != null) { if (c.host) com.olexweb.meet.app.call.RecHold.hold(c.code, r, c.rec?.at ?: System.currentTimeMillis(), c.rec?.pausedAt ?: 0L, c.rec?.pausedTotal ?: 0L) else kotlin.concurrent.thread { runCatching { r.stop() } } }
             if (n != null) kotlin.concurrent.thread { runCatching { n.stop() } } }
         stopPreview()
+        com.olexweb.meet.app.call.CallService.onHold = null
         if (cs != null) { engine?.leave("left"); files?.close(); files = null; cs = null; engine = null; CallService.stop(this); unwatchNetwork() }
         if (live === this) live = null
         runCatching { unregisterReceiver(miniActions) }
