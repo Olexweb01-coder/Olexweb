@@ -182,7 +182,9 @@ class Main : ComponentActivity() {
         // a tap on one of Meet's notifications (notify/Phone.kt): only Meet's own pages and meetings
         if (u.scheme == "olexwebmeet" && u.host == "open") {
             val to = Uri.parse(u.getQueryParameter("u") ?: return)
-            if (to.host != Uri.parse(api.base).host && to.host?.endsWith("olexweb.com") != true) return
+            val host = to.host ?: return
+            if (to.scheme != "https" && to.scheme != "http") return
+            if (host != Uri.parse(api.base).host && host != "olexweb.com" && !host.endsWith(".olexweb.com")) return   // not "anyolexweb.com"
             val code = to.path?.trim('/')?.substringAfterLast('/')?.takeIf { Regex("^[a-z]{3}-[a-z]{4}-[a-z]{3}$").matches(it) }
             if (code != null) act.openMeeting(code) else act.openLink(to.toString())
             return

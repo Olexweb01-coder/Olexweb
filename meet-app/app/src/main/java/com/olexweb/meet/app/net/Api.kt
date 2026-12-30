@@ -26,12 +26,14 @@ class Api(ctx: Context) {
     class Fail(val status: Int, val body: JSONObject?) : Exception(body?.optString("error")?.takeIf { it.isNotBlank() } ?: "HTTP $status")
 
     fun call(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST"): JSONObject {
-        val c = URL(if (path.startsWith("http")) path else base + path).openConnection() as HttpURLConnection
+        val full = if (path.startsWith("http")) path else base + path
+        val c = URL(full).openConnection() as HttpURLConnection
         c.requestMethod = method; c.connectTimeout = 10000; c.readTimeout = 20000
         c.setRequestProperty("Origin", base)   // Meet only answers its own pages and the app (same origin)
         c.setRequestProperty("x-olexweb-app", "1"); c.setRequestProperty("User-Agent", AGENT)
         c.setRequestProperty("Accept", "application/json")
-        token?.let { c.setRequestProperty("Cookie", "__Host-meet_sess=$it") }
+        // the sign-in goes only to Meet itself, never to another address
+        if (full.startsWith("$base/")) token?.let { c.setRequestProperty("Cookie", "__Host-meet_sess=$it") }
         if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toString().toByteArray()) } }
         val code = c.responseCode
         val text = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().decodeToString() } ?: ""

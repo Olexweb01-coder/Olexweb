@@ -156,7 +156,8 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
     suspend fun refresh() { runCatching { withContext(Dispatchers.IO) { api.mine() } }.onSuccess { showList(it) } }
     fun showList(it: JSONObject) { s.localNotes = com.olexweb.meet.app.call.MakeNotes.waiting(act); s.list = it.optJSONArray("meetings").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONObject(i) } }; s.morePast = it.optInt("morePast") }
     fun confirm(text: String, yes: () -> Unit) { AlertDialog.Builder(act).setMessage(text).setPositiveButton("OK") { _, _ -> yes() }.setNegativeButton("Cancel", null).show() }
-    fun open(url: String) = runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    /** a web address in the phone's browser (only web addresses: a link can't open another app's private page) */
+    fun open(url: String) = runCatching { val u = Uri.parse(url); if (u.scheme == "https" || u.scheme == "http") act.startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
     private fun copyText(t: String) { (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Meet", t)) }
 
     /** A meeting opens in the app's own meeting page and call screen. */
