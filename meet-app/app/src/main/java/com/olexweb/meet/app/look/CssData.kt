@@ -2107,7 +2107,9 @@ internal object CssData {
         CssRule(".ma .msheet button svg", "", listOf("width" to "20px", "height" to "20px", "opacity" to ".85")),
         CssRule(".ma .msheet hr", "", listOf("border" to "0", "border-top" to "1px solid rgba(255,255,255,.08)", "margin" to "6px 0")),
         CssRule(".ma .msheet .red", "", listOf("color" to "#ff7a6e")),
-        CssRule(".ma .msheet button[disabled]", "", listOf("opacity" to ".45"))
+        CssRule(".ma .msheet button[disabled]", "", listOf("opacity" to ".45")),
+        CssRule(".mt-share.mt-zoomable .mt-name", "", listOf("top" to "10px", "bottom" to "auto")),
+        CssRule(".mt-share.mt-zoomable .mt-zhint", "", listOf("top" to "50px"))
     )
     val keyframes: Map<String, List<Pair<String, List<Pair<String, String>>>>> by lazy { mapOf(
         "mt-pulse" to listOf("50%" to listOf("box-shadow" to "0 0 0 8px rgba(143,227,106,0)", "opacity" to ".5"), "0%,100%" to listOf("box-shadow" to "0 0 0 0 rgba(143,227,106,.35)")),

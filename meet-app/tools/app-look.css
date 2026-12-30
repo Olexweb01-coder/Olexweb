@@ -25,3 +25,6 @@ body{margin:0}
 .ma .msheet hr{border:0;border-top:1px solid rgba(255,255,255,.08);margin:6px 0}
 .ma .msheet .red{color:#ff7a6e}
 .ma .msheet button[disabled]{opacity:.45}
+/* a shared screen someone else is sharing: the name sits at the top, so the zoom buttons at the bottom never cover it */
+.mt-share.mt-zoomable .mt-name{top:10px;bottom:auto}
+.mt-share.mt-zoomable .mt-zhint{top:50px}
