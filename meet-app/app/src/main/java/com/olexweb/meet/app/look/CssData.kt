@@ -2,7 +2,7 @@
 package com.olexweb.meet.app.look
 
 internal object CssData {
-    val rules: List<CssRule> by lazy { part0() + part1() + part2() + part3() + part4() + part5() + part6() + part7() + part8() + part9() + part10() + part11() + part12() + part13() }
+    val rules: List<CssRule> by lazy { part0() + part1() + part2() + part3() + part4() + part5() + part6() + part7() + part8() + part9() + part10() + part11() + part12() + part13() + part14() }
     private fun part0(): List<CssRule> = listOf(
         CssRule("html", "ua", listOf("font-size" to "16px", "line-height" to "normal", "color" to "#000")),
         CssRule("html", "ua", listOf("color-scheme" to "dark")),
@@ -2114,7 +2114,30 @@ internal object CssData {
         CssRule(".ma .msheet .red", "", listOf("color" to "#ff7a6e")),
         CssRule(".ma .msheet button[disabled]", "", listOf("opacity" to ".45")),
         CssRule(".mt-share.mt-zoomable .mt-name", "", listOf("top" to "10px", "bottom" to "auto")),
-        CssRule(".mt-share.mt-zoomable .mt-zhint", "", listOf("top" to "50px"))
+        CssRule(".mt-share.mt-zoomable .mt-zhint", "", listOf("top" to "50px")),
+        CssRule(".ma[data-theme=light] .btn", "", listOf("border" to "1px solid rgba(10,11,10,.15)", "background" to "linear-gradient(180deg,#ffffff,#f1efe9)", "color" to "#0a0b0a", "box-shadow" to "inset 0 1px 0 #ffffff,0 1px 2px rgba(10,11,10,.06)")),
+        CssRule(".ma[data-theme=light] .btn.go", "", listOf("background" to "linear-gradient(180deg,rgba(143,221,108,.92),rgba(111,194,76,.92))", "color" to "#0b1a07", "border" to "1px solid rgba(47,122,28,.35)", "box-shadow" to "inset 0 1px 0 rgba(255,255,255,.44)")),
+        CssRule(".ma[data-theme=light] .btn.w", "", listOf("background" to "linear-gradient(180deg,rgba(143,221,108,.92),rgba(111,194,76,.92))", "color" to "#0b1a07", "border" to "1px solid rgba(47,122,28,.35)", "box-shadow" to "inset 0 1px 0 rgba(255,255,255,.44)")),
+        CssRule(".ma[data-theme=light] .btn.quiet", "", listOf("color" to "rgba(10,11,10,.72)")),
+        CssRule(".ma[data-theme=light] .msheet-bg", "", listOf("background" to "rgba(10,11,10,.38)")),
+        CssRule(".ma[data-theme=light] .msheet", "", listOf("background" to "#ffffff", "border-top" to "1px solid rgba(10,11,10,.1)")),
+        CssRule(".ma[data-theme=light] .msheet .grab", "", listOf("background" to "rgba(10,11,10,.2)")),
+        CssRule(".ma[data-theme=light] .msheet h4", "", listOf("color" to "#0a0b0a")),
+        CssRule(".ma[data-theme=light] .msheet button", "", listOf("color" to "#0a0b0a")),
+        CssRule(".ma[data-theme=light] .msheet small", "", listOf("color" to "rgba(10,11,10,.62)")),
+        CssRule(".ma[data-theme=light] .msheet hr", "", listOf("border-top-color" to "rgba(10,11,10,.1)")),
+        CssRule(".ma[data-theme=light] .msheet .red", "", listOf("color" to "#c62828")),
+        CssRule(".ma[data-theme=light]", "", listOf("--dim" to "rgba(10,11,10,.68)", "--faint" to "rgba(10,11,10,.6)")),
+        CssRule(".ma[data-theme=dark]", "", listOf("--faint" to "rgba(244,242,238,.55)")),
+        CssRule(".ma .when.live small", "", listOf("color" to "#0e1a0b"))
+    )
+    private fun part14(): List<CssRule> = listOf(
+        CssRule(".ma .ib .dot", "", listOf("color" to "#0a0b0a")),
+        CssRule(".ma .quest.done", "", listOf("opacity" to "1")),
+        CssRule(".ma .acard.off", "", listOf("color" to "var(--dim)")),
+        CssRule(".ma .acard.off small", "", listOf("opacity" to "1")),
+        CssRule(".ma .acard.off .who", "", listOf("opacity" to "1")),
+        CssRule(".ma[data-theme=light] .xpchip", "", listOf("color" to "#25621a"))
     )
     val keyframes: Map<String, List<Pair<String, List<Pair<String, String>>>>> by lazy { mapOf(
         "mt-pulse" to listOf("50%" to listOf("box-shadow" to "0 0 0 8px rgba(143,227,106,0)", "opacity" to ".5"), "0%,100%" to listOf("box-shadow" to "0 0 0 0 rgba(143,227,106,.35)")),

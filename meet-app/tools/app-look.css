@@ -28,3 +28,23 @@ body{margin:0}
 /* a shared screen someone else is sharing: the name sits at the top, so the zoom buttons at the bottom never cover it */
 .mt-share.mt-zoomable .mt-name{top:10px;bottom:auto}
 .mt-share.mt-zoomable .mt-zhint{top:50px}
+/* light mode: the same buttons and ⋯ sheet in white and light grey with dark text, so nothing fades into the white page */
+.ma[data-theme=light] .btn{border:1px solid rgba(10,11,10,.15);background:linear-gradient(180deg,#ffffff,#f1efe9);color:#0a0b0a;box-shadow:inset 0 1px 0 #ffffff,0 1px 2px rgba(10,11,10,.06)}
+.ma[data-theme=light] .btn.go,.ma[data-theme=light] .btn.w{background:linear-gradient(180deg,rgba(143,221,108,.92),rgba(111,194,76,.92));color:#0b1a07;border:1px solid rgba(47,122,28,.35);box-shadow:inset 0 1px 0 rgba(255,255,255,.44)}
+.ma[data-theme=light] .btn.quiet{color:rgba(10,11,10,.72)}
+.ma[data-theme=light] .msheet-bg{background:rgba(10,11,10,.38)}
+.ma[data-theme=light] .msheet{background:#ffffff;border-top:1px solid rgba(10,11,10,.1)}
+.ma[data-theme=light] .msheet .grab{background:rgba(10,11,10,.2)}
+.ma[data-theme=light] .msheet h4,.ma[data-theme=light] .msheet button{color:#0a0b0a}
+.ma[data-theme=light] .msheet small{color:rgba(10,11,10,.62)}
+.ma[data-theme=light] .msheet hr{border-top-color:rgba(10,11,10,.1)}
+.ma[data-theme=light] .msheet .red{color:#c62828}
+/* easy to read in both modes: quiet labels and grey text a little stronger, done and locked items not faded away */
+.ma[data-theme=light]{--dim:rgba(10,11,10,.68);--faint:rgba(10,11,10,.6)}
+.ma[data-theme=dark]{--faint:rgba(244,242,238,.55)}
+.ma .when.live small{color:#0e1a0b}
+.ma .ib .dot{color:#0a0b0a}
+.ma .quest.done{opacity:1}
+.ma .acard.off{color:var(--dim)}
+.ma .acard.off small,.ma .acard.off .who{opacity:1}
+.ma[data-theme=light] .xpchip{color:#25621a}
