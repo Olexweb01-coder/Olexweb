@@ -108,9 +108,16 @@ class Actions(private val act: ComponentActivity, private val api: Api, private 
         tourJob = act.lifecycleScope.launch {
             // the menu slides in on phones first
             kotlinx.coroutines.delay(if (phone() && st.menu) 420 else 60)
-            val r = tourSpot(st.at)
-            if (r == null) { tourNext(tourDir); return@launch }   // not on this screen size: skip it
-            t.box = androidx.compose.ui.geometry.Rect(r.left - 6, r.top - 6, r.right + 6, r.bottom + 6)
+            if (tourSpot(st.at) == null) { tourNext(tourDir); return@launch }   // not on this screen size: skip it
+            // scrolled into sight first (a long menu on a short screen), then followed while the menu settles, like the website
+            if (com.olexweb.meet.app.look.Dom.bring(st.at, t.vh)) kotlinx.coroutines.delay(80)
+            repeat(20) { n ->
+                val r = tourSpot(st.at) ?: return@repeat
+                if (n == 3 && com.olexweb.meet.app.look.Dom.bring(st.at, t.vh)) kotlinx.coroutines.delay(80)
+                val b = androidx.compose.ui.geometry.Rect(r.left - 6, r.top - 6, r.right + 6, r.bottom + 6)
+                if (t.box != b) t.box = b
+                kotlinx.coroutines.delay(100)
+            }
         }
     }
     fun tourNext(d: Int) {

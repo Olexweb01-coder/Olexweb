@@ -131,7 +131,9 @@ fun h(tag: String, cls: String = "", attrs: Map<String, String> = emptyMap(), st
 /** How far a box with overflow:auto has been scrolled, and how far it can go. */
 class Scroller { var off by androidx.compose.runtime.mutableFloatStateOf(0f); var limit by androidx.compose.runtime.mutableFloatStateOf(0f); var laid by androidx.compose.runtime.mutableStateOf(false)
     /** Sideways (overflow-x: auto), for a wide table. */
-    var xoff by androidx.compose.runtime.mutableFloatStateOf(0f); var xlimit by androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var xoff by androidx.compose.runtime.mutableFloatStateOf(0f); var xlimit by androidx.compose.runtime.mutableFloatStateOf(0f)
+    /** where the box itself is on the screen (dp, like Dom.spots) and the screen's density, so a part inside it can be scrolled into sight */
+    @Volatile var at: androidx.compose.ui.geometry.Rect? = null; @Volatile var d = 1f }
 
 class S(var e: E, val node: Node, val st: Style, val kids: List<S>, val after: S?, val before: S?, val path: String = "") {
     /** For a box that draws or types (a picture, a field): its newest markup, watched, so a kept box redraws only itself when that changes */
@@ -190,6 +192,21 @@ object Dom {
     /** told when the page scrolls: (scrolled px, most px, screen height px, density) */
     var onScroll: ((Float, Float, Float, Float) -> Unit)? = null
     val spots = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.geometry.Rect>()
+    /** the boxes that scroll by themselves (a long menu), while they are on the screen */
+    val scrollers: MutableSet<Scroller> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+    /**
+     * Scrolls the box holding a watched element (the guided tour's next part) so the element is fully in sight, like the
+     * browser's scrollIntoView({ block: 'nearest' }). True if something moved.
+     */
+    fun bring(sel: String, screenH: Float): Boolean {
+        val r = spots[sel] ?: return false
+        val sc = scrollers.filter { val a = it.at; a != null && it.limit > 0f && r.left >= a.left - 1 && r.right <= a.right + 1 }.minByOrNull { it.at!!.width * it.at!!.height } ?: return false
+        val a = sc.at!!; val top = maxOf(a.top, 0f) + 8; val bottom = minOf(a.bottom, screenH) - 8
+        val dy = if (r.bottom > bottom) r.bottom - bottom else if (r.top < top) r.top - top else 0f
+        if (dy == 0f) return false
+        val to = (sc.off + dy * sc.d).coerceIn(0f, sc.limit); if (to == sc.off) return false
+        sc.off = to; return true
+    }
     /** where the page sits on the screen (below the status bar), so the boxes found above are in the page's own places */
     @Volatile var pageAt = androidx.compose.ui.geometry.Offset.Zero
     /** The front page's sections rise in as they scroll into view (.rv, like the website's SiteMotion); off when the phone has animations removed. */
@@ -689,6 +706,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
     (st["overflow-y"] ?: st["overflow"]).let { oy -> if (oy == "auto" || oy == "scroll") {
         // a box that scrolls by itself inside the page (max-height + overflow:auto)
         val sc = remember(s.path) { Scroller() }; s.scroller = sc
+        androidx.compose.runtime.DisposableEffect(sc) { Dom.scrollers += sc; onDispose { Dom.scrollers -= sc; sc.at = null } }
+        m = m.onGloballyPositioned { c -> val o = c.positionInRoot() - Dom.pageAt; sc.d = d; sc.at = androidx.compose.ui.geometry.Rect(o.x / d, o.y / d, (o.x + c.size.width) / d, (o.y + c.size.height) / d) }
         m = m.scrollable(androidx.compose.foundation.gestures.rememberScrollableState { dd -> val old = sc.off; sc.off = (old - dd).coerceIn(0f, sc.limit); old - sc.off }, androidx.compose.foundation.gestures.Orientation.Vertical)
         s.e.onScrollEnd?.let { _ -> val k = 8f * d; androidx.compose.runtime.LaunchedEffect(sc) { androidx.compose.runtime.snapshotFlow { sc.laid && sc.limit - sc.off <= k }.collect { if (it) (s.live?.value ?: s.e).onScrollEnd?.invoke() } } }
     } }
