@@ -10,7 +10,11 @@ import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
 import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.SoftwareVideoEncoderFactory
 import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoCodecInfo
+import org.webrtc.VideoEncoder
+import org.webrtc.VideoEncoderFactory
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -37,9 +41,21 @@ object Rtc {
             .setPlaybackSamplesReadyCallback { s -> Tap.play(s.data, s.sampleRate, s.channelCount) }   // everyone else's voices, mixed, for recordings
             .createAudioDeviceModule()
         PeerConnectionFactory.builder().setAudioDeviceModule(adm)
-            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoEncoderFactory(Encoders(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true)))
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
+    }
+
+    /**
+     * VP8 and VP9 pictures are always made by the call library's own encoder, as Chrome does. On Android 10 and newer the
+     * library would otherwise use any built-in hardware encoder, and many phones' ones (MediaTek's, for example) send far
+     * fewer bytes than allowed, blocky, and never sharpen a still shared screen. Same codecs offered, so nothing else changes.
+     */
+    private class Encoders(private val all: VideoEncoderFactory) : VideoEncoderFactory {
+        private val own = SoftwareVideoEncoderFactory()
+        override fun createEncoder(info: VideoCodecInfo): VideoEncoder? =
+            if (info.name.equals("VP8", true) || info.name.equals("VP9", true)) own.createEncoder(info) ?: all.createEncoder(info) else all.createEncoder(info)
+        override fun getSupportedCodecs(): Array<VideoCodecInfo> = all.supportedCodecs
     }
 
     /** the microphone, with the phone's own echo and noise handling (noise: the "Noise cancellation" choice) */
