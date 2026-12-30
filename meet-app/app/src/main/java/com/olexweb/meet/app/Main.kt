@@ -111,7 +111,7 @@ class Main : ComponentActivity() {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 // the page's screen is what the phone's bars leave, as a browser's is (worked out from the phone's own density, so changing the display size restyles it)
                 val bars = androidx.compose.foundation.layout.WindowInsets.Companion.systemBars; val dd = androidx.compose.ui.platform.LocalDensity.current
-                val screen = Screen(constraints.maxWidth / dd.density, (constraints.maxHeight - bars.getTop(dd) - bars.getBottom(dd)) / dd.density, reducedMotion = still); tr.vw = screen.width; tr.vh = screen.height
+                val screen = Screen((constraints.maxWidth - bars.getLeft(dd, androidx.compose.ui.platform.LocalLayoutDirection.current) - bars.getRight(dd, androidx.compose.ui.platform.LocalLayoutDirection.current)) / dd.density, (constraints.maxHeight - bars.getTop(dd) - bars.getBottom(dd)) / dd.density, reducedMotion = still); tr.vw = screen.width; tr.vh = screen.height
                 val tree = if (inside) {
                     val ctx = Ctx(h, l, th, toggleTheme = act::toggleTheme, nav = { p -> st.drawer = false; if (p == "schedule") act.schedule(null) else if (p == "room") act.openRoom() else if (p == "whatsnew") act.whatsNew() else { st.more = null; st.page = p } },
                         startNow = { act.startNow(it) }, openRoom = { act.openRoom() }, open = { act.openMeeting(it) }, toast = act::toast,
