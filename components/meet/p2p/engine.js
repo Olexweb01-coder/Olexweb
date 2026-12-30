@@ -129,7 +129,7 @@ export class P2PCall {
     this.startedAt = now()
     if (this.info.event && !this.quiet) import('./bridge.js').then((b) => { if (!this.closed) this.bridge = new b.Bridge(this) }).catch(() => {})   // big events: cells and bridges
     this.connectSignal()
-    this.every(250, () => this.levels())
+    this.every(250, () => { this.guardSound(); this.levels() })
     this.every(1000, () => this.watchLinks())
     this.worker.onmessage = (e) => { if (!e.data || e.data.t !== 'tick' || this.closed) return; const t = now(); for (const n of e.data.in || []) this.arrived.set(n, t); if (e.data.miss) this.askMissing(e.data.miss, t); this.guard() }   // the worker's clock: a page's own timers slow down when it's out of sight
     this.worker.postMessage({ t: 'clock', ms: TICK })
@@ -612,7 +612,7 @@ export class P2PCall {
       p.mic = f.mic || null; p.cam = f.cam || null; p.screen = f.screen || null
     }
     // a voice heard straight from the person is never played a second time through a hub
-    for (const X of this.people.values()) { const L = X.link; if (!L || !L.slotAudio) continue; L.slotAudio.forEach((el, k) => { const id = L.rmap && L.rmap.a[k - 3]; if (el) el.muted = !id || !this.lk(X) || this.mediaUp(this.people.get(id)) || !m.get(id) || m.get(id).via !== X.id }) }
+    for (const X of this.people.values()) { const L = X.link; if (!L || !L.slotAudio) continue; L.slotOn = []; L.slotAudio.forEach((el, k) => { const id = L.rmap && L.rmap.a[k - 3]; L.slotOn[k] = !(!id || !this.lk(X) || this.mediaUp(this.people.get(id)) || !m.get(id) || m.get(id).via !== X.id); if (el) el.muted = !L.slotOn[k] || !this.saysOn(this.people.get(id)) }) }
     this.changed()
   }
   way(p) { const L = this.lk(p); return !L ? 0 : L.spare ? 4 : !this.linkUp(p) || L.badSince ? 1 : L.unneeded ? 2 : 3 }
@@ -851,6 +851,22 @@ export class P2PCall {
     c.sender.replaceTrack(this.state.cam && p.wantsMyCam && !this.saver ? this.out('cam') : null).catch(() => {})
     s.sender.replaceTrack(this.state.screen && p.wantsMyScreen ? this.local.screen : null).catch(() => {})
     this.tuneVideo(p)
+  }
+  // their button says unmuted (or no state from them yet: nothing held back, as before)
+  saysOn(q) { return !q || !q.lastState || !!q.st.mic }
+  // four times a second, whatever happened before (joining muted, a reconnect, a new connection, sharing, the tab hidden):
+  // muted means the microphone is off and nothing goes out on my voice lane, and nobody's sound plays while their button
+  // says muted. The button and the sound can never disagree.
+  guardSound() {
+    if (!this.state.mic && !this.music) {
+      if (this.local.mic) { try { this.local.mic.stop() } catch {} this.local.mic = null; this.stopChain('mic'); this.soundFixes = (this.soundFixes || 0) + 1 }
+      for (const p of this.people.values()) { const a = p.link && !p.link.dead && p.link.tx && p.link.tx[0]; if (a && a.sender.track) { a.sender.replaceTrack(null).catch(() => {}); this.soundFixes = (this.soundFixes || 0) + 1 } }
+    }
+    for (const p of this.people.values()) {
+      if (p.audio && p.lastState) { const off = !p.st.mic; if (p.audio.muted !== off) p.audio.muted = off }
+      const L = p.link; if (!L || !L.slotAudio || !L.slotOn) continue
+      L.slotAudio.forEach((el, k) => { if (!el) return; const off = !L.slotOn[k] || !this.saysOn(this.people.get(L.rmap && L.rmap.a[k - 3])); if (el.muted !== off) el.muted = off })
+    }
   }
   fillAll() { if (this.music) this.music.mic(this.state.mic ? this.out('mic') : null); for (const p of this.people.values()) this.fillLanes(p) }
   // background music (host, Pro): mix = { track, mic(t) } from Music.jsx; null puts the plain voice back
@@ -1165,6 +1181,7 @@ export class P2PCall {
       p.st = { mic: !!m.mic, cam: !!m.cam, screen: !!m.screen, hand: Number(m.hand) || 0, speak: !!m.speak, pic: typeof m.pic === 'string' ? m.pic : null, ask: !!m.ask, ...(fromBoss ? { rec: m.rec === 'paused' ? 'paused' : m.rec ? 'on' : '', notes: !!m.notes, cc: !!m.cc } : opt.via ? { rec: p.st.rec, notes: p.st.notes, cc: p.st.cc } : {}) }
       if (direct) p.lastState = m
       else if (opt.via) p.lastState = { ...m, rec: undefined, notes: undefined, cc: undefined, co: undefined, cams: undefined, video: undefined }
+      this.guardSound()                                                        // their sound plays the moment they unmute, and stops the moment they mute
       if (fromHost) this.fromHostState(m)
       if (p.st.ask && !wasAsk && this.boss) this.emit('cam-ask', p.card.n || 'Someone')
       if (wasCam !== p.st.cam || wasScreen !== p.st.screen) this.pickWatch(true); this.changed()
