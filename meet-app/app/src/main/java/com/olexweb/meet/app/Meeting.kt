@@ -206,7 +206,7 @@ class Meeting : ComponentActivity() {
         com.olexweb.meet.app.notify.Faults.watch(this)
         Photos.base = api.base; Photos.cookie = { api.token }; Photos.dir = java.io.File(cacheDir, "pics")
         theme = (prefs.getString("meet-theme", null) ?: prefs.getString("theme", null))?.takeIf { it == "light" || it == "dark" } ?: "dark"
-        bars(theme == "light")
+        bars(false)   // the waiting room and the call are always dark (as on the website), so the phone's clock and battery stay light on them in light mode too
         rs = RoomState(code)
         rs.name = prefs.getString(SAVED_NAME, "") ?: ""
         fx().let { rs.noise = it.optBoolean("noise", true); rs.blur = it.optBoolean("blur", false) }
