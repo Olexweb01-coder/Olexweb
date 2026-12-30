@@ -70,7 +70,7 @@ function Replies() {
   const load = useCallback(async () => { try { setRows((await call({ action: 'replies' })).replies) } catch (e) { toast(e.message) } }, [])
   useEffect(() => { load() }, [load])
   return (<section className="mg-box">
-    {!rows ? <p className="mg-dim">Loading…</p> : !rows.length ? <p className="mg-dim">No replies yet. They appear here within 10 minutes of arriving in the outreach Gmail.</p> :
+    {!rows ? <p className="mg-dim">Loading…</p> : !rows.length ? <p className="mg-dim">No replies yet. They appear here within an hour of arriving in the outreach Gmail.</p> :
       <>{L.tools}<ul className="sl-out">{L.slice.map((r) => <li key={r.id} className={'sl-m' + (r.handled ? ' sl-done' : '')}>
         <div className="sl-mh"><span className={'sl-step sl-i-' + r.intent}>{INTENT[r.intent] || r.intent}</span><b>{r.company || r.from_email}</b><span className="mg-dim">{r.from_email} · {new Date(r.received_at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' })}</span></div>
         {r.summary ? <p className="sl-subj">{r.summary}</p> : null}{r.body && r.intent !== 'bounce' ? <pre className="sl-body">{r.body}</pre> : null}

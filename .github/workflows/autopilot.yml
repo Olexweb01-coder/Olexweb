@@ -1,5 +1,6 @@
 # Install 75: Olex AI's heavy frequent work (YouTube, Facebook, LinkedIn, sales, blog, directory) runs here instead of on
-# Vercel, free (this repository is public). Every 15 minutes it starts its own copy of the site on GitHub's computer and
+# Vercel, free (this repository is public). Once an hour from 5:00 to 22:59 UTC (not all day and night: the main
+# database's free hours would run out) it starts its own copy of the site on GitHub's computer and
 # calls /api/assistant/cron?run=heavy there. Vercel keeps the on-time part (reminders, review windows, Meet).
 # Needs one repository secret, OLEX_ENV: your settings as lines of NAME=value (your .env.local). Without it, this does
 # nothing. Install 76: "Run workflow" first checks every key (names and ok/wrong only); the timed runs start only once the
@@ -9,7 +10,7 @@
 name: autopilot
 run-name: "Olex AI: ${{ inputs.what || 'heavy run' }}"
 on:
-  schedule: [{ cron: '*/15 * * * *' }]
+  schedule: [{ cron: '17 5-22 * * *' }]
   workflow_dispatch:
     inputs:
       what: { description: 'What to do', type: choice, options: ['check keys', 'heavy run'], default: 'check keys' }
