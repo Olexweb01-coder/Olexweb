@@ -132,7 +132,16 @@ class Main : ComponentActivity() {
         st.update = Updater.offer(this); Updater.ask(this); Updater.check(this) { st.update = Updater.offer(this); Updater.ask(this) } }
     override fun onStop() { super.onStop(); if (::act.isInitialized) act.pushStop(); if (!isChangingConfigurations) Updater.asked = false }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (intent.data != null || intent.hasExtra("page")) cameBack = false; handle(intent) }
+    /** Meet's icon tapped (or Meet picked from recent apps) while a call is still on: straight back to the call, like a phone call,
+     *  instead of the home page with the call hidden behind it. A notification that opens a page still opens that page. */
+    private var cameBack = false
+    override fun onRestart() { super.onRestart(); cameBack = true }
+    override fun onPostResume() {
+        super.onPostResume()
+        if (cameBack && com.olexweb.meet.app.call.CallService.inCall) runCatching { startActivity(Intent(this, Meeting::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+        cameBack = false
+    }
 
     private suspend fun load() {
         // what was seen last time shows at once; Meet is asked again behind it
