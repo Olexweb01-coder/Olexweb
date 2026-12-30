@@ -26,8 +26,9 @@ let openNow = null                                         // Help's "Take the t
 export function startTour() { if (openNow) openNow() }
 
 export default function Tour({ ready, setDrawer }) {
-  const [i, setI] = useState(-1), [box, setBox] = useState(null), dir = useRef(1), [STEPS, setSteps] = useState(ALL)
-  const begin = () => { dir.current = 1; setSteps(forScreen()); setI(0) }
+  const [i, setI] = useState(-1), [box, setBox] = useState(null), dir = useRef(1), [STEPS, setSteps] = useState(ALL), [run, setRun] = useState(0)
+  // run: starting again while already on the first step (Help's button) still opens the menu and finds the place again
+  const begin = () => { dir.current = 1; setSteps(forScreen()); setI(0); setRun((n) => n + 1) }
   useEffect(() => {
     openNow = () => { setDrawer(false); begin() }
     return () => { openNow = null }
@@ -55,11 +56,17 @@ export default function Tour({ ready, setDrawer }) {
     const go = setTimeout(() => {                          // the menu slides in on phones first
       const el = document.querySelector(s.at)
       if (!shown(el)) { next(dir.current); return }                   // not on this screen size: skip it
-      el.scrollIntoView({ block: 'nearest' }); place()
+      el.scrollIntoView({ block: 'nearest' })
+      // room for the light around it too (scrollIntoView stops at the very edge)
+      const r = el.getBoundingClientRect(), gap = r.bottom + 14 - window.innerHeight
+      if (gap > 0) { let sp = el.parentElement; while (sp && !/(auto|scroll)/.test(getComputedStyle(sp).overflowY)) sp = sp.parentElement; (sp || document.scrollingElement).scrollTop += gap }
+      place()
+      // keep up with the menu while it is still sliding in or scrolling (a slow phone takes longer than the wait above)
+      const t0 = Date.now(); const follow = () => { if (!alive) return; place(); if (Date.now() - t0 < 1500) requestAnimationFrame(follow) }; requestAnimationFrame(follow)
     }, phone() && s.menu ? 420 : 60)
     window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
     return () => { alive = false; clearTimeout(go); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
-  }, [i]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [i, run]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (i < 0) return
     const k = (e) => { if (e.key === 'Escape') end(); if (e.key === 'ArrowRight') next(1); if (e.key === 'ArrowLeft' && i > 0) next(-1) }
