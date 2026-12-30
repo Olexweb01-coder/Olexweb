@@ -1219,7 +1219,7 @@ class Engine(
     /** who's talking, data used, links through the relay: one look at each link's numbers, twice a second */
     private var statsN = 0
     private fun levels() {
-        statsN++
+        statsN++; val fit = statsN % 8 == 0
         for (p in people.values.toList()) {
             val L = lk(p) ?: continue
             if (L.dead) continue
@@ -1250,7 +1250,7 @@ class Engine(
                     val d = maxOf(0L, inn - L.inn); L.inn = inn
                     if (relayed) { relay.unsent += d; relay.total += d }
                     L.relayed = relayed; L.bytes = n
-                    if (state.screen && p.wantsMyScreen) fitScreen(p, room)
+                    if (state.screen && p.wantsMyScreen && fit) fitScreen(p, room)     // every 4 s, as the website does
                     if (moved) { pickWatch(); if (R.on) forward() }
                 }
             } }
