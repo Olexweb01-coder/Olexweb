@@ -761,7 +761,22 @@ fun Render(s: S, modifier: Modifier = Modifier) {
             val ph = remember(s) { Css.of(s.node.variant(pseudo = "placeholder"), Style.screen, st) }
             val f = (s.live?.value ?: s.e).field
             val value = f?.value ?: s.e.attrs["value"] ?: ""
-            val shown = if (f?.kind == "password") "\u2022".repeat(value.length) else value
+            // what is in the box right now: the letters as typed (drawn at once), while the app hears of them a moment later
+            // (the caret came at once but the letters were drawn from the app's value, so every letter and delete showed late)
+            val box = if (f != null) remember(f.name) { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) } else null
+            // what this box has told the app so far: the app's value catches up a little later, and a value it
+            // already had (an echo from before the latest letters) must never undo letters typed since
+            val sent = if (f != null) remember(f.name) { ArrayDeque<String>() } else null
+            if (box != null && sent != null) {
+                val tv = box.value
+                if (tv.text != value) {
+                    val echo = sent.indexOf(value)
+                    if (echo >= 0) repeat(echo) { sent.removeFirst() }   // the app is catching up: keep what is typed (older values can't come back)
+                    else { sent.clear(); box.value = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tv.selection.end, value.length).let { if (it == tv.text.length) value.length else it })) }
+                } else sent.clear()
+            }
+            val now = box?.value?.text ?: value
+            val shown = if (f?.kind == "password") "\u2022".repeat(now.length) else now
             val arrow = s.e.tag == "select" && st["appearance"] != "none"
             // Chrome's date, time and drop-down boxes are a little taller inside than a text box (measured at 15 px: +1.5 and +0.5)
             val extra = when { s.e.tag == "select" -> 0.5f; s.e.attrs["type"] == "date" || s.e.attrs["type"] == "time" || s.e.attrs["type"] == "button" -> 1.5f; else -> 0f } * st.fontSize() / 15f
@@ -795,7 +810,7 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                 Fence(f != null, s) {
                 Box((if (extra > 0f) Modifier.padding(vertical = (extra / 2f).dp) else Modifier).then(if (s.e.tag == "select") Modifier.padding(start = 3.dp, end = if (arrow) 16.dp else 0.dp) else Modifier)
                     .then(if (area) Modifier.heightIn(min = rowsH.dp).fillMaxWidth() else if (typed) Modifier.fillMaxWidth() else Modifier)) {
-                    Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (value.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
+                    Txt(AnnotatedString(shown.ifEmpty { s.e.attrs["placeholder"] ?: "" }), if (now.isEmpty()) ph else st, Modifier, maxLines = if (area) Int.MAX_VALUE else 1, softWrap = area)
                     // a drop-down list is as wide as its longest choice (each one measured, none of them drawn)
                     s.e.attrs["options"]?.takeIf { s.e.tag == "select" }?.split("\n")?.forEach { o -> if (o != shown) Txt(AnnotatedString(o), st, Modifier.alpha(0f), maxLines = 1, softWrap = false) }
                     if (f != null) {
@@ -803,15 +818,8 @@ fun Render(s: S, modifier: Modifier = Modifier) {
                         val ts = remember(s) { Dom.textStyle(st).copy(color = Color.Transparent) }
                         if (f.autofocus) androidx.compose.runtime.LaunchedEffect(f.name) { runCatching { req.requestFocus() } }
                         // the caret starts after the words, like the browser's focus()
-                        var tfv by remember(f.name) { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(value.length))) }
-                        // what this box has told the app so far: the app's value catches up a little later, and a value it
-                        // already had (an echo from before the latest letters) must never undo letters typed since
-                        val sent = remember(f.name) { ArrayDeque<String>() }
-                        if (tfv.text != value) {
-                            val echo = sent.indexOf(value)
-                            if (echo >= 0) repeat(echo) { sent.removeFirst() }   // the app is catching up: keep what is typed (older values can't come back)
-                            else { sent.clear(); tfv = androidx.compose.ui.text.input.TextFieldValue(value, androidx.compose.ui.text.TextRange(minOf(tfv.selection.end, value.length).let { if (it == tfv.text.length) value.length else it })) }
-                        } else sent.clear()
+                        var tfv by box!!
+                        val sent = sent!!
                         androidx.compose.runtime.LaunchedEffect(tfv.text) { kotlinx.coroutines.delay(Typing.PAUSE_MS); Typing.flush(req) }
                         androidx.compose.runtime.DisposableEffect(f.name) { onDispose { Typing.flush(req) } }
                         androidx.compose.foundation.text.BasicTextField(
