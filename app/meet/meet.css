@@ -106,6 +106,8 @@
 .mt-zbar button:disabled{opacity:.35;cursor:default}.mt-zbar button:not(:disabled):hover{background:rgba(255,255,255,.1)}
 .mt-zbar .mt-zfit{font-size:13px;min-width:44px}
 .mt-zhint{position:absolute;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(10,11,10,.78);color:#eef3ea;font-size:13px;white-space:nowrap;pointer-events:none;z-index:2}
+/* someone else's shared screen: the name sits at the top, so the zoom buttons at the bottom never cover it */
+.mt-zoomable>.mt-name{top:10px;bottom:auto}.mt-zoomable>.mt-zhint{top:50px}
 
 /* ---------- side panel: chat and people ---------- */
 .mt-panel{width:340px;flex:none;display:flex;flex-direction:column;min-height:0;border-radius:20px;background:var(--tile);border:1px solid var(--line)}
