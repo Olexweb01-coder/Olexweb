@@ -53,7 +53,7 @@
 .mt-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
 .mt-title{display:flex;align-items:baseline;gap:12px;min-width:0}
 .mt-title b{font-family:var(--font-hubot),'Hubot Sans',var(--font-mona),sans-serif;font-stretch:108%;font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mt-time,.mt-count{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13.5px}
+.mt-time,.mt-count{font-variant-numeric:tabular-nums;color:var(--dim);font-size:13.5px}.mt-title .mt-time{white-space:nowrap;flex-shrink:0}
 .mt-top-end{display:flex;align-items:center;gap:12px;flex:none}
 .mt-count{display:inline-flex;align-items:center;gap:6px}.mt-count svg{width:17px;height:17px}
 .mt-banner{margin:0 16px 8px;padding:10px 14px;border-radius:14px;background:var(--tile2);font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -166,6 +166,8 @@
   .mt-badge{top:-2px;right:-2px}
   .mt-leave{width:58px;border-radius:999px}
 }
+/* between phone and computer widths (a phone held sideways, a small tablet): the host's full row of buttons still fits */
+@media (min-width:761px) and (max-width:1199px){.mt-bar{gap:2px;padding-left:6px;padding-right:6px}.mt-c{min-width:56px;padding-left:4px;padding-right:4px}}
 @media (prefers-reduced-motion:reduce){.mt *{animation:none!important;transition:none!important}}
 
 /* ---------- install 2: recording, reactions, emoji ---------- */
