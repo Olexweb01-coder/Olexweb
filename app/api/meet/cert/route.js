@@ -10,5 +10,5 @@ export async function GET(request) {
   let c; try { c = await getCert(u.get('code'), u.get('id'), u.get('k')) } catch (e) { return new Response(e.message || 'Not available', { status: e.status || 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }) }
   const q = new URLSearchParams({ code: u.get('code') || '', id: u.get('id') || '', k: u.get('k') || '' })
   const to = c.serial ? (onMeet ? '/v/' : '/meet/v/') + c.serial : '/meet/v/get?' + q
-  return NextResponse.redirect(new URL(to, url.origin), 303)
+  return new NextResponse(null, { status: 303, headers: { Location: to } })   // a path only: behind Caddy, request.url is the server's inside address
 }

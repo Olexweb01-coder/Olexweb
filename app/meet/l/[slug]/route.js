@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(request, { params }) {
   const url = new URL(request.url)
   const l = await openLink(params.slug).catch(() => null)
-  const res = NextResponse.redirect(new URL(l ? l.to : (meetBase() ? '/' : '/meet'), url.origin), 302)
+  const res = new NextResponse(null, { status: 302, headers: { Location: l ? l.to : (meetBase() ? '/' : '/meet') } })   // a path only: behind Caddy, request.url is the server's inside address
   if (l) res.cookies.set(COOKIE, String(l.id), { httpOnly: true, secure: url.protocol === 'https:', sameSite: 'lax', path: '/', maxAge: 7 * 86400 })
   return res
 }
