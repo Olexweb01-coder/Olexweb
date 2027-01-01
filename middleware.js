@@ -30,7 +30,7 @@ export function middleware(request) {
   if (!signedIn && !open) {
     response = pathname.startsWith('/admin/api/')
       ? NextResponse.json({ error: 'Sign in again.' }, { status: 401 })      // the admin's screens handle this and go to sign-in
-      : NextResponse.redirect(new URL('/admin/login', request.url))
+      : NextResponse.redirect(new URL('/admin/login', process.env.MAIN_ORIGIN || request.url))   // behind Caddy, request.url is the server's inside address
   } else {
     const h = new Headers(request.headers)
     h.set('x-nonce', nonce); h.set('Content-Security-Policy', csp)   // Next.js puts the nonce on its own scripts
